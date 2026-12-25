@@ -10,14 +10,14 @@ How fast it is on Windows is not proven: there are only single measurements, fro
 
 1. Download **Cove.Setup.exe** below and open it.
 2. Windows does not know the program yet, because it has no paid signature. If it says **Windows protected your PC**, choose **More info**, then **Run anyway**.
-3. Choose **Install**. Cove needs no administrator. Windows' **Settings > Apps > Installed apps** (**Apps & features** on Windows 10) removes it. Your settings, signatures and earlier versions of edited files stay; the [README](https://github.com/AOE-234/cove/tree/windows#privacy) says how to delete them.
+3. Choose **Install**. Cove needs no administrator. Windows' **Settings > Apps > Installed apps** (**Apps & features** on Windows 10) removes it. Your settings, signatures and earlier versions of edited files stay; the [README](https://github.com/AOE-234/cove-windows#privacy) says how to delete them.
 
 ### Tell us how it goes
 
-[Open an issue](https://github.com/AOE-234/cove/issues/new?title=Windows%3A%20) for anything that goes wrong. Say what you did, what happened, and which Windows and PC you have. Please do not attach a file that holds other people's names or work. [Known limits](https://github.com/AOE-234/cove/tree/windows#known-limits) lists what we know already.
+[Open an issue](https://github.com/AOE-234/cove-windows/issues/new) for anything that goes wrong. Say what you did, what happened, and which Windows and PC you have. Please do not attach a file that holds other people's names or work. [Known limits](https://github.com/AOE-234/cove-windows#known-limits) lists what we know already.
 
 ### Check the download
 
-In PowerShell, `Get-FileHash Cove.Setup.exe` shows a long number. Capitals aside, it should be the one in **SHA256SUMS.txt**. GitHub built this very file from the public source and signed a record of that: `gh attestation verify Cove.Setup.exe --repo AOE-234/cove` checks it.
+In PowerShell, `Get-FileHash Cove.Setup.exe` shows a long number. Capitals aside, it should be the one in **SHA256SUMS.txt**. GitHub built this very file from the public source and signed a record of that: `gh attestation verify Cove.Setup.exe --repo AOE-234/cove-windows` checks it.
 
-The [source](https://github.com/AOE-234/cove/tree/windows) is on the branch `windows`, under the AGPL 3.0 or later. **Licenses.txt** has the licenses of everything built in.
+The [source](https://github.com/AOE-234/cove-windows) is public, under the AGPL 3.0 or later. **Licenses.txt** has the licenses of everything built in.

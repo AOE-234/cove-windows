@@ -1,5 +1,5 @@
 name: Made before
-description: Names a part of the build after the very files it is made from, and fetches it if the branch `windows` made it from the same ones before
+description: Names a part of the build after the very files it is made from, and fetches it if the branch `main` made it from the same ones before
 inputs:
   what: { description: What it is, required: true }
   from: { description: "The files it is made from, as Git's patterns", default: . }
@@ -20,7 +20,7 @@ runs:
         name=$WHAT-$(git ls-files -s -- $FROM | git hash-object --stdin)
         # Only what this project's own branch made: never a fork's, whatever its branch is called.
         run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '[.artifacts[] | select(.expired | not).workflow_run
-          | select(.head_branch == "windows" and .head_repository_id == .repository_id)][0].id // empty') || run=
+          | select(.head_branch == "main" and .head_repository_id == .repository_id)][0].id // empty') || run=
         echo "$name: ${run:-to be made}"
         printf '%s\n' "name=$name" "run=$run" >> "$GITHUB_OUTPUT"
     - if: steps.look.outputs.run

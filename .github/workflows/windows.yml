@@ -5,12 +5,12 @@ name: Windows
 
 on:
   push:
-    branches: [windows]
+    branches: [main]
     tags: ['windows-v*']
     # WHATS_NEW.md is part of the program.
     paths-ignore: [README.md, 'docs/**/*.md']
   pull_request:
-    branches: [windows]
+    branches: [main]
 
 permissions:
   contents: read
@@ -55,7 +55,7 @@ jobs:
         if: steps.made.outputs.run
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh attestation verify before/Cove.Setup.exe --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/windows \
+          gh attestation verify before/Cove.Setup.exe --repo "$GITHUB_REPOSITORY" --source-ref refs/heads/main \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/windows.yml" || exit 0
           mkdir out; mv before/Cove.Setup.exe out
           echo "yes=1" >> "$GITHUB_OUTPUT"

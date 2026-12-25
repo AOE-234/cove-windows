@@ -20,11 +20,11 @@ fn about_metadata() -> AboutMetadata {
         version: Some(env!("COVE_VERSION").into()),
         short_version: Some(concat!("Build ", env!("COVE_BUILD")).into()),
         copyright: Some(
-            "Built on prev by Scramble Tools\nAGPL-3.0-or-later \u{b7} github.com/AOE-234/cove"
+            "Built on prev by Scramble Tools\nAGPL-3.0-or-later \u{b7} github.com/AOE-234/cove-windows"
                 .into(),
         ),
         license: Some("AGPL-3.0-or-later".into()),
-        website: Some("https://github.com/AOE-234/cove".into()),
+        website: Some("https://github.com/AOE-234/cove-windows".into()),
         ..AboutMetadata::default()
     }
 }
@@ -34,7 +34,9 @@ fn about_says_what_cove_is_built_on() {
     let about = about_metadata();
     assert_eq!(
         about.copyright.as_deref(),
-        Some("Built on prev by Scramble Tools\nAGPL-3.0-or-later · github.com/AOE-234/cove")
+        Some(
+            "Built on prev by Scramble Tools\nAGPL-3.0-or-later · github.com/AOE-234/cove-windows"
+        )
     );
     assert!(about.credits.is_none());
 }

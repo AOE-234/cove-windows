@@ -229,7 +229,7 @@ impl Prev {
             container(
                 ui::styled(
                     "This test version does not update itself. New ones are at \
-                     github.com/AOE-234/cove/releases.",
+                     github.com/AOE-234/cove-windows/releases.",
                     Type::BodyMedium
                 )
                 .style(style::on_surface_variant)

@@ -251,7 +251,8 @@ fn corpus_encrypted_pdf_unlocks_and_keeps_the_grade_in_both_files() {
             ))),
         )]);
         app.shortcut(Action::Save);
-        wait(&mut app, |_| fs::read(&path).unwrap() != bytes);
+        // For an instant of a save no file has the name.
+        wait(&mut app, |_| fs::read(&path).is_ok_and(|now| now != bytes));
         app.shortcut(Action::Export);
         app.deliver(vec![Message::Pdf(
             doc,

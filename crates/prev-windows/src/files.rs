@@ -408,7 +408,7 @@ pub fn move_over(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Gives `path` the file at `staged`, and sets the file `path` had aside at
 /// `aside`, a free name beside them. Where the drive numbers its files one
-/// step does it all, and nothing is left that could fail. The new file then
+/// call does it all, and nothing is left that could fail. The new file then
 /// takes over the old one's permissions, tags, download mark and creation
 /// date. A stick takes two moves, and no file has the name between them, so
 /// nothing is done there but the moves.

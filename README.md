@@ -1,12 +1,12 @@
 # Cove for Windows (test version)
 
 Cove opens PDFs, photos, SVG drawings and Markdown, and lets you mark them up. It is free and open source. The
-[Mac app](https://github.com/AOE-234/cove) came first. This branch holds the Windows version, one program for 64-bit
+[Mac app](https://github.com/AOE-234/cove) came first. This repository holds the Windows version, one program for 64-bit
 Windows 10 and 11.
 
-**[Download the test version](https://github.com/AOE-234/cove/releases/tag/windows-v0.14.30-beta.2)** ·
-[Tell us what went wrong](https://github.com/AOE-234/cove/issues/new?title=Windows%3A%20) ·
-[Ask or suggest something](https://github.com/AOE-234/cove/discussions)
+**[Download the test version](https://github.com/AOE-234/cove-windows/releases/tag/windows-v0.14.30-beta.2)** ·
+[Tell us what went wrong](https://github.com/AOE-234/cove-windows/issues/new) ·
+[Ask or suggest something](https://github.com/AOE-234/cove-windows/discussions)
 
 > **This is the first test version.** It passes its tests on GitHub's machines, which run Windows Server 2022 and 2025.
 > We have not tried it on Windows 10 or 11 itself, and know of nobody who has used it on a PC of their own yet. Keep a
@@ -39,7 +39,7 @@ SVG is kept only if you export or save a copy.
 
 ## Known limits
 
-- It does not update itself. Look at the [releases](https://github.com/AOE-234/cove/releases) for newer test versions.
+- It does not update itself. Look at the [releases](https://github.com/AOE-234/cove-windows/releases) for newer test versions.
 - How fast it is on Windows is not proven. There are only single measurements, from rented machines without a graphics
   card, with nothing before them to compare. Nobody has measured how smoothly it scrolls on a real screen.
 - It has not been tried with a real printer, a real touch screen or pen, or a real memory stick. The tests imitate those.
@@ -73,7 +73,7 @@ All of that stays when you remove Cove. If others use your Windows account:
 
 ## Building
 
-GitHub builds the program from this branch, on a Mac, and tries it on Windows:
+GitHub builds the program from this repository, on a Mac, and tries it on Windows:
 [the workflow](.github/workflows/windows.yml) has every step. To build it yourself you need a Mac with Rust 1.99 or newer
 for `x86_64-pc-windows-gnullvm`, [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) on the `PATH` and the settings in
 [the toolchain step](.github/actions/toolchain/action.yml). `packaging/windows/build-heif.zsh OUT` builds the libraries

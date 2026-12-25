@@ -141,8 +141,8 @@ def texts(crates):
             without.append(f'{name}: {package.get("license")}, by {re.sub(r" *<[^>]*>", "", by)}')
     head = (
         "Cove is free software under the GNU Affero General Public License, version 3 or\n"
-        "later. Its source is at https://github.com/AOE-234/cove. It is built from the\n"
-        "works named below, each under the license that follows its name.\n"
+        "later. Its source is at https://github.com/AOE-234/cove-windows. It is built\n"
+        "from the works named below, each under the license that follows its name.\n"
     )
     parts = [head]
     if without:

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::install;
 
-const RELEASES: &str = "https://github.com/AOE-234/cove/releases";
+const RELEASES: &str = "https://github.com/AOE-234/cove-windows/releases";
 const HOSTS: [&str; 3] = [
     "github.com",
     "release-assets.githubusercontent.com",

@@ -439,7 +439,7 @@ impl Prev {
                 if manual && matches!(u.state, State::Download) {
                     return Task::perform(
                         prev::portal::open_uri(
-                            "https://github.com/AOE-234/cove/releases/latest".into(),
+                            "https://github.com/AOE-234/cove-windows/releases/latest".into(),
                         ),
                         |_| Message::Nothing,
                     );

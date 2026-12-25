@@ -100,7 +100,7 @@ fn only_a_newer_cove_signed_by_us_and_whole_is_offered() {
 
 #[test]
 fn only_githubs_own_addresses_are_asked() {
-    assert!(allowed("https://github.com/AOE-234/cove/releases"));
+    assert!(allowed("https://github.com/AOE-234/cove-windows/releases"));
     assert!(allowed(
         "https://objects.githubusercontent.com/x?y=https://z"
     ));

@@ -15,8 +15,9 @@ drive is still the revision the edits were made from.
   its length, its dates and what it holds, which is read whole before Cove writes
   it, moves it or hands it on.
 - A document is replaced with `ReplaceFileW`, which sets the file that was there
-  aside under another name in the same step. It is checked once more: if it was
-  not the expected one, Cove puts it back.
+  aside under another name in the same call. It is checked once more: if it was
+  not the expected one, Cove puts it back. Windows renames twice within that
+  call, so for an instant no file has the document's name.
 - Where a drive cannot do that in one step, two moves do it, and the old file goes
   back when the second fails. If even that fails, it stays where it is and the
   message gives its path. Cleaning it up unseen could delete the only copy.
