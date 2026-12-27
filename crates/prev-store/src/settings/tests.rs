@@ -26,10 +26,13 @@ fn defaults_migrations_and_upgrades() {
         Settings::load_from(&dir.path().join("settings.toml")).unwrap(),
         Settings::default()
     );
-    assert_eq!(
-        toml::from_str::<Settings>("").unwrap().start_view,
-        StartView::Grid
-    );
+    let old = Settings {
+        animations: false,
+        ..Settings::default()
+    };
+    assert_eq!(toml::from_str::<Settings>("").unwrap(), old);
+    assert_eq!(toml::from_str::<Settings>("unknown = true").unwrap(), old);
+    assert_eq!(old.start_view, StartView::Grid);
     for bad in ["\"gallery\"", "3", "{ mode = \"list\" }"] {
         assert_eq!(
             Settings::parse(&format!("start-view = {bad}"))
@@ -293,6 +296,7 @@ fn one_unknown_word_resets_only_its_own_setting() {
         "appearance = \"later\"",
         "cove-tone = \"later\"",
         "colors = \"later\"",
+        "colors = 42",
         "assistant-mode = \"later\"",
         "scroll-speed = \"later\"",
         "linked-scroll-mode = \"later\"",

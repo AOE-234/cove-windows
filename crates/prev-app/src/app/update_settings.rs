@@ -48,11 +48,7 @@ impl Prev {
         };
         // A release may belong to a different window or be captured above the canvas.
         for window in self.windows.values() {
-            if let Content::Document(doc) = &window.active_tab().content
-                && let Some(viewer) = doc.pdf.as_ref().and_then(|pdf| pdf.viewer())
-            {
-                viewer.interrupt_hand_drag();
-            }
+            window.interrupt_hand_drags();
         }
         let mut tasks = Vec::new();
         if self
@@ -253,7 +249,7 @@ impl Prev {
                 && win
                     .file_split
                     .is_some_and(|hold| hold.shown() && hold.tab.is_none())
-                && prev::dnd::dragging_info_for(surface).file_count > 0
+                && (self.drag_whole || prev::dnd::dragging_info_for(surface).file_count > 0)
             {
                 prev::dnd::set_surface_takes_drop(surface, true);
             }

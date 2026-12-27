@@ -26,8 +26,12 @@ impl PdfWindow {
         let anchor = container(anchor).center_y(height);
         let menu = hidden.map(|hidden| {
             iced::widget::responsive(move |viewport| {
-                container(self.reading_menu(viewer, &hidden, expanded))
-                    .max_height((viewport.height - height - POPOVER_GAP).max(0.))
+                let menu = match self.sharpen_view(viewer) {
+                    Some(panel) => panel,
+                    None => self.reading_menu(viewer, &hidden, expanded),
+                };
+                container(menu)
+                    .max_height((viewport.height - height - POPOVER_GAP - MENU_EDGE).max(0.))
                     .into()
             })
             .width(Length::Shrink)
@@ -269,7 +273,7 @@ impl PdfWindow {
         let row = menu_row(
             icon::icon(Icon::Stacks, 15),
             crate::fl!("reading-page-tools"),
-            icon::icon(chevron, 15).style(move |theme| text::Style {
+            icon::icon(chevron, 13).style(move |theme| text::Style {
                 color: Some(if pinned {
                     bar::accent(theme)
                 } else {
@@ -292,134 +296,118 @@ impl PdfWindow {
                 .into()
         };
         let content = open.then(|| {
-            let waits = self.page_commands_wait();
-            let count = viewer.target_pages().len();
-            // The same key hints as the Menu button's Page Tools and the
-            // photo's Image Tools.
-            let tool = |icon, name, message, key: Option<Action>, can: bool, help| {
-                let enabled = can && !waits;
-                let key = key.and_then(crate::shortcuts::label).unwrap_or_default();
+            let can_delete = viewer.target_pages().len() < viewer.page_count();
+            let rows = self.page_entries(viewer).into_iter().filter_map(|entry| {
+                let ui::dropdown::Entry::Item {
+                    icon,
+                    label: name,
+                    message,
+                    ..
+                } = entry
+                else {
+                    return None;
+                };
+                let leading: Element<'_, Message> = icon
+                    .map(|glyph| icon::icon(glyph, 15).into())
+                    .unwrap_or_else(|| space().into());
+                let enabled = !self.page_commands_wait()
+                    && match &message {
+                        Message::PageAction(PageAction::Delete) => can_delete,
+                        Message::PageAction(PageAction::Paste) => self.can_paste_pages(),
+                        Message::PageAction(PageAction::Crop) => self.can_crop(),
+                        Message::PageAction(PageAction::Redact) => self.redaction_count() > 0,
+                        _ => true,
+                    };
+                let separate = matches!(
+                    message,
+                    Message::PageAction(
+                        PageAction::InsertBlank | PageAction::Copy | PageAction::Crop
+                    )
+                );
+                let help = match &message {
+                    Message::PageAction(action) => match action {
+                        PageAction::RotateLeft => {
+                            "Turn the current or selected pages a quarter turn to the left."
+                        }
+                        PageAction::RotateRight => {
+                            "Turn the current or selected pages a quarter turn to the right."
+                        }
+                        PageAction::InsertBlank => {
+                            "Add a blank page after the current page or selection."
+                        }
+                        PageAction::InsertFile => {
+                            "Insert pages from a file after the current page or selection."
+                        }
+                        PageAction::Copy => {
+                            "Copy the current or selected pages for pasting into a PDF."
+                        }
+                        PageAction::Paste => {
+                            "Insert copied pages after the current page or selection."
+                        }
+                        PageAction::Crop => "Trim the page to the area you selected.",
+                        PageAction::SelectAll => "Select every page of this PDF in the sidebar.",
+                        PageAction::Delete => "Remove the current or selected pages from this PDF.",
+                        PageAction::Redact => {
+                            "Review the marked areas before removing their contents."
+                        }
+                        PageAction::Export => "Save a separate copy with your changes.",
+                        PageAction::ExportFlattened => {
+                            "Make markup and filled fields part of the pages in a separate PDF."
+                        }
+                        PageAction::ExportClean => {
+                            "Save a separate PDF without your highlights, notes or markup."
+                        }
+                    },
+                    Message::ReadingShortcut(Action::Sharpen) => bar::sharpen::HELP,
+                    Message::ReadingShortcut(Action::RecognizeText) => {
+                        "Find words in a scanned page so you can select and search them."
+                    }
+                    _ => "",
+                };
+                // The same key hints as the Menu button's Page Tools and the
+                // photo's Image Tools.
+                let shortcut = match &message {
+                    Message::PageAction(action) => match action {
+                        PageAction::RotateLeft => Some(Action::RotateLeft),
+                        PageAction::RotateRight => Some(Action::RotateRight),
+                        PageAction::InsertBlank => Some(Action::InsertBlankPage),
+                        PageAction::InsertFile => Some(Action::InsertPagesFromFile),
+                        PageAction::Crop => Some(Action::Crop),
+                        PageAction::Export => Some(Action::Export),
+                        _ => None,
+                    },
+                    Message::ReadingShortcut(action) => Some(*action),
+                    _ => None,
+                };
+                let key = shortcut
+                    .and_then(crate::shortcuts::label)
+                    .unwrap_or_default();
                 let hint = label(key)
                     .size(bar::MENU_SHORTCUT_SIZE)
                     .style(move |t| text::Style {
                         color: Some(bar::document::row_hint(t, enabled)),
                     });
-                controls::explain(
-                    menu_row(icon::icon(icon, 15), name, hint, false)
-                        .on_press_maybe(enabled.then_some(message)),
-                    help,
-                )
-            };
-            let page = Message::PageAction;
-            let rows = iced::widget::column![
-                tool(
-                    Icon::RotateLeft,
-                    crate::fl!("menu-rotate-left"),
-                    page(PageAction::RotateLeft),
-                    Some(Action::RotateLeft),
-                    true,
-                    "Turn the current or selected pages a quarter turn to the left.",
-                ),
-                tool(
-                    Icon::RotateRight,
-                    crate::fl!("menu-rotate-right"),
-                    page(PageAction::RotateRight),
-                    Some(Action::RotateRight),
-                    true,
-                    "Turn the current or selected pages a quarter turn to the right.",
-                ),
-                doc::divider(),
-                tool(
-                    Icon::NoteAdd,
-                    crate::fl!("pages-insert-blank"),
-                    page(PageAction::InsertBlank),
-                    Some(Action::InsertBlankPage),
-                    true,
-                    "Add a blank page after the current page or selection.",
-                ),
-                tool(
-                    Icon::FileOpen,
-                    crate::fl!("pages-insert-file"),
-                    page(PageAction::InsertFile),
-                    Some(Action::InsertPagesFromFile),
-                    true,
-                    "Insert pages from a file after the current page or selection.",
-                ),
-                doc::divider(),
-                tool(
-                    Icon::ContentCopy,
-                    crate::fl!("pages-copy", count = count),
-                    page(PageAction::Copy),
-                    None,
-                    true,
-                    "Copy the current or selected pages for pasting into a PDF.",
-                ),
-                tool(
-                    Icon::ContentPaste,
-                    match pages_ui::clipboard() {
-                        Some((_, pages)) => crate::fl!("pages-paste", count = pages),
-                        None => "Paste Pages".into(),
-                    },
-                    page(PageAction::Paste),
-                    None,
-                    self.can_paste_pages(),
-                    "Insert copied pages after the current page or selection.",
-                ),
-                tool(
-                    Icon::SelectAll,
-                    crate::fl!("pages-select-all"),
-                    page(PageAction::SelectAll),
-                    None,
-                    true,
-                    "Select every page of this PDF in the sidebar.",
-                ),
-                tool(
-                    Icon::Delete,
-                    crate::fl!("pdf-context-delete-pages", count = count),
-                    page(PageAction::Delete),
-                    None,
-                    count < viewer.page_count(),
-                    "Remove the current or selected pages from this PDF.",
-                ),
-                doc::divider(),
-                tool(
-                    Icon::Crop,
-                    crate::fl!("pages-crop"),
-                    page(PageAction::Crop),
-                    Some(Action::Crop),
-                    self.can_crop(),
-                    "Trim the page to the area you selected.",
-                ),
-                tool(
-                    Icon::TextFields,
-                    "Recognize Text".into(),
-                    Message::ReadingShortcut(Action::RecognizeText),
-                    Some(Action::RecognizeText),
-                    true,
-                    "Find words in a scanned page so you can select and search them.",
-                ),
-                tool(
-                    Icon::RemoveSelection,
-                    crate::fl!("pages-apply-redactions"),
-                    page(PageAction::Redact),
-                    None,
-                    self.can_apply_redactions(),
-                    "Review the marked areas before removing their contents.",
-                ),
-                tool(
-                    Icon::FileExport,
-                    crate::fl!("pages-export-flattened"),
-                    page(PageAction::ExportFlattened),
-                    None,
-                    true,
-                    "Make markup and filled fields part of the pages in a separate PDF.",
-                ),
-            ];
+                let row =
+                    menu_row(leading, name, hint, false).on_press_maybe(enabled.then_some(message));
+                let command = if help.is_empty() {
+                    row.into()
+                } else {
+                    controls::explain(row, help)
+                };
+                Some(if separate {
+                    iced::widget::column![doc::divider(), command].into()
+                } else {
+                    command
+                })
+            });
             // The menus' own slim coral bar.
             use crate::ui::reading::reading_scroll;
             container(reading_scroll::decorate(
-                reading_scroll::scroll(rows.width(Fill), reading_scroll::Kind::Menu)
-                    .height(Length::Shrink),
+                reading_scroll::scroll(
+                    iced::widget::Column::with_children(rows).width(Fill),
+                    reading_scroll::Kind::Menu,
+                )
+                .height(Length::Shrink),
                 reading_scroll::Kind::Menu,
             ))
             .width(Fill)
@@ -453,16 +441,16 @@ impl PdfWindow {
         let rows = match panel {
             Panel::Layout => {
                 let two = viewer.mode == ViewMode::TwoPages;
-                // A locked zoom keeps its scale, so the fits wait for Unlock.
-                let free = !self.reading.locks.zoom;
-                let fit = |icon, name: String, action: Action, on: bool, help: &'static str| {
+                // While zoom is locked these say so and offer to unlock it.
+                let target = self.bar_zoom(viewer);
+                let fit = |icon, name: String, action: Action, help: &'static str| {
                     controls::explain(
                         choice_row(
                             icon,
                             name,
                             &key(action),
-                            on,
-                            free.then_some(Message::ReadingShortcut(action)),
+                            target.selected == Some(action),
+                            Some(Message::ReadingShortcut(action)),
                         ),
                         help,
                     )
@@ -506,21 +494,18 @@ impl PdfWindow {
                         Icon::FitWidth,
                         crate::fl!("menu-fit-width"),
                         Action::FitWidth,
-                        viewer.fit == Fit::Width,
                         "Fill the available width, leaving your chosen margins.",
                     ),
                     fit(
                         Icon::FitPage,
                         crate::fl!("reading-fit-page"),
                         Action::ZoomToFit,
-                        viewer.fit == Fit::Page,
                         "Show the entire page in the available space.",
                     ),
                     fit(
                         Icon::OneToOne,
                         crate::fl!("menu-actual-size"),
                         Action::ActualSize,
-                        viewer.fit == Fit::Zoom(1.),
                         "Return this PDF to 100% zoom.",
                     ),
                     doc::divider(),

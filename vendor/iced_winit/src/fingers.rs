@@ -594,7 +594,7 @@ mod tests {
 
     #[test]
     fn a_page_follows_once_for_each_picture_and_misses_nothing() {
-        winit::platform::pinch::set_zooms(true);
+        winit::platform::pinch::set_zooms_at([0.0; 2], true);
         let mut fingers = Fingers::default();
         let mut now = Instant::now();
         let mut touched = |fingers: &mut Fingers, id, phase, x: f64| {
@@ -642,7 +642,7 @@ mod tests {
         // 2.1 times as far apart: 1.1 for each 3 points.
         assert!((1.1f64.powf(by.y / 3.0) - 2.1).abs() < 1e-9);
         assert!(!fingers.goes_on());
-        winit::platform::pinch::set_zooms(false);
+        winit::platform::pinch::clear_zooms();
     }
 
     #[test]
@@ -754,7 +754,7 @@ mod tests {
 
     #[test]
     fn two_fingers_zoom_about_their_middle_and_take_the_page_along() {
-        winit::platform::pinch::set_zooms(true);
+        winit::platform::pinch::set_zooms_at([0.0; 2], true);
         let mut screen = Screen::new(Interaction::Text);
         let _ = screen.finger(1, Started, 100.0, 100.0);
         assert_eq!(
@@ -776,7 +776,7 @@ mod tests {
         assert_eq!(screen.finger(2, Ended, 210.0, 100.0), []);
         assert_eq!(screen.finger(1, Moved, 100.0, 90.0), [scroll(0.0, -10.0)]);
 
-        winit::platform::pinch::set_zooms(false);
+        winit::platform::pinch::clear_zooms();
         let _ = screen.finger(3, Started, 200.0, 90.0);
         let does = screen.finger(3, Moved, 220.0, 90.0);
         assert_eq!(does, [at(160.0, 90.0), scroll(10.0, 0.0)]);

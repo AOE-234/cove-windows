@@ -17,6 +17,9 @@ type OnSelection<'a, Message> =
 
 type OnLinkHover<'a, Link, Message> = Box<dyn Fn(Option<Link>) -> Message + 'a>;
 
+type Highlights<'a, P> =
+    Box<dyn Fn(&P) -> Vec<(Rectangle, core::text::Highlight)> + 'a>;
+
 /// A bunch of [`Rich`] text.
 pub struct Rich<
     'a,
@@ -36,6 +39,7 @@ pub struct Rich<
     font: Option<Renderer::Font>,
     wrapping: Wrapping,
     class: Theme::Class<'a>,
+    highlights: Option<Highlights<'a, Renderer::Paragraph>>,
     hovered_link: Option<usize>,
     on_link_click: Option<Box<dyn Fn(Link) -> Message + 'a>>,
     on_link_context: Option<Box<dyn Fn(Link) -> Message + 'a>>,
@@ -65,6 +69,7 @@ where
             font: None,
             wrapping: Wrapping::default(),
             class: Theme::default(),
+            highlights: None,
             hovered_link: None,
             on_link_click: None,
             on_link_context: None,
@@ -73,6 +78,18 @@ where
             reported_hover: false,
             on_right_text_hit: None,
         }
+    }
+
+    /// Paint transient marks on the shaped paragraph, only when visible.
+    pub fn highlights(
+        mut self,
+        marks: impl Fn(
+            &Renderer::Paragraph,
+        ) -> Vec<(Rectangle, core::text::Highlight)>
+        + 'a,
+    ) -> Self {
+        self.highlights = Some(Box::new(marks));
+        self
     }
 
     /// Sets the default size of the [`Rich`] text.
@@ -334,6 +351,22 @@ where
             }
         }
 
+        if let Some(marks) = &self.highlights {
+            for (bounds, highlight) in marks(&state.paragraph) {
+                let bounds = bounds + (layout.position() - Point::ORIGIN);
+                if bounds.intersects(viewport) {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds,
+                            border: highlight.border,
+                            ..Default::default()
+                        },
+                        highlight.background,
+                    );
+                }
+            }
+        }
+
         text::draw(
             renderer,
             defaults,
@@ -358,6 +391,15 @@ where
         let Some(on_link_clicked) = &self.on_link_click else {
             return;
         };
+
+        // The button can be let go in another window, unheard here.
+        if matches!(event, Event::Window(core::window::Event::Unfocused)) {
+            let state = tree
+                .state
+                .downcast_mut::<State<Link, Renderer::Paragraph>>();
+            state.span_pressed = None;
+            state.select_from = None;
+        }
 
         let was_hovered = self.hovered_link;
 
@@ -447,12 +489,19 @@ where
                 let state = tree
                     .state
                     .downcast_ref::<State<Link, Renderer::Paragraph>>();
-                if let (Some(from), Some(at), Some(on_selection)) = (
-                    state.select_from,
-                    cursor.position_in(layout.bounds()),
-                    &self.on_selection,
-                ) && let Some(core::text::Hit::CharOffset(to)) =
-                    state.paragraph.hit_test(at)
+                // Past an edge, the nearest letter is the one meant.
+                let bounds = layout.bounds();
+                let nearest = cursor.position().map(|at| {
+                    Point::new(
+                        (at.x - bounds.x).clamp(0., bounds.width),
+                        (at.y - bounds.y)
+                            .clamp(0., (bounds.height - 1.).max(0.)),
+                    )
+                });
+                if let (Some(from), Some(at), Some(on_selection)) =
+                    (state.select_from, nearest, &self.on_selection)
+                    && let Some(core::text::Hit::CharOffset(to)) =
+                        state.paragraph.hit_test(at)
                 {
                     shell.publish(on_selection(from.min(to)..from.max(to)));
                     shell.capture_event();

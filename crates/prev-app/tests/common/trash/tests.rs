@@ -7,6 +7,8 @@ use keyboard::key::Named;
 use prev::pdf::viewer::editing::EditMessage;
 use std::time::Duration;
 
+mod late_arrival;
+
 const LIMIT: Duration = Duration::from_secs(30);
 
 const BACK: [&str; 2] = [
@@ -421,7 +423,6 @@ fn open_pdf_and_markdown_save_before_moving_and_quit_finishes_confirmed_trash() 
     assert!(driver.run_until(LIMIT, |d| {
         d.prev.trash_batches.is_empty() && d.prev.tab_showing(&path).is_none()
     }));
-    let _landed = Landed(std::mem::take(&mut driver.prev.trash_landed));
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
         "# A new version from another app\n"
@@ -591,7 +592,7 @@ fn cove_autosave_while_asking_still_moves_while_external_replacement_stays() {
         let task = driver.prev.shortcut(doc, Action::MoveToTrash);
         driver.add(task);
         let ticket = last_question(&driver.prev);
-        assert!(driver.run_until(LIMIT, |d| {
+        assert!(driver.run_until_saved(LIMIT, |d| {
             notes_on_disk(&path) == ["B+"] && d.prev.save_state(doc) == SaveState::Saved
         }));
         if replaced {
@@ -700,7 +701,7 @@ fn photo_trash_asks_first_blocks_unexported_markup_and_allows_blank_markup() {
 }
 
 #[test]
-fn the_warning_names_few_files_and_apply_redactions_closes_more_menu() {
+fn the_warning_names_few_files() {
     let paths: Vec<PathBuf> = (1..=7)
         .map(|n| PathBuf::from(format!("Essay {n}.pdf")))
         .collect();
@@ -730,16 +731,77 @@ fn the_warning_names_few_files_and_apply_redactions_closes_more_menu() {
     assert_eq!(title, "Move 7 files to the Recycle Bin?");
     assert!(detail.starts_with("Essay 1.pdf\nEssay 2.pdf\nEssay 3.pdf\nEssay 4.pdf\nand 3 more\n"));
     assert!(!detail.contains("Essay 5.pdf"));
+}
 
-    // Apply Redactions closes the markup ⋯ overflow menu.
-    let (_dir, path) = form_in_folder();
-    let (mut driver, id) = Driver::new().with_file(&path);
-    let doc = driver.prev.doc(id);
-    driver.send_pdf(
-        doc,
-        pdf_window::Message::Overflow(Some(pdf_window::Bar::Markup)),
-    );
-    assert!(driver.pdf(id).unwrap().overflow_shown());
-    driver.send_pdf(doc, pdf_window::Message::ConfirmRedactions(true));
-    assert!(!driver.pdf(id).unwrap().overflow_shown());
+#[test]
+fn markdown_replaced_before_trash_prompt_stays_open_and_untouched() {
+    let dir = crate::app::test_folder();
+    let path = dir.path().join("notes.md");
+    std::fs::write(&path, "Original").unwrap();
+    let mut d = Driver::new();
+    let (_, doc) = d.open_markdown(&path, LIMIT);
+    let other = dir.path().join("replacement");
+    std::fs::write(&other, "Replacement").unwrap();
+    std::fs::rename(other, &path).unwrap();
+    let task = d.prev.shortcut(doc, Action::MoveToTrash);
+    d.add(task);
+    assert!(d.prev.trash_asked.is_empty());
+    assert!(d.run_until(LIMIT, |d| !d.prev.trash_notes.is_empty()));
+    assert!(d.prev.trash_notes[0].1.contains("Another app changed it"));
+    assert_eq!(d.prev.tab_showing(&path), Some(doc));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "Replacement");
+}
+
+#[test]
+fn a_photo_replaced_by_another_app_is_never_trashed_and_one_cove_saved_still_is() {
+    use prev::image::window::Message as I;
+    for replaced in [true, false] {
+        let (_dir, path) = crate::app::save_tests::png_in_folder(30, 20);
+        let (mut d, id) = Driver::new().with_file(&path);
+        let doc = d.prev.doc(id);
+        let before = std::fs::read(&path).unwrap();
+        d.send_image(doc, I::Edit(prev::image::window::Edit::RotateRight));
+        assert!(d.run_until(LIMIT, |d| {
+            d.prev.save_state(doc) == SaveState::Saved && std::fs::read(&path).unwrap() != before
+        }));
+        if replaced {
+            let other = path.with_file_name("replacement");
+            std::fs::write(&other, b"Replacement").unwrap();
+            std::fs::rename(other, &path).unwrap();
+        }
+        let (key, mods) = ctrl_backspace();
+        d.send(Message::Key(id, key, mods));
+        if replaced {
+            assert!(d.run_until(LIMIT, |d| !d.prev.trash_notes.is_empty()));
+            assert!(d.prev.trash_asked.is_empty());
+            assert!(d.prev.trash_notes[0].1.contains("Another app changed it"));
+            assert_eq!(d.prev.tab_showing(&path), Some(doc));
+            assert_eq!(std::fs::read(&path).unwrap(), b"Replacement");
+        } else {
+            assert!(d.run_until(LIMIT, |d| !d.prev.trash_asked.is_empty()));
+            assert!(d.prev.trash_notes.is_empty());
+            answer(&mut d.prev, false, false);
+        }
+    }
+}
+
+#[test]
+fn a_replaced_file_does_not_hide_its_sibling_from_confirmation() {
+    let dir = crate::app::test_folder();
+    let old = dir.path().join("old.md");
+    let sibling = dir.path().join("sibling.md");
+    let replacement = dir.path().join("replacement");
+    for path in [&old, &sibling, &replacement] {
+        std::fs::write(path, "Notes").unwrap();
+    }
+    let mut d = Driver::new();
+    let (id, _) = d.open_markdown(&old, LIMIT);
+    std::fs::rename(replacement, &old).unwrap();
+    let _ = d
+        .prev
+        .ask_to_trash(id, vec![old.clone(), sibling.clone()], None);
+    let (title, detail) = d.prev.trash_asked.last().expect("ask about sibling");
+    assert!(format!("{title} {detail}").contains("sibling.md"));
+    answer(&mut d.prev, false, false);
+    assert!(old.exists() && sibling.exists());
 }

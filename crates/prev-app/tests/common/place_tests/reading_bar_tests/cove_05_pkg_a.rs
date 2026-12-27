@@ -91,6 +91,12 @@ fn cove_05_note_card_expands_in_place_and_its_page_link_navigates() {
     assert!(expanded.height > 72.);
     assert!(label_bounds(&mut app, "Page 3").unwrap().y > link.y);
     assert_eq!(app.viewer().view, before);
+    for msg in click_label(&mut app, "less") {
+        app.send_pdf(msg);
+    }
+    assert!(label_bounds(&mut app, NOTE_B).is_none());
+    assert!(label_bounds(&mut app, "more").is_some());
+    assert_eq!(app.viewer().view, before);
     assert!(
         matches!(click_label(&mut app, "Page 3").as_slice(), [Pdf::ShowAnnotation(2, id)] if id == "note-b")
     );

@@ -188,10 +188,11 @@ int fz_aes_setkey_enc( aes_context *ctx, const uint8_t *key, int keysize )
 	int i;
 	uint32_t *RK;
 
-	if( aes_init_done == 0 )
+	/* Cove: as in draw-unpack.c, no thread sees the flag before the tables. */
+	if( __atomic_load_n( &aes_init_done, __ATOMIC_ACQUIRE ) == 0 )
 	{
 		aes_gen_tables();
-		aes_init_done = 1;
+		__atomic_store_n( &aes_init_done, 1, __ATOMIC_RELEASE );
 	}
 
 	switch( keysize )

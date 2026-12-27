@@ -4,6 +4,10 @@ impl PdfWindow {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let reference = self.reference_input(&message);
         let task = self.handle(message);
+        let task = match self.sync_compare() {
+            Some(redraw) => Task::batch([task, redraw]),
+            None => task,
+        };
         let task = if self.revert.is_some() {
             Task::batch([task, self.list_versions()])
         } else {
@@ -125,6 +129,7 @@ impl PdfWindow {
             Message::Sharpened(ticket, epoch, changes, result) => {
                 self.finish_sharpen(ticket, epoch, changes, result)
             }
+            Message::Sharpen(step) => self.sharpen_step(step),
             Message::EnhancedTarget(ticket, epoch, target) => {
                 self.enhanced_target(ticket, epoch, target)
             }
@@ -774,6 +779,7 @@ impl PdfWindow {
             }
             Message::Overflow(bar) => {
                 self.markup_extras.close();
+                self.sharpen = None;
                 self.reading.close_panel();
                 self.close_page_tools();
                 self.open_menu.close();
@@ -811,6 +817,7 @@ impl PdfWindow {
             | Message::NotesLoaded(..)
             | Message::ShowAnnotation(..)
             | Message::ToggleNoteExpanded(..)
+            | Message::CollapseNote(..)
             | Message::ToggleNoteColorStrip(..)
             | Message::CloseNoteColorStrip
             | Message::SetNoteColor(..)
@@ -922,8 +929,11 @@ impl PdfWindow {
             Message::PrintReady(Err(error))
             | Message::PrintFinished(Err(error))
             | Message::OpenUriFinished(Err(error)) => {
-                // The notice of a save that failed or waits stays.
-                if !self.save_failed && !self.insert_failed && self.held.is_none() {
+                if !self.save_failed
+                    && !self.insert_failed
+                    && self.held.is_none()
+                    && self.lasting_notice.is_none()
+                {
                     self.notice = Some(error);
                 }
                 Task::none()
@@ -935,14 +945,10 @@ impl PdfWindow {
                     && !self.rename_in_progress()
                     && self.name_popover.is_none()
                 {
-                    if self.has_pending_edits_for_live_reload()
-                        || self.saves_running > 0
-                        || !self.disk_identity_matches()
-                    {
-                        self.notice = Some("Finish saving edits before dragging this file.".into());
-                    } else {
-                        let _ = self.start_drag(crate::drag::file_data(&self.path), None, false);
-                    }
+                    let whole = self.file_gap().is_none();
+                    let started = crate::drag::start_file(&self.path, None, whole);
+                    self.note_drag_started(started);
+                    return self.save_owed();
                 }
                 Task::none()
             }

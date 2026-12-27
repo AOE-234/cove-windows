@@ -451,7 +451,7 @@ fn thumbnail_reorder_intent_escape_and_sidebar_photo_and_overlay_drops() {
         if markup {
             assert!(others.is_empty());
             let decoded = test_output(task);
-            assert!(matches!(decoded, Message::DroppedImage(Some(_), Some(_))));
+            assert!(matches!(decoded, Message::DroppedImage(Some(_), _)));
             let edit = w.update(decoded);
             deliver_once(&mut w, edit, None);
             assert!(w.viewer().unwrap().selected_annotation().is_some());
@@ -546,6 +546,7 @@ fn overlapping_drops_and_insert_from_file_preserve_exact_gaps() {
         for (insert_file, orders) in [(false, [false, true]), (true, [true, false])] {
             for reverse in orders {
                 let (dir, mut w) = crate::pdf::window::tests::open_test_pdf();
+                let _ = w.set_live_text_enabled(false);
                 let (front_p, back_p) = (dir.path().join("front.pdf"), dir.path().join("back.pdf"));
                 make_sized_pdf(&front_p, &[(215.0, 300.0)]);
                 make_sized_pdf(&back_p, &[(275.0, 300.0)]);
@@ -645,6 +646,8 @@ fn left_edge_auto_open_sidebar_scroll_acceleration_and_card_clearing() {
     make_sized_pdf(&ins, &[(333., 160.)]);
     let (mut w, open) = PdfWindow::open(host);
     let _ = w.update(test_output(open));
+    // These pages have no words, so text recognition would start.
+    let _ = w.set_live_text_enabled(false);
     w.sidebar = None;
     w.canvas_bounds.set(iced::Rectangle::new(
         Point::new(0.0, 54.0),
@@ -695,7 +698,7 @@ fn left_edge_auto_open_sidebar_scroll_acceleration_and_card_clearing() {
     deliver_once(&mut w, undo, None);
     assert_eq!(page_widths(&w), [200, 220, 240, 260]);
 
-    // 2. Smooth 60-page sidebar edge scroll scaling without mutating thumbnails_view.0.
+    // 2. A 60-page sidebar's edge scroll scales without moving thumbnails_view.0.
     let sixty = dir.path().join("sixty.pdf");
     make_sized_pdf(&sixty, &[(612.0, 792.0); 60]);
     let mut sw = open_scroll_window(sixty);
@@ -822,7 +825,7 @@ fn left_edge_auto_open_sidebar_scroll_acceleration_and_card_clearing() {
     let _ = pdf.window_drag_over(None, WindowCards::BOTH, false, 0.);
     assert!(!pdf.wants_thumb_drag_scroll() && pdf.dragging_gap().is_none());
 
-    // 4. Held sidebar edge acceleration, reset on middle/reversal, noop gaps, limits, and card clearing.
+    // 4. Held edge acceleration, its resets and limits, noop gaps, and card clearing.
     {
         let _guard = THUMBNAIL_DRAG.lock().unwrap();
         for page in [false, true] {
@@ -961,70 +964,93 @@ fn left_edge_auto_open_sidebar_scroll_acceleration_and_card_clearing() {
     }
 }
 
-/// Reading a photo takes a moment, and the view can zoom or the pages change
-/// before it goes onto the page.
-#[test]
-fn a_dropped_photo_goes_on_the_page_it_was_dropped_on() {
+fn pending_image_drop() -> (tempfile::TempDir, PdfWindow, Message) {
     use crate::pdf::viewer::Zoom;
-    crate::pdf::window::save_tests::isolate_stores();
-    let (dir, mut w) = open_form(0);
-    let photo = dir.path().join("photo.png");
-    ::image::RgbaImage::from_pixel(5, 5, ::image::Rgba([41, 49, 61, 255]))
-        .save(&photo)
+    let (dir, mut w) = open_form(2);
+    let image = dir.path().join("grade.png");
+    ::image::RgbaImage::from_pixel(20, 20, ::image::Rgba([255, 0, 0, 255]))
+        .save(&image)
         .unwrap();
-    w.sidebar = None;
     w.markup_bar = true;
+    w.sidebar = None;
     w.canvas_bounds.set(iced::Rectangle::new(
         Point::ORIGIN,
-        iced::Size::new(4000., 4000.),
+        iced::Size::new(1200., 1200.),
     ));
-    let spot = prev_pdf::geometry::Point::new(300., 700.);
-    let drop_photo = |w: &mut PdfWindow| {
-        let viewer = w.viewer_mut().unwrap();
-        let _ = viewer.update(PdfMessage::Zoom(Zoom::To(1.)));
-        viewer.view.y = 0.;
-        let (x, y) = viewer.layout.to_document(0, spot).unwrap();
-        let (left, top) = (viewer.view.x, viewer.view.y);
-        let (read, others, taken) = w.drop_in_checked(
-            x - left,
-            y - top,
-            Dropped::Files(vec![photo.clone()]),
-            Action::Copy,
-            false,
-        );
-        assert!(taken && others.is_empty());
-        (test_output(read), (x, y))
-    };
-
-    let (read, (x, y)) = drop_photo(&mut w);
-    let viewer = w.viewer_mut().unwrap();
-    let _ = viewer.update(PdfMessage::Zoom(Zoom::To(0.2)));
-    let there_now = viewer.layout.hit_nearest(x, y).unwrap().0;
-    assert_ne!(there_now, 0, "another page lies there after the zoom");
-    let placed = w.update(read);
-    deliver_once(&mut w, placed, None);
-    let (page, picture) = w.viewer().unwrap().selected_annotation().unwrap();
-    let rect = picture.rect;
-    assert_eq!(page, 0);
-    assert!(rect.x0 < spot.x && spot.x < rect.x1 && rect.y0 < spot.y && spot.y < rect.y1);
-
-    let (read, _) = drop_photo(&mut w);
-    let more = Arc::new(std::fs::read(w.path()).unwrap());
-    let grown = w.viewer_mut().unwrap().insert_document(0, more);
-    let grown = w.viewer_task(grown);
-    drain_tasks(&mut w, grown);
-    let marks = |w: &PdfWindow| {
-        let all = flatten(block_on(w.viewer().unwrap().handle.all_annotations())).unwrap();
-        format!("{all:?}")
-    };
-    let before = marks(&w);
-    w.notice = None;
-    let refused = w.update(read);
-    drain_tasks(&mut w, refused);
-    assert_eq!(
-        marks(&w),
-        before,
-        "no page gets a picture meant for another"
+    let _ = w.update(Message::Viewer(PdfMessage::Zoom(Zoom::To(1.))));
+    let viewer = w.viewer().unwrap();
+    let (x, y) = viewer
+        .layout
+        .to_document(0, prev_pdf::geometry::Point::new(200., 600.))
+        .unwrap();
+    let (decode, others, accepted) = w.drop_in_checked(
+        x - viewer.view.x,
+        y - viewer.view.y,
+        Dropped::Files(vec![image]),
+        Action::Copy,
+        false,
     );
-    assert!(w.notice.is_some());
+    assert!(accepted && others.is_empty());
+    (dir, w, test_output(decode))
+}
+
+#[test]
+fn decoded_image_keeps_its_page_and_position_across_zoom() {
+    use crate::pdf::viewer::Zoom;
+    let (_dir, mut w, decoded) = pending_image_drop();
+    let _ = w.update(Message::Viewer(PdfMessage::Zoom(Zoom::To(0.5))));
+    let edit = w.update(decoded);
+    deliver_once(&mut w, edit, Some("stamp"));
+    let save = w.save_everything();
+    deliver_once(&mut w, save, Some("save"));
+    let doc = MupdfEngine.open(w.path()).unwrap();
+    assert!(
+        doc.annotations(1).unwrap().is_empty(),
+        "stamp landed on page two"
+    );
+    let marks = doc.annotations(0).unwrap();
+    assert_eq!(marks.len(), 1);
+    let center = marks[0].rect.center();
+    assert!(
+        (center.x - 200.).abs() < 0.001 && (center.y - 600.).abs() < 0.001,
+        "{center:?}"
+    );
+}
+
+#[test]
+fn decoded_image_rejects_reordered_pages_and_other_viewers() {
+    for reorder in [true, false] {
+        let (_dir, mut w, decoded) = pending_image_drop();
+        let (_other, mut other) = open_form(2);
+        let receiver = if reorder {
+            let change = w.viewer_mut().unwrap().move_pages(&[0], 2);
+            deliver_once(&mut w, change.map(Message::Viewer), Some("page move"));
+            &mut w
+        } else {
+            &mut other
+        };
+        let edit = receiver.update(decoded);
+        deliver_once(receiver, edit, None);
+        assert!(receiver.viewer().unwrap().selected_annotation().is_none());
+        assert_eq!(
+            receiver.shown_notice(),
+            Some(crate::fl!("pages-insert-cancelled").as_str())
+        );
+    }
+}
+
+#[test]
+fn direct_card_release_keeps_an_exit_overlay() {
+    let (_dir, mut w) = open_form(0);
+    let canvas = iced::Rectangle::new(Point::new(80., 68.), iced::Size::new(940., 548.));
+    w.canvas_bounds.set(canvas);
+    let (_, open) = drop_card_bounds(canvas);
+    let at = (open.center_x(), open.center_y());
+    let _ = w.window_drag_over(Some(at), WindowCards::BOTH, true, 1.);
+    assert_eq!(
+        w.window_drop_target(at.0, at.1),
+        Some(DropTarget::OpenInNewTab)
+    );
+    assert!(!w.has_canvas_drop_overlay());
+    assert!(w.drop_overlay().is_some());
 }

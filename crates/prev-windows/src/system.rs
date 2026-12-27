@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0,
+    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, STILL_ACTIVE, SYSTEMTIME, WAIT_OBJECT_0,
 };
 use windows::Win32::Globalization::{
-    DATE_SHORTDATE, GetDateFormatEx, GetLocaleInfoEx, LOCALE_SLONGDATE,
+    DATE_SHORTDATE, GetDateFormatEx, GetLocaleInfoEx, GetTimeFormatEx, LOCALE_IMEASURE,
+    LOCALE_SLONGDATE, LOCALE_SMONTHDAY, TIME_NOSECONDS,
 };
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::Memory::{
@@ -24,7 +25,7 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
     WaitForSingleObject,
 };
-use windows::core::PWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 /// Whether process `id` still runs. When that cannot be told, it is taken
 /// to be running.
@@ -255,31 +256,78 @@ pub fn attach_console() {
     let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }
 
+/// What to write of a date and time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// The hour and minute.
+    Time,
+    Weekday,
+    /// The day and month.
+    Day,
+    DayAndYear,
+}
+
 /// Today's date the way the reader's settings write it, with the month's
 /// name: the long date without the day of the week.
 pub fn today() -> String {
+    write(None, None, Part::DayAndYear)
+}
+
+/// The same for `part` of the local time `at`: its year, month, day, hour and
+/// minute.
+pub fn written(at: [u16; 5], part: Part) -> String {
+    write(None, Some(at), part)
+}
+
+/// Whether the reader's settings measure in centimeters.
+pub fn metric() -> bool {
+    setting(None, LOCALE_IMEASURE) != "1"
+}
+
+fn setting(region: Option<&str>, which: u32) -> String {
     let mut letters = [0u16; 128];
-    // SAFETY: each call is given the room it may fill, and says how much
-    // it used, its zero counted.
-    let length = unsafe {
-        let used = GetLocaleInfoEx(None, LOCALE_SLONGDATE, Some(&mut letters)) as usize;
-        let long = String::from_utf16_lossy(&letters[..used.saturating_sub(1)]);
-        let form = crate::Wide::new(without_weekday(&long));
-        let used = GetDateFormatEx(
-            None,
-            Default::default(),
-            None,
-            form.as_ptr(),
-            Some(&mut letters),
-            None,
-        );
-        if used > 0 {
-            used
+    let region = region.map(crate::Wide::new);
+    let name = region.as_ref().map_or(PCWSTR::null(), crate::Wide::as_ptr);
+    // SAFETY: the name lives through the call, which is given the room it may
+    // fill and says how much it used, the closing zero counted.
+    let used = unsafe { GetLocaleInfoEx(name, which, Some(&mut letters)) };
+    String::from_utf16_lossy(&letters[..(used as usize).saturating_sub(1)])
+}
+
+/// `region` is one by name, such as `en-GB`, or the reader's own settings.
+fn write(region: Option<&str>, at: Option<[u16; 5]>, part: Part) -> String {
+    let form = match part {
+        Part::Time => String::new(),
+        Part::Weekday => "dddd".into(),
+        Part::Day => setting(region, LOCALE_SMONTHDAY).replace("MMMM", "MMM"),
+        Part::DayAndYear => without_weekday(&setting(region, LOCALE_SLONGDATE)),
+    };
+    let form = crate::Wide::new(form);
+    let region = region.map(crate::Wide::new);
+    let name = region.as_ref().map_or(PCWSTR::null(), crate::Wide::as_ptr);
+    let at = at.map(|[year, month, day, hour, minute]| SYSTEMTIME {
+        wYear: year,
+        wMonth: month,
+        wDay: day,
+        wHour: hour,
+        wMinute: minute,
+        ..Default::default()
+    });
+    let at = at.as_ref().map(std::ptr::from_ref);
+    let mut letters = [0u16; 128];
+    // SAFETY: as in `setting`; the time and the form live through the calls.
+    let used = unsafe {
+        if part == Part::Time {
+            GetTimeFormatEx(name, TIME_NOSECONDS, at, None, Some(&mut letters))
         } else {
-            GetDateFormatEx(None, DATE_SHORTDATE, None, None, Some(&mut letters), None)
+            let form = form.as_ptr();
+            match GetDateFormatEx(name, Default::default(), at, form, Some(&mut letters), None) {
+                0 => GetDateFormatEx(name, DATE_SHORTDATE, at, None, Some(&mut letters), None),
+                used => used,
+            }
         }
     };
-    String::from_utf16_lossy(&letters[..(length as usize).saturating_sub(1)])
+    String::from_utf16_lossy(&letters[..(used as usize).saturating_sub(1)])
 }
 
 /// `form` without `dddd`, the day of the week, and the comma or words that
@@ -308,6 +356,21 @@ mod tests {
         assert_eq!(without_weekday("d MMMM yyyy"), "d MMM yyyy");
         assert_eq!(without_weekday("dddd d MMMM yyyy"), "d MMM yyyy");
         assert!(today().contains("20"), "{}", today());
+    }
+
+    #[test]
+    fn dates_and_times_are_written_as_the_region_does() {
+        let shown = |region, part| write(Some(region), Some([2026, 12, 4, 14, 5]), part);
+        for (part, wanted) in [
+            (Part::Time, "2:05 PM"),
+            (Part::Weekday, "Friday"),
+            (Part::Day, "Dec 4"),
+            (Part::DayAndYear, "Dec 4, 2026"),
+        ] {
+            assert_eq!(shown("en-US", part).replace('\u{202f}', " "), wanted);
+        }
+        assert_eq!(shown("en-GB", Part::Time), "14:05");
+        assert_eq!(shown("de-DE", Part::DayAndYear), "4. Dez. 2026");
     }
 
     #[test]

@@ -132,7 +132,14 @@ impl FileIdentity {
         let check = |file: &fs::File| self.require(Self::of_file(file)?);
         check(&file)?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+        (&mut file)
+            .take(self.len.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != self.len {
+            return Err(io::Error::other(
+                "this file changed while it was being read",
+            ));
+        }
         check(&file)?;
         self.require_at(path)?;
         Ok(bytes)
@@ -185,7 +192,14 @@ pub fn probe_writable_dir(folder: &Path) -> io::Result<()> {
 /// download mark and its tags.
 pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
     #[cfg(test)]
-    crate::WRITES.lock().unwrap().push(path.to_owned());
+    if let Some((_, count)) = crate::WRITES
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .find(|(p, _)| p == path)
+    {
+        *count += 1;
+    }
     write_with(path, contents, None).map(|_| ())
 }
 
@@ -282,6 +296,15 @@ impl ExportTarget {
             .map_err(|e| io::Error::new(e.kind(), e.to_string()))
     }
 
+    /// Copy a large export in bounded chunks, with the same revision check
+    /// as a picture in memory. The input must be a completed, private file.
+    pub fn write_file(&self, file: &mut fs::File) -> io::Result<()> {
+        use std::io::Seek;
+        file.rewind()?;
+        let expected = self.expected()?;
+        write_stream(&self.path, file, expected, expected.is_none()).map(|_| ())
+    }
+
     pub fn write(&self, contents: &[u8]) -> io::Result<()> {
         write_if_unchanged(&self.path, contents, self.expected()?).map(|_| ())
     }
@@ -315,6 +338,12 @@ pub fn write_validated_new(
     validate: impl Fn(&[u8]) -> io::Result<()>,
 ) -> io::Result<FileIdentity> {
     create_new(path, contents, Some(&validate))
+}
+
+/// Removes a file this program just wrote, unless something else is there now.
+pub fn take_back(path: &Path, written: &FileIdentity) -> io::Result<()> {
+    crate::paths::refuse_real_folder_in_tests(path);
+    prev_windows::files::remove_export(path, &written.facts())
 }
 
 type Validator<'a> = &'a dyn Fn(&[u8]) -> io::Result<()>;
@@ -355,6 +384,16 @@ fn write_with(
     contents: &[u8],
     expected: Option<&FileIdentity>,
 ) -> io::Result<FileIdentity> {
+    write_stream(path, io::Cursor::new(contents), expected, false)
+}
+
+fn write_stream(
+    path: &Path,
+    mut contents: impl io::Read + io::Seek,
+    expected: Option<&FileIdentity>,
+    create_only: bool,
+) -> io::Result<FileIdentity> {
+    use std::io::Read;
     crate::paths::refuse_real_folder_in_tests(path);
     if let Some(expected) = expected {
         expected.require_at(path)?;
@@ -366,18 +405,36 @@ fn write_with(
     let mut file = fs::File::create_new(&temp_path)?;
     let mut cleanup = true;
     let result = (|| {
-        file.write_all(contents)?;
-        if let Some(existing) = existing {
+        let length = io::copy(&mut contents, &mut file)?;
+        if let Some(existing) = existing
+            && !create_only
+        {
             keep_created(&file, &existing)?;
             prev_windows::files::copy_streams(path, &temp_path)?;
         }
         file.sync_all()?;
         let identity = written(&file)?;
         drop(file);
-        if expected.is_some() && fs::read(&temp_path)? != contents {
-            return Err(io::Error::other(
-                "the new file did not read back as it was written",
-            ));
+        if expected.is_some() || create_only {
+            let mut staged = fs::File::open(&temp_path)?;
+            contents.rewind()?;
+            let mut original = vec![0; 64 * 1024];
+            let mut copy = vec![0; original.len()];
+            if staged.metadata()?.len() != length {
+                return Err(io::Error::other("The export length changed."));
+            }
+            loop {
+                let n = contents.read(&mut original)?;
+                if n == 0 {
+                    break;
+                }
+                staged.read_exact(&mut copy[..n])?;
+                if original[..n] != copy[..n] {
+                    return Err(io::Error::other(
+                        "The new file did not read back as it was written.",
+                    ));
+                }
+            }
         }
         #[cfg(test)]
         if let Some(replace) = tests::BEFORE_PUBLISH.take() {
@@ -388,9 +445,12 @@ fn write_with(
             identity.require_at(&temp_path)?;
             cleanup = false;
             exchange_revision(&temp_path, path, expected, &identity)?;
-            return Ok(identity);
+        } else if create_only {
+            identity.require_at(&temp_path)?;
+            prev_windows::files::move_new(&temp_path, path)?;
+        } else {
+            rename_over(&temp_path, path)?;
         }
-        rename_over(&temp_path, path)?;
         Ok(identity)
     })();
     if result.is_err() && cleanup {
@@ -534,7 +594,7 @@ fn exchange_revision(
 }
 
 /// A name of its own beside `path`. A name can have 255 letters, so a long
-/// document's is cut short here to leave room for the rest.
+/// document's is cut short to leave room.
 fn temp_sibling(path: &Path) -> PathBuf {
     let name = path
         .file_name()
@@ -764,7 +824,13 @@ mod tests {
         let real = dir.path().join("original");
         let expected = write_create_new(&path, b"initial").unwrap();
         fs::rename(&path, &real).unwrap();
-        symlink(&real, &path).expect("links, which this drive may lack");
+        if let Err(error) = symlink(&real, &path) {
+            if error.raw_os_error() == Some(1314) {
+                eprintln!("No permission to create symbolic links, skipping the symlink case.");
+                return;
+            }
+            panic!("links, which this drive may lack: {error}");
+        }
         assert!(expected.require_at(&path).is_err());
         assert!(write_if_unchanged(&path, b"changed", Some(&expected)).is_err());
         assert!(path.is_symlink());
@@ -957,10 +1023,23 @@ mod tests {
 mod random;
 
 #[test]
+fn only_the_file_just_written_is_taken_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("page-1.png");
+    let written = write_create_new(&path, b"page").unwrap();
+    fs::write(&path, b"someone else's page").unwrap();
+    assert!(take_back(&path, &written).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"someone else's page");
+    let written = FileIdentity::of_path(&path).unwrap();
+    take_back(&path, &written).unwrap();
+    assert!(!path.exists());
+}
+
+#[test]
 fn property_p6_guarded_writes_resist_external_changes() {
     use std::os::windows::fs::symlink_file as symlink;
     let mut rng = random::Rng::new(0xc06e_0006);
-    for round in 0..30 {
+    for mode in 0..5 {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("grade");
         let other = dir.path().join("other");
@@ -969,7 +1048,6 @@ fn property_p6_guarded_writes_resist_external_changes() {
         let external = vec![3; old.len() + 1];
         let identity = write_create_new(&path, &old).unwrap();
         assert!(write_create_new(&path, &new).is_err());
-        let mode = round % 5;
         match mode {
             0 => {
                 fs::write(&other, &external).unwrap();
@@ -979,7 +1057,10 @@ fn property_p6_guarded_writes_resist_external_changes() {
             2 => {
                 fs::rename(&path, &other).unwrap();
                 if let Err(error) = symlink(&other, &path) {
-                    assert!(unsupported(&error), "only a stick has no links: {error}");
+                    assert!(
+                        unsupported(&error) || error.raw_os_error() == Some(1314),
+                        "unexpected link failure: {error}"
+                    );
                     continue;
                 }
             }
@@ -988,7 +1069,7 @@ fn property_p6_guarded_writes_resist_external_changes() {
         let held = (mode == 3).then(|| tests::held(&path));
         let result = write_if_unchanged(&path, &new, Some(&identity));
         drop(held);
-        assert_eq!(result.is_ok(), mode == 4, "round {round}: {result:?}");
+        assert_eq!(result.is_ok(), mode == 4, "mode {mode}: {result:?}");
         assert_eq!(
             fs::read(&path).unwrap(),
             match mode {

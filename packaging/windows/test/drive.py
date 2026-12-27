@@ -2,6 +2,7 @@
 
 import csv
 import ctypes
+import hashlib
 import json
 import os
 import shutil
@@ -65,8 +66,8 @@ def registry(path: str, name: str = "") -> str:
 
 def cove(*files: Path, program: Path = USED, env: dict | None = None) -> subprocess.Popen:
     state["started"] = number = state.get("started", 0) + 1
-    said = (OUT / f"program {number:02}.txt").open("wb")
-    return subprocess.Popen([str(program), *map(str, files)], stdout=said, stderr=said, env=dict(os.environ, **(env or {})))
+    with (OUT / f"program {number:02}.txt").open("wb") as said:
+        return subprocess.Popen([str(program), *map(str, files)], stdout=said, stderr=said, env=dict(os.environ, **(env or {})))
 
 
 def mine() -> list[int]:
@@ -85,7 +86,7 @@ def main_window(seconds: float = 30.0) -> int:
 def start(*files: Path, **more) -> int:
     """Starts Cove when it does not run, and gives its window a usual place."""
     app = state.get("app")
-    if app and app.poll() and app is not state.get("ended"):  # 0 is its last window closed
+    if app and app.poll() and app is not state.get("expected_crash"):  # 0 is its last window closed
         gone.append(f"Cove had ended with {app.poll() & 0xFFFFFFFF:#x} before {[f.name for f in files]}")
     if app is None or app.poll() is not None:
         state["app"] = cove(*files, **more)
@@ -116,7 +117,7 @@ def show(path: Path) -> int:
 def quit_app() -> int:
     if "app" not in state:
         return 0
-    app = state["ended"] = state["app"]
+    app = state["app"]
     if app.poll() is None:
         desk.front(main_window())
         desk.keys("esc")
@@ -153,7 +154,7 @@ def page_top(window: int) -> None:
 
 def name_file(path: Path) -> None:
     """Pasted, since Windows' own box loses letters typed while it looks for names that fit."""
-    subprocess.run(["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Value '{path}'"], check=True, timeout=60)
+    subprocess.run(["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $env:COVE_PATH"], env=dict(os.environ, COVE_PATH=str(path)), check=True, timeout=60)
     desk.keys("ctrl+a")
     desk.keys("ctrl+v")
     time.sleep(0.5)
@@ -194,7 +195,9 @@ def _():
     link = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Cove.lnk"
     assert link.is_file(), "no Start menu shortcut"
     entry = registry(LISTED + r"\AOE234.Cove", "DisplayName")
-    return f"{PROGRAM} {PROGRAM.stat().st_size} bytes, uninstall entry {entry!r}"
+    with PROGRAM.open("rb") as installed:
+        digest = hashlib.file_digest(installed, "sha256").hexdigest()
+    return f"{PROGRAM} SHA256 {digest} {PROGRAM.stat().st_size} bytes, uninstall entry {entry!r}"
 
 
 @step("Start with nothing open")
@@ -442,6 +445,8 @@ def _():
 def scrolled(before: Image.Image, after: Image.Image) -> int:
     """How many points further down the file the window shows `after` than `before`."""
     width, height = before.size
+    if width < 10 or height <= 240:
+        return 0
     page = (width // 5, 100, width * 4 // 5, height - 40)
     a, b = (i.convert("L").crop(page).resize((width // 10, height - 140)) for i in (before, after))
 
@@ -571,7 +576,9 @@ def _():
     desk.keys("ctrl+r")
     desk.settle(window)
     desk.keys("ctrl+s")
-    size = lambda: Image.open(path).size
+    def size() -> tuple[int, int]:
+        with Image.open(path) as image:
+            return image.size
     found = desk.wait(lambda: size() == (900, 1200), 15, 0.3)
     desk.shot(SHOTS / "36 Turned.png")
     assert found, f"the file is {size()}"
@@ -1148,6 +1155,7 @@ def _():
     held = grade(path)
     new = [f"{desk.title(x)!r} {desk.kind(x)}" for x in desk.windows() if x not in before]
     # Cove's words are at the bottom, for ten seconds, below where Windows opens its own.
+    assert calm is not None, "No share sheet sample"
     foot = (0, calm.height - 130, calm.width, calm.height)
     changed = ImageChops.difference(calm.convert("RGB").crop(foot), after.convert("RGB").crop(foot)).getbbox()
     said = changed is not None and changed[2] - changed[0] > 250 and changed[3] - changed[1] > 25
@@ -1306,9 +1314,10 @@ def _():
     trial = IN / "Cove.Trial.exe"
     for number in range(3):
         began = time.time()
-        state["app"] = subprocess.Popen(
-            [str(trial), str(ONE / "Lab Report.pdf")], stdout=(OUT / f"start {number}.txt").open("wb"), stderr=subprocess.STDOUT
-        )
+        with (OUT / f"start {number}.txt").open("wb") as log:
+            state["app"] = subprocess.Popen(
+                [str(trial), str(ONE / "Lab Report.pdf")], stdout=log, stderr=subprocess.STDOUT
+            )
         main_window()
         shown = time.time() - began
         time.sleep(3)
@@ -1348,19 +1357,20 @@ def _():
     """Outside Rust's own checks, on the thread that runs the windows."""
     trial = IN / "Cove.Trial.exe"
     quit_app()
+    note = LOCAL / "Cove Dev" / "crash-notes.txt"
+    before = note.read_text("utf-8", "replace").splitlines() if note.exists() else []
     start(ONE / "Lab Report.pdf", program=trial, env={"COVE_CRASH": "6"})
     code = state["app"].wait(30) & 0xFFFFFFFF
-    state["ended"] = state["app"]
+    state["expected_crash"] = state["app"]
     said = (OUT / f"program {state['started']:02}.txt").read_text("utf-8", "replace")
     heard = [line for line in said.splitlines() if line.startswith("crash")]
-    notes = [(note, note.read_text("utf-8", "replace")) for note in LOCAL.rglob("crash-notes.txt")]
-    # A program for trials that wrote into the installed Cove's own folder would be one built for people to use.
-    told = [line for note, text in notes if note.parent.name == "Cove Dev" for line in text.splitlines() if "0xc0000005" in line]
-    for note, text in notes:  # Meant, so not one to be found below.
-        note.write_text("\n".join(line for line in text.splitlines() if "0xc0000005" not in line), "utf-8")
+    lines = note.read_text("utf-8", "replace").splitlines()
+    told = [(i, line) for i, line in enumerate(lines) if i >= len(before) and "0xc0000005" in line]
+    if code == 0xC0000005 and len(told) == 1:
+        state["trial_note"] = (note, *told[0])
     start(ONE / "Lab Report.pdf")  # The real one again, to quit it below.
     assert code == 0xC0000005 and told, f"ended with {code:#x}, notes {told}, {heard}"
-    return told[-1][:300]
+    return told[-1][1][:300]
 
 
 @step("Ended by itself", always=True)
@@ -1368,8 +1378,10 @@ def _():
     """Whether Cove ever went away unasked, and what it and Windows wrote down about it."""
     for note in LOCAL.rglob("crash-notes.txt"):
         shutil.copy(note, OUT / f"crash notes {note.parent.name}.txt")
-        gone.extend(line for line in note.read_text("utf-8", "replace").splitlines() if "|" in line)
-    meant = f"{state['ended'].pid:X}" if state.get("ended") else "none"
+        for i, line in enumerate(note.read_text("utf-8", "replace").splitlines()):
+            if "|" in line and (note, i, line) != state.get("trial_note"):
+                gone.append(line)
+    meant = f"0*{state['expected_crash'].pid:X}" if state.get("trial_note") else "none"
     ask = "Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 30 | Where-Object { $_.Message -match 'Cove' -and $_.Message -notmatch '0x" + meant + "\\b' } | Format-List TimeCreated,Message"
     said = subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True, check=False).stdout.strip()
     if said:
@@ -1391,8 +1403,8 @@ def _():
 
 
 def leads_to(link: Path) -> str:
-    read = f"(New-Object -ComObject WScript.Shell).CreateShortcut('{link}').TargetPath"
-    return subprocess.run(["powershell", "-NoProfile", "-Command", read], capture_output=True, text=True, check=True).stdout.strip()
+    read = "(New-Object -ComObject WScript.Shell).CreateShortcut($env:COVE_PATH).TargetPath"
+    return subprocess.run(["powershell", "-NoProfile", "-Command", read], env=dict(os.environ, COVE_PATH=str(link)), capture_output=True, text=True, check=True).stdout.strip()
 
 
 @step("Names that are not Cove's")
@@ -1400,8 +1412,8 @@ def _():
     menu = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
     subprocess.run([str(PROGRAM), "--uninstall", "--quiet"], timeout=60, check=True)
     assert desk.wait(lambda: not PROGRAM.exists() and not (menu / "Cove.lnk").exists(), 30), "it was not removed"
-    make = f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{menu / 'Cove.lnk'}'); $s.TargetPath = \"$env:windir\\notepad.exe\"; $s.Save()"
-    subprocess.run(["powershell", "-NoProfile", "-Command", make], check=True, timeout=60)
+    make = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:COVE_PATH); $s.TargetPath = \"$env:windir\\notepad.exe\"; $s.Save()"
+    subprocess.run(["powershell", "-NoProfile", "-Command", make], env=dict(os.environ, COVE_PATH=str(menu / "Cove.lnk")), check=True, timeout=60)
     PROGRAM.parent.mkdir(parents=True, exist_ok=True)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, LISTED + r"\Cove") as key:
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Another Cove")

@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = تحديد
 markup-tool-area = تحديد مستطيل
 markup-tool-highlight = تمييز
 markup-tool-note = ملاحظة
@@ -40,7 +39,6 @@ markup-fill-color = لون التعبئة
 markup-text-style = نمط النص
 markup-text-bold = غامق
 markup-text-italic = مائل
-markup-text-box-color = لون المربع
 markup-delete = حذف
 markup-undo = تراجع
 markup-redo = إعادة
@@ -399,8 +397,6 @@ export-format = التنسيق
 export-quality = الجودة
 export-size = الحجم
 export-choose = تصدير…
-export-menu-export = تصدير…
-export-menu-print = طباعة…
 export-format-webp = WebP (بلا فقدان)
 export-format-unknown = صورة
 export-quality-low = منخفضة
@@ -417,7 +413,6 @@ export-stopped = توقف التصدير
 
 ## Image window
 
-image-marked-no-edit = لا يمكن تحرير الصور التي تحتوي على توصيف. صدّر الصورة للاحتفاظ بالتوصيف، أو احذفه وأغلق شريط التوصيف.
 image-loading-stopped = توقف التحميل
 image-reverting-stopped = توقف الرجوع
 image-rendering-stopped = توقفت المعالجة
@@ -584,7 +579,7 @@ error-exif-malformed = بيانات EXIF تالفة
 error-settings-read = لا يمكن قراءة الإعدادات: { $detail }
 error-settings-invalid = إعدادات غير صالحة: { $detail }
 error-remove-location = تعذّرت إزالة الموقع: { $error }
-error-location-unsupported = يمكن إزالة معلومات الموقع من ملفات JPEG وPNG وWebP وTIFF
+error-location-unsupported = يمكن إزالة معلومات الموقع من ملفات JPEG وPNG وHEIC وWebP وTIFF
 error-xmp-unsupported = لا يمكن حفظ الكلمات الرئيسية والأوصاف إلا في ملفات JPEG وPNG وWebP
 
 ## Formats
@@ -615,8 +610,6 @@ menu-find-next = بحث عن التالي
 menu-find-previous = بحث عن السابق
 menu-view = عرض
 menu-hide-sidebar = إخفاء الشريط الجانبي
-menu-thumbnails = صور مصغرة
-menu-contents = جدول المحتويات
 menu-notes = التمييزات والملاحظات
 menu-bookmarks = الإشارات المرجعية
 menu-zoom-in = تكبير

@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Kijelölés
 markup-tool-area = Téglalap alakú kijelölés
 markup-tool-highlight = Kiemelés
 markup-tool-note = Jegyzet
@@ -40,7 +39,6 @@ markup-fill-color = Kitöltés színe
 markup-text-style = Szövegstílus
 markup-text-bold = Félkövér
 markup-text-italic = Dőlt
-markup-text-box-color = A doboz színe
 markup-delete = Törlés
 markup-undo = Visszavonás
 markup-redo = Ismétlés
@@ -367,8 +365,6 @@ export-format = Formátum
 export-quality = Minőség
 export-size = Méret
 export-choose = Exportálás…
-export-menu-export = Exportálás…
-export-menu-print = Nyomtatás…
 export-format-webp = WebP (veszteségmentes)
 export-format-unknown = kép
 export-quality-low = Alacsony
@@ -385,7 +381,6 @@ export-stopped = az exportálás leállt
 
 ## Image window
 
-image-marked-no-edit = A jelöléseket tartalmazó képek nem szerkeszthetők. A jelölések megtartásához exportálja a képet, vagy törölje a jelöléseket, és zárja be a Jelölés eszközsort.
 image-loading-stopped = a betöltés leállt
 image-reverting-stopped = a visszaállítás leállt
 image-rendering-stopped = a megjelenítés leállt
@@ -548,7 +543,7 @@ error-exif-malformed = az EXIF-adatok hibásak
 error-settings-read = a beállítások nem olvashatók: { $detail }
 error-settings-invalid = érvénytelen beállítások: { $detail }
 error-remove-location = nem sikerült eltávolítani a helyadatokat: { $error }
-error-location-unsupported = helyadatok JPEG-, PNG-, WebP- és TIFF-fájlokból távolíthatók el
+error-location-unsupported = helyadatok JPEG-, PNG-, HEIC-, WebP- és TIFF-fájlokból távolíthatók el
 error-xmp-unsupported = kulcsszavak és leírások csak JPEG-, PNG- és WebP-fájlokba menthetők
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Következő keresése
 menu-find-previous = Előző keresése
 menu-view = Nézet
 menu-hide-sidebar = Oldalsáv elrejtése
-menu-thumbnails = Miniatűrök
-menu-contents = Tartalomjegyzék
 menu-notes = Kiemelések és jegyzetek
 menu-bookmarks = Könyvjelzők
 menu-zoom-in = Nagyítás

@@ -8,12 +8,8 @@ use super::*;
 /// nowhere, as a `null` does.
 type Content = (Vec<u8>, Vec<i32>);
 
-/// In `copy`, a document about to be written whole: points every reference
-/// to one of several equal objects at the first of them, so writing leaves
-/// the others out. Streams stay apart, and so do pages and the marks on them:
-/// were two alike made one, a change to it could show on both pages. MuPDF
-/// merges at clean-up level 3, marks too, but by comparing each object with
-/// every other: ten seconds for a tagged textbook.
+/// Deduplicates equal indirect objects in `copy`, keeping streams, pages, and
+/// page annotations (with their owned sub-objects) separate.
 pub(super) fn merge_equal_objects(copy: &PdfDocument) -> Result<()> {
     let mut apart = HashSet::new();
     for index in 0..page_count(copy)? {
@@ -85,8 +81,6 @@ pub(super) fn merge_equal_objects(copy: &PdfDocument) -> Result<()> {
     redirect(copy, copy.trailer()?, &to, 0)
 }
 
-/// Adds `value` to `apart` with all that belongs to it, such as the list of
-/// a mark's pictures, but not what a mark only leads to.
 fn keep_apart(value: &PdfObject, apart: &mut HashSet<i32>, depth: u32) -> Result<()> {
     const AWAY: [&[u8]; 6] = [b"P", b"Popup", b"IRT", b"Dest", b"A", b"AA"];
     let known = value.is_indirect()? && !apart.insert(value.as_indirect()?);

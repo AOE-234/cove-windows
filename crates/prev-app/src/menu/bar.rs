@@ -131,8 +131,7 @@ pub(super) fn chosen(id: &str) -> bool {
     } else if id == EXPLORER {
         Some(Event::OpenExplorerInNewWindow)
     } else if id == CLEAR {
-        recents::clear();
-        Some(Event::Cleared)
+        recents::clear().then_some(Event::Cleared)
     } else {
         return prev_chrome::share::chosen(id);
     };

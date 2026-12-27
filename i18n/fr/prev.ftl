@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Sélectionner
 markup-tool-area = Sélection rectangulaire
 markup-tool-highlight = Surligner
 markup-tool-note = Note
@@ -40,7 +39,6 @@ markup-fill-color = Couleur de remplissage
 markup-text-style = Style de texte
 markup-text-bold = Gras
 markup-text-italic = Italique
-markup-text-box-color = Couleur de la zone
 markup-delete = Supprimer
 markup-undo = Annuler
 markup-redo = Rétablir
@@ -370,8 +368,6 @@ export-format = Format
 export-quality = Qualité
 export-size = Taille
 export-choose = Exporter…
-export-menu-export = Exporter…
-export-menu-print = Imprimer…
 export-format-webp = WebP (sans perte)
 export-format-unknown = image
 export-quality-low = Faible
@@ -388,7 +384,6 @@ export-stopped = l’exportation s’est interrompue
 
 ## Image window
 
-image-marked-no-edit = Les images annotées ne peuvent pas être modifiées. Exportez l’image pour garder les annotations, ou supprimez-les et fermez la barre d’outils Annotation.
 image-loading-stopped = le chargement s’est interrompu
 image-reverting-stopped = la restauration s’est interrompue
 image-rendering-stopped = le rendu s’est interrompu
@@ -551,7 +546,7 @@ error-exif-malformed = les données EXIF sont mal formées
 error-settings-read = impossible de lire les réglages : { $detail }
 error-settings-invalid = réglages non valides : { $detail }
 error-remove-location = impossible de supprimer le lieu : { $error }
-error-location-unsupported = les informations de lieu peuvent être supprimées des fichiers JPEG, PNG, WebP et TIFF
+error-location-unsupported = les informations de lieu peuvent être supprimées des fichiers JPEG, PNG, HEIC, WebP et TIFF
 error-xmp-unsupported = les mots-clés et descriptions ne peuvent être enregistrés que dans les fichiers JPEG, PNG et WebP
 
 ## Formats
@@ -582,8 +577,6 @@ menu-find-next = Rechercher le suivant
 menu-find-previous = Rechercher le précédent
 menu-view = Affichage
 menu-hide-sidebar = Masquer la barre latérale
-menu-thumbnails = Vignettes
-menu-contents = Table des matières
 menu-notes = Surlignages et notes
 menu-bookmarks = Signets
 menu-zoom-in = Zoom avant

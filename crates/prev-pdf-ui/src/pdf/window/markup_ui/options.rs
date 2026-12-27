@@ -25,8 +25,7 @@ pub(super) const REDACT_FILLS: [RedactFill; 3] =
     [RedactFill::Black, RedactFill::Charcoal, RedactFill::White];
 
 /// Non-linear mapping giving finer travel at small pen widths:
-/// `w = 0.5 + 7.5 * t^2`, `t in [0, 1]`, quantized to 0.25 pt steps
-/// with gentle snapping near Fine (1), Medium (2), and Bold (4).
+/// `w = 0.5 + 7.5 * t^2`, `t in [0, 1]`, quantized to 0.25 pt steps.
 pub(super) fn slider_pos_for_width(width: f32) -> u16 {
     let clamped = width.clamp(PEN_MIN, PEN_MAX);
     let t = ((clamped - PEN_MIN) / (PEN_MAX - PEN_MIN)).sqrt();
@@ -37,11 +36,6 @@ pub(super) fn width_for_slider_pos(pos: u16) -> f32 {
     let t = (f32::from(pos) / 1000.0).clamp(0.0, 1.0);
     let raw = PEN_MIN + (PEN_MAX - PEN_MIN) * t * t;
     let snapped = (raw * 4.0).round() / 4.0;
-    for preset in PEN_WIDTHS {
-        if (snapped - preset).abs() <= 0.15 {
-            return preset;
-        }
-    }
     snapped.clamp(PEN_MIN, PEN_MAX)
 }
 
@@ -371,15 +365,13 @@ pub(super) fn color_strip<'a>(
 ) -> Column<'a, Message> {
     let replace_mode = spec.allow_replace && spec.picker.is_some_and(|p| p.replace_mode);
     let mut row = Row::with_children(spec.swatches.iter().enumerate().map(
-        |(index, &(default_color, name))| {
-            let color = window
-                .color_prefs
-                .resolved(spec.palette, index, default_color);
+        |(index, &(default, name))| {
+            let color = window.color_prefs.resolved(spec.palette, index, default);
             let selected = (spec.picker.is_none() || !spec.allow_replace)
                 && (spec.current.channels() == color.channels()
                     || (spec.note
                         && palette::note_index(spec.current).is_some_and(|i| i == index)
-                        && color.channels() == default_color.channels()));
+                        && color.channels() == default.channels()));
             palette::dot(
                 color,
                 selected || replace_mode,
@@ -387,7 +379,7 @@ pub(super) fn color_strip<'a>(
                 spec.cell,
                 spec.ring,
                 on_pick(index, color),
-                name.into(),
+                palette::swatch_name(color, default, name),
             )
         },
     ))

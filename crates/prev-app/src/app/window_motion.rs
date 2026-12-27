@@ -179,8 +179,14 @@ impl Prev {
             let rect = motion.rect_at(now);
             match motion.mover {
                 Mover::Window(id) => {
-                    self.window_alphas.insert(id, alpha);
-                    tasks.push(set_window_alpha(id, alpha));
+                    let byte = |value: f64| (value.clamp(0., 1.) * 255.).round() as u8;
+                    if self
+                        .window_alphas
+                        .insert(id, alpha)
+                        .is_none_or(|old| byte(old) != byte(alpha))
+                    {
+                        tasks.push(set_window_alpha(id, alpha));
+                    }
                     if let Some(rect) = rect {
                         tasks.push(window::move_to(id, rect.position()));
                     }

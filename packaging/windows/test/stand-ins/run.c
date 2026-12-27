@@ -5,7 +5,8 @@
 
 int wmain(void) {
     static wchar_t self[4096], line[32768];
-    GetModuleFileNameW(NULL, self, 4096);
+    DWORD length = GetModuleFileNameW(NULL, self, 4096);
+    if (!length || length >= 4096) return 127;
     wchar_t *dot = wcsrchr(self, L'.');
     if (dot) *dot = 0;
     /* The words after the program's own name, exactly as they were given. */
@@ -16,7 +17,9 @@ int wmain(void) {
     } else {
         while (*rest && *rest != L' ') rest++;
     }
-    _snwprintf(line, 32767, L"python -I \"%ls.py\"%ls", self, rest);
+    int written = _snwprintf(line, 32768, L"python -I \"%ls.py\"%ls", self, rest);
+    if (written < 0 || written >= 32768) return 127;
+    line[written] = 0;
     STARTUPINFOW start = {.cb = sizeof start};
     GetStartupInfoW(&start);
     PROCESS_INFORMATION child;
@@ -24,5 +27,7 @@ int wmain(void) {
     WaitForSingleObject(child.hProcess, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(child.hProcess, &code);
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
     return (int)code;
 }

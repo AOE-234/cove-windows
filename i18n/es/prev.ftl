@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Seleccionar
 markup-tool-area = Selección rectangular
 markup-tool-highlight = Resaltar
 markup-tool-note = Nota
@@ -40,7 +39,6 @@ markup-fill-color = Color de relleno
 markup-text-style = Estilo de texto
 markup-text-bold = Negrita
 markup-text-italic = Cursiva
-markup-text-box-color = Color del cuadro
 markup-delete = Eliminar
 markup-undo = Deshacer
 markup-redo = Rehacer
@@ -367,8 +365,6 @@ export-format = Formato
 export-quality = Calidad
 export-size = Tamaño
 export-choose = Exportar…
-export-menu-export = Exportar…
-export-menu-print = Imprimir…
 export-format-webp = WebP (sin pérdida)
 export-format-unknown = imagen
 export-quality-low = Baja
@@ -385,7 +381,6 @@ export-stopped = la exportación se ha detenido
 
 ## Image window
 
-image-marked-no-edit = Las imágenes con marcas no se pueden editar. Exporta para conservar las marcas, o elimínalas y cierra la barra de marcación.
 image-loading-stopped = la carga se ha detenido
 image-reverting-stopped = la restauración se ha detenido
 image-rendering-stopped = la representación se ha detenido
@@ -548,7 +543,7 @@ error-exif-malformed = los datos EXIF están mal formados
 error-settings-read = no se pueden leer los ajustes: { $detail }
 error-settings-invalid = ajustes no válidos: { $detail }
 error-remove-location = no se ha podido eliminar la ubicación: { $error }
-error-location-unsupported = la información de ubicación se puede eliminar de archivos JPEG, PNG, WebP y TIFF
+error-location-unsupported = la información de ubicación se puede eliminar de archivos JPEG, PNG, HEIC, WebP y TIFF
 error-xmp-unsupported = las palabras clave y las descripciones solo se pueden guardar en archivos JPEG, PNG y WebP
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Buscar siguiente
 menu-find-previous = Buscar anterior
 menu-view = Ver
 menu-hide-sidebar = Ocultar barra lateral
-menu-thumbnails = Miniaturas
-menu-contents = Tabla de contenido
 menu-notes = Resaltados y notas
 menu-bookmarks = Marcadores
 menu-zoom-in = Ampliar

@@ -373,6 +373,17 @@ fn named_marks_round_trip_update_in_both_rows_and_remove_by_identity() {
     h.favorite([F::Size("3,5".into()), F::Save]);
     let id = h.pdf.toolbar_favorites[0].id;
     let favorite = Item::Markup(M::Favorite(id));
+    for target in [TargetBar::Window, TargetBar::FullScreen] {
+        let catalog = h.pdf.catalog_items(target);
+        assert_eq!(catalog.first(), Some(&favorite));
+        for mark in M::TOOLS.into_iter().chain(M::SETTINGS) {
+            assert!(catalog.contains(&Item::Markup(mark)));
+        }
+        assert_eq!(
+            catalog.contains(&Item::TwoPages),
+            target == TargetBar::Window
+        );
+    }
     let g = h.geometry();
     h.drag(center(&g.tiles, favorite), center(&g.tools, Item::FitPage));
     let g = h.geometry();

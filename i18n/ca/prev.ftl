@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Selecciona
 markup-tool-area = Selecció rectangular
 markup-tool-highlight = Ressalta
 markup-tool-note = Nota
@@ -40,7 +39,6 @@ markup-fill-color = Color d'emplenament
 markup-text-style = Estil del text
 markup-text-bold = Negreta
 markup-text-italic = Cursiva
-markup-text-box-color = Color del quadre
 markup-delete = Suprimeix
 markup-undo = Desfés
 markup-redo = Refés
@@ -373,8 +371,6 @@ export-format = Format
 export-quality = Qualitat
 export-size = Mida
 export-choose = Exporta…
-export-menu-export = Exporta…
-export-menu-print = Imprimeix…
 export-format-webp = WebP (sense pèrdua)
 export-format-unknown = imatge
 export-quality-low = Baixa
@@ -391,7 +387,6 @@ export-stopped = l'exportació s'ha aturat
 
 ## Image window
 
-image-marked-no-edit = Les imatges amb marques no es poden editar. Exporta la imatge per conservar les marques, o suprimeix-les i tanca la barra de marques.
 image-loading-stopped = la càrrega s'ha aturat
 image-reverting-stopped = la reversió s'ha aturat
 image-rendering-stopped = la representació s'ha aturat
@@ -554,7 +549,7 @@ error-exif-malformed = les dades EXIF estan mal formades
 error-settings-read = no es pot llegir la configuració: { $detail }
 error-settings-invalid = la configuració no és vàlida: { $detail }
 error-remove-location = no s'ha pogut eliminar la ubicació: { $error }
-error-location-unsupported = la informació d'ubicació es pot eliminar dels fitxers JPEG, PNG, WebP i TIFF
+error-location-unsupported = la informació d'ubicació es pot eliminar dels fitxers JPEG, PNG, HEIC, WebP i TIFF
 error-xmp-unsupported = les paraules clau i les descripcions només es poden desar en fitxers JPEG, PNG i WebP
 
 ## Formats
@@ -585,8 +580,6 @@ menu-find-next = Cerca el següent
 menu-find-previous = Cerca l'anterior
 menu-view = Visualització
 menu-hide-sidebar = Amaga la barra lateral
-menu-thumbnails = Miniatures
-menu-contents = Índex
 menu-notes = Ressaltats i notes
 menu-bookmarks = Marcadors
 menu-zoom-in = Amplia

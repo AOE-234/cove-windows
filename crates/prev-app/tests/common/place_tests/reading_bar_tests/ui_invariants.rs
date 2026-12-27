@@ -8,6 +8,7 @@ use prev_store::places::SavedFit;
 use prev_test_kit::rgba::{RgbaAssert, max_contrast_in_rect, pixel_diff, wcag_contrast};
 
 mod after_scrolling;
+mod alignment;
 mod arrivals;
 /// A click that wobbles on a mark opens it, never nudges it.
 mod click_wobble;
@@ -29,6 +30,7 @@ mod motion;
 mod mutations;
 mod names;
 mod next_file;
+mod note_cards;
 mod pages_after_changes;
 mod pages_sidebar;
 /// Premium pass C: reading and Start fixes from the on-screen audit.
@@ -38,12 +40,16 @@ mod search_results;
 mod selection_circles;
 mod settings_defaults;
 mod several_open;
+/// The Sharpen panel over PDFs and photos.
+mod sharpen;
 mod shortcut_settings;
 mod sideways;
 /// Warm sideways scroll bars, and Split View bars drag with the Laser.
 mod sideways_bars;
 mod split_drops;
 mod split_grow;
+/// A Split View page zooms without a click to focus it first.
+mod split_zoom;
 mod stage;
 mod standing;
 mod stay_open;
@@ -1751,9 +1757,11 @@ const AUDIT_SHOTS: &[AuditShot] = &[
     AuditShot("pdf", audit_pdf_reading),
     AuditShot("markup", audit_pdf_markup),
     AuditShot("markdown", audit_markdown),
+    AuditShot("editing", markdown_editing::audit),
     AuditShot("photo", audit_photo_and_svg),
     AuditShot("menus", audit_menus_and_drops),
     AuditShot("revert", audit_revert_to),
+    AuditShot("sharpen", sharpen::audit),
 ];
 
 /// Deterministic temporary folder for Inspector audit shots so neither the
@@ -2209,18 +2217,7 @@ fn audit_markdown(out: &Path) {
     finish(&mut md);
     ctx.both(&mut md, "markdown-reading");
 
-    // Markdown Live Edit Split (fresh buffer per theme so syntax palette matches)
-    for (dark, suffix) in [
-        (false, "markdown-edit-split-light"),
-        (true, "markdown-edit-split-dark"),
-    ] {
-        let mut edit = notes_app(1080.);
-        edit.frame(TITLE_BAR, Size::new(1080., 700.), false);
-        edit.send_markdown(M::ToggleEdit);
-        edit.send_markdown(M::SetEditPane(prev::markdown::edit::EditPane::Split));
-        finish(&mut edit);
-        ctx.one(&mut edit, cove_theme(dark), suffix);
-    }
+    markdown_editing::split(&ctx);
 
     // Offline Mermaid & LaTeX Math
     const MERMAID_MATH: &str = "# Tidal Harmonic Model\n\n\
@@ -2531,7 +2528,7 @@ fn audit_menus_and_drops(out: &Path) {
 
     // Lay out the canvas before asking it to hit-test the drag.
     let mut drop = fixture(1080.);
-    let _ = render_app_rgba(&mut drop, ctx.light.clone());
+    draw_only(&mut drop, &ctx.light);
     let doc = drop.doc();
     let _ = drop.prev.pdf_mut(doc).unwrap().drag_over_with_info(
         Some((700., 360.)),
@@ -2566,7 +2563,7 @@ fn audit_menus_and_drops(out: &Path) {
     split_drops::send(
         &mut notes,
         prev::dnd::DragEvent::Left {
-            surface: split_drops::SURFACE,
+            surface: split_drops::own_surface(),
         },
     );
 
@@ -2578,6 +2575,17 @@ fn audit_menus_and_drops(out: &Path) {
     ] {
         app.frame(TITLE_BAR, Size::new(NARROWEST, 320.), false);
         app.shortcut(Action::Export);
+        app.settle(vec![]);
+        app.pointer = mouse::Cursor::Unavailable;
+        ctx.both(&mut app, stem);
+    }
+    for (stem, size) in [
+        ("export-clean-copy", Size::new(1080., 800.)),
+        ("export-420-clean-copy", Size::new(420., 320.)),
+    ] {
+        let mut app = fixture(1080.);
+        app.frame(TITLE_BAR, size, false);
+        app.shortcut(Action::Page(pdf_window::PageAction::ExportClean));
         app.settle(vec![]);
         app.pointer = mouse::Cursor::Unavailable;
         ctx.both(&mut app, stem);
@@ -2790,7 +2798,7 @@ fn ui_invariant_laser_wheel_custom_swatch_and_overflow_hygiene() {
     let ddoc = drop_app.doc();
     drop_app.frame(TITLE_BAR, Size::new(1000., 680.), false);
     finish(&mut drop_app);
-    let _ = render_app_rgba(&mut drop_app, cove_theme(false));
+    draw_only(&mut drop_app, &cove_theme(false));
     let _ = drop_app.prev.pdf_mut(ddoc).unwrap().drag_over_with_info(
         Some((700.0, 360.0)),
         prev::dnd::DragPayloadInfo {
@@ -2879,7 +2887,7 @@ fn ui_invariant_universal_pill_button_and_popover_text_enclosure() {
     let pdoc = pdf.doc();
     pdf.frame(TITLE_BAR, Size::new(1000., 680.), false);
     finish(&mut pdf);
-    let _ = render_app_rgba(&mut pdf, cove_theme(false));
+    draw_only(&mut pdf, &cove_theme(false));
     let _ = pdf.prev.pdf_mut(pdoc).unwrap().drag_over_with_info(
         Some((700.0, 360.0)),
         prev::dnd::DragPayloadInfo {
@@ -3289,7 +3297,7 @@ fn ui_invariant_cross_format_split_laser_and_sidebar_drag_parity() {
 }
 
 #[test]
-fn ui_invariant_notability_laser_floating_pill_1312_fullscreen_and_coral_scrollbar() {
+fn ui_invariant_laser_dot_options_and_open_menu_targets() {
     use prev::ui::reading::open_menu::{OpenMenuEvent, OpenTarget};
     ui::motion::set_reduced(true);
     load_test_fonts();
@@ -3621,6 +3629,33 @@ fn ui_invariant_fullscreen_customize_note_laser_and_sidebar() {
     );
 }
 
+#[test]
+fn escape_leaves_full_screen_after_the_front_layer_and_f11_toggles() {
+    let mut app = fixture(1080.);
+    let toggle = |app: &mut App| {
+        app.send(Message::Key(
+            app.id,
+            Key::Named(keyboard::key::Named::F11),
+            Modifiers::empty(),
+        ));
+    };
+    toggle(&mut app);
+    assert!(app.window().fullscreen);
+    app.page_action(pdf_window::PageAction::Export);
+    dispatch_real_escape(&mut app);
+    assert!(app.window().fullscreen);
+    dispatch_real_escape(&mut app);
+    assert!(!app.window().fullscreen);
+    app.window_mut().active_tab_mut().content = Content::Start(start::Start::default());
+    toggle(&mut app);
+    assert!(app.window().fullscreen);
+    dispatch_real_escape(&mut app);
+    assert!(!app.window().fullscreen);
+    toggle(&mut app);
+    toggle(&mut app);
+    assert!(!app.window().fullscreen);
+}
+
 fn dispatch_real_escape(app: &mut App) {
     app.settle(vec![]);
     let escape = named_key(keyboard::key::Named::Escape);
@@ -3720,7 +3755,7 @@ fn add_note_button(app: &mut App) -> Option<iced::Point> {
 }
 
 fn accent_pixels(app: &mut App, theme: &Theme, center: iced::Point) -> usize {
-    let (width, height, rgba) = render_app_rgba(app, theme.clone());
+    let (width, height, rgba) = render_top_rgba(app, theme.clone(), center.y + 14.);
     let accent = ui::reading::accent(theme).into_rgba8();
     let at = |v: f32, limit: u32| ((v * 2.).round().max(0.) as u32).min(limit);
     (at(center.y - 12., height)..at(center.y + 12., height))
@@ -3973,11 +4008,11 @@ fn scroll_rgb(dark: bool) -> ([u8; 3], [u8; 3]) {
 
 fn settle_scroll_rest(app: &mut App, theme: &Theme) -> (u32, u32, Vec<u8>) {
     app.pointer = mouse::Cursor::Unavailable;
-    let _ = render_app_rgba(app, theme.clone());
+    draw_only(app, theme);
     app.settle(vec![Event::Window(window::Event::RedrawRequested(
         Instant::now() + Duration::from_millis(200),
     ))]);
-    let _ = render_app_rgba(app, theme.clone());
+    draw_only(app, theme);
     render_app_rgba(app, theme.clone())
 }
 
@@ -4054,7 +4089,7 @@ fn ui_invariant_scroll_bar_is_warm_at_rest_and_when_widened() {
             );
 
             app.pointer = mouse::Cursor::Available(iced::Point::new(1080., below));
-            let _ = render_app_rgba(&mut app, theme.clone());
+            draw_only(&mut app, &theme);
             let (ww, wh, wr) = render_app_rgba(&mut app, theme.clone());
             let wide_thumb = rgba_rgb(&wr, ww, wh, wx, in_thumb);
             let wide_track = rgba_rgb(&wr, ww, wh, wx, below);
@@ -4101,7 +4136,7 @@ fn ui_invariant_dark_widened_scroll_thumb_reads_on_white_paper() {
         assert!(contrast_ratio(to_color(thumb), to_color(page)) >= 3.0);
 
         app.pointer = mouse::Cursor::Available(iced::Point::new(1094., y));
-        let _ = render_app_rgba(&mut app, theme.clone());
+        draw_only(&mut app, &theme);
         let (ww, wh, wr) = render_app_rgba(&mut app, theme.clone());
         let (paper, edge, middle) = (
             rgba_rgb(&wr, ww, wh, 1085.5, y),
@@ -4127,6 +4162,7 @@ mod diagram_selection;
 mod equal_spacing;
 mod filename_reveal;
 mod keyboard_focus;
+mod markdown_editing;
 mod markdown_hand;
 mod markup_old_centred;
 /// Narrow-bar and tab-strip layout checks.

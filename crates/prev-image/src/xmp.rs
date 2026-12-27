@@ -65,6 +65,31 @@ pub fn extract(file: &[u8]) -> Option<Vec<u8>> {
     packet(&open(Bytes::copy_from_slice(file))?)
 }
 
+/// Whether the file is a HEIC or AVIF photo.
+pub(crate) fn is_heif(file: &[u8]) -> bool {
+    file.get(4..8) == Some(b"ftyp")
+}
+
+/// Where the XMP packets of a HEIC or AVIF photo are.
+pub(crate) fn heif_packets(file: &[u8]) -> Vec<std::ops::Range<usize>> {
+    const START: &[u8] = b"<x:xmpmeta";
+    const END: &[u8] = b"</x:xmpmeta>";
+    let mut found = Vec::new();
+    let mut from = 0;
+    let find = |from: usize, text: &[u8]| {
+        let at = file[from..].windows(text.len()).position(|w| w == text)?;
+        Some(from + at)
+    };
+    while is_heif(file)
+        && let Some(start) = find(from, START)
+        && let Some(end) = find(start, END)
+    {
+        from = end + END.len();
+        found.push(start..from);
+    }
+    found
+}
+
 pub(crate) fn packet(image: &DynImage) -> Option<Vec<u8>> {
     checked_packet(image).ok().flatten()
 }
@@ -100,25 +125,41 @@ pub(crate) fn checked_packet(image: &DynImage) -> Result<Option<Vec<u8>>, ()> {
     }
 }
 
-/// The notes of a JPEG that go on past the first segment, put together.
-/// Cove shows a location in them and changes nothing there.
-pub(crate) fn further_on(image: &DynImage) -> Vec<u8> {
+/// The packet a JPEG carries on in more segments. `Err` unless it is whole.
+pub(crate) fn further_on(image: &DynImage) -> Result<Vec<u8>, ()> {
     let DynImage::Jpeg(jpeg) = image else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    // Each part begins with whose it is (32 bytes), how long the whole is (4)
-    // and where in it the part goes (4).
-    let mut parts: Vec<_> = jpeg
+    let mut parts = Vec::new();
+    for segment in jpeg
         .segments()
         .iter()
-        .filter(|segment| segment.marker() == markers::APP1)
-        .filter_map(|segment| {
-            let part = segment.contents().strip_prefix(JPEG_MORE_XMP)?;
-            Some(((part.get(..32)?, part.get(36..40)?), part.get(40..)?))
-        })
-        .collect();
-    parts.sort_by_key(|(place, _)| *place);
-    parts.iter().flat_map(|(_, part)| *part).copied().collect()
+        .filter(|s| s.marker() == markers::APP1)
+    {
+        if let Some(part) = segment.contents().strip_prefix(JPEG_MORE_XMP) {
+            if part.len() <= 40 || parts.len() >= 4096 {
+                return Err(());
+            }
+            parts.push(part);
+        }
+    }
+    let Some(&first) = parts.first() else {
+        return Ok(Vec::new());
+    };
+    let size = u32::from_be_bytes(first[32..36].try_into().unwrap()) as usize;
+    if size > MOST_XMP as usize {
+        return Err(());
+    }
+    parts.sort_unstable_by_key(|part| &part[36..40]);
+    let mut packet = Vec::new();
+    for part in parts {
+        let at = u32::from_be_bytes(part[36..40].try_into().unwrap()) as usize;
+        if part[..36] != first[..36] || at != packet.len() || part.len() - 40 > size - at {
+            return Err(());
+        }
+        packet.extend_from_slice(&part[40..]);
+    }
+    (packet.len() == size).then_some(packet).ok_or(())
 }
 
 /// Replaces or adds the XMP packet. False, and nothing changed, when the
@@ -239,25 +280,55 @@ pub(crate) fn for_edited(mut packet: Vec<u8>) -> Option<Vec<u8>> {
         .map(String::into_bytes)
 }
 
-/// Sets the orientation a packet gives to 1 (upright), in place.
+/// Edit only TIFF properties. Some cameras omit namespace declarations.
 fn reset_orientation(packet: &mut [u8]) {
-    const NAME: &[u8] = b"tiff:Orientation";
-    let mut from = 0;
-    while let Some(at) = packet[from..]
-        .windows(NAME.len())
-        .position(|window| window == NAME)
-    {
-        from += at + NAME.len();
-        // `="6"` as an attribute, `>6<` as an element.
-        let skip = match packet.get(from) {
-            Some(b'=') => 2,
-            Some(b'>') => 1,
-            _ => continue,
-        };
-        if let Some(turn @ b'1'..=b'8') = packet.get_mut(from + skip) {
-            *turn = b'1';
+    const TIFF: &str = "http://ns.adobe.com/tiff/1.0/";
+    const ROOT: &str = r#"<root xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:x="adobe:ns:meta/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">"#;
+    let Ok(text) = std::str::from_utf8(packet) else {
+        return;
+    };
+    if !text.contains("Orientation") {
+        return;
+    }
+    let text = text.trim_end_matches('\0');
+    let wrapped;
+    let (doc, offset) = match roxmltree::Document::parse(text) {
+        Ok(doc) => (doc, 0),
+        Err(_) => {
+            wrapped = format!("{ROOT}{text}</root>");
+            let Ok(doc) = roxmltree::Document::parse(&wrapped) else {
+                return;
+            };
+            (doc, ROOT.len())
+        }
+    };
+    let mut digits = Vec::new();
+    let mut upright = |range: std::ops::Range<usize>| {
+        let raw = &text[range.start - offset..range.end - offset];
+        if matches!(raw.trim().as_bytes(), [b'1'..=b'8']) {
+            digits.push(range.start - offset + raw.len() - raw.trim_start().len());
+        }
+    };
+    for node in doc.descendants().filter(|n| n.is_element()) {
+        if let Some(attr) = node.attribute_node((TIFF, "Orientation")) {
+            upright(attr.range_value());
+        }
+        if node.has_tag_name((TIFF, "Orientation"))
+            && let Some(value) = node.first_child().filter(|n| n.is_text())
+        {
+            upright(value.range());
         }
     }
+    for index in digits {
+        packet[index] = b'1';
+    }
+}
+
+#[test]
+fn only_orientation_properties_are_reset() {
+    let xml = r#"<r xmlns:t="http://ns.adobe.com/tiff/1.0/" t:Orientation = '6'><t:Orientation> 8 </t:Orientation><d>tiff:Orientation="7"</d></r>"#;
+    let result = String::from_utf8(for_edited(xml.as_bytes().to_vec()).unwrap()).unwrap();
+    assert_eq!(result, xml.replace("'6'", "'1'").replace(" 8 ", " 1 "));
 }
 
 /// `file` with `packet`, as the saving and keyword code writes it.

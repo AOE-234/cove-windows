@@ -1,10 +1,20 @@
-**A first test version of Cove for Windows.** It opens PDFs, photos, SVG drawings and Markdown on 64-bit Windows 10 and 11, and lets you mark them up. For the Mac app, see the [latest release](https://github.com/AOE-234/cove/releases/latest).
+**A test version (beta) of Cove for Windows.** It opens PDFs, photos, SVG drawings and Markdown on 64-bit Windows 10 and 11, and lets you mark them up. For the Mac app, see the [latest release](https://github.com/AOE-234/cove/releases/latest).
 
 It passes its tests on GitHub's machines, which run Windows Server 2022 and 2025. We have not tried it on Windows 10 or 11 itself, and know of nobody who has used it on a PC of their own yet. **Keep a copy of every file that matters while you try it.**
 
 Changes to a PDF, and turning, cropping or color changes to most photos, are saved by themselves into the file you opened. **File > Revert To** brings back earlier versions. Save Markdown with **Ctrl+S**. Markup on a photo or an SVG is kept only if you export or save a copy.
 
 How fast it is on Windows is not proven: there are only single measurements, from machines without a graphics card. Tell us how it feels on yours.
+
+### New since beta 2
+
+- **If you redacted a PDF with an earlier test version, redact the original again before you share it.** Some PDFs keep a second copy of their words for screen readers, and those words could stay in the file. Now they go too. Form answers, notes, stamps and pen marks under a redaction still stay in the file: delete those yourself first.
+- **Sharpen** rescues much worse pictures: figures out of focus, homework photographed with a shaky hand, pale pencil, whole scanned pages.
+- **Markdown** has a small formatting bar, opens for editing where you were reading, and goes back to earlier versions with **File > Revert To**.
+- **Safer with files from strangers:** many repairs in the part that opens PDFs, for files that crashed Cove, made it hang or were made to do harm.
+- **English only, for now.** The other languages covered only part of Cove, and come back as they are completed.
+
+**Settings > What's New** in Cove has the whole list. To update, close Cove and install this version over the old one. Your settings stay.
 
 ### Install it
 

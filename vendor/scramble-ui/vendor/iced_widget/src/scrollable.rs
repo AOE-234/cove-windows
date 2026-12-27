@@ -22,6 +22,8 @@ pub use operation::scrollable::{AbsoluteOffset, RelativeOffset};
 
 mod hand;
 
+pub use hand::set_button_source;
+
 /// Transfer only the document position into a newly laid out scroller.
 /// A horizontal offset hidden while the page fit must not reappear.
 pub fn carry_position(before: &Tree, after: &mut Tree, width_fit: bool) {
@@ -72,6 +74,7 @@ pub struct Scrollable<
     direction: Direction,
     from_bottom: bool,
     grab_pan: bool,
+    viewport_hand: Option<bool>,
     content: Element<'a, Message, Theme, Renderer>,
     lock_horizontal: bool,
     lock_vertical: bool,
@@ -101,6 +104,7 @@ where
             direction: Direction::default(),
             from_bottom: false,
             grab_pan: false,
+            viewport_hand: None,
             content: content.into(),
             on_scroll: None,
             lock_horizontal: false,
@@ -183,6 +187,13 @@ where
         self
     }
 
+    /// On a passive page the enclosing activation guard admits only pan
+    /// presses. Keep those in the viewport, away from armed canvas tools.
+    pub fn viewport_hand(mut self, hand: Option<bool>) -> Self {
+        self.viewport_hand = hand;
+        self
+    }
+
     /// Restrict direct input, leaving explicit scroll operations available.
     pub fn lock_horizontal(mut self, locked: bool) -> Self {
         self.lock_horizontal = locked;
@@ -208,7 +219,7 @@ where
         self
     }
 
-    /// Notify the owner when direct input hits a lock.
+    /// Notify the owner when its lock stops a zoom.
     pub fn on_blocked(mut self, f: impl Fn() -> Message + 'a) -> Self {
         self.on_blocked = Some(Box::new(f));
         self
@@ -547,6 +558,15 @@ where
         _viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.keyboard_modifiers = *modifiers;
+            }
+            Event::Window(window::Event::Unfocused) => {
+                state.keyboard_modifiers = keyboard::Modifiers::default();
+            }
+            _ => {}
+        }
         let frame = self.frame(layout);
         let bounds = frame.bounds;
         let content = layout.children().next().unwrap();
@@ -585,12 +605,6 @@ where
             }
         }
 
-        let blocked = |shell: &mut Shell<'_, Message>| {
-            if let Some(f) = &self.on_blocked {
-                shell.publish(f());
-            }
-            shell.capture_event();
-        };
         let allowed = |delta: Vector| {
             Vector::new(
                 if self.lock_horizontal { 0.0 } else { delta.x },
@@ -616,6 +630,16 @@ where
                             shell.request_redraw();
                         }
                     }
+                }
+                // A held hand goes on past the window's edge, unless its
+                // release was lost there.
+                Event::Mouse(mouse::Event::CursorLeft)
+                    if hand::button_down() == Some(true) => {}
+                Event::Mouse(mouse::Event::CursorMoved { .. })
+                    if state.hand.dragging()
+                        && hand::button_down() == Some(false) =>
+                {
+                    state.hand = hand::Hand::default();
                 }
                 Event::Mouse(
                     mouse::Event::ButtonPressed(_) | mouse::Event::CursorLeft,
@@ -644,7 +668,10 @@ where
             && cursor_over_scrollable.is_some()
             && matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }))
         {
-            blocked(shell);
+            if let Some(f) = &self.on_blocked {
+                shell.publish(f());
+            }
+            shell.capture_event();
             return;
         }
 
@@ -686,7 +713,7 @@ where
                     Axis::Y => self.lock_vertical,
                     Axis::X => self.lock_horizontal,
                 } {
-                    blocked(shell);
+                    shell.capture_event();
                     return;
                 }
 
@@ -698,6 +725,7 @@ where
             }
 
             if state.last_scrolled.is_none()
+                || (self.grab_pan && state.keyboard_modifiers.command())
                 || !matches!(
                     event,
                     Event::Mouse(mouse::Event::WheelScrolled { .. })
@@ -715,16 +743,31 @@ where
                 let had_input_method = shell.input_method().is_enabled();
                 let viewport = bounds + translation;
 
-                self.content.as_widget_mut().update(
-                    &mut tree.children[0],
-                    event,
-                    content,
-                    cursor,
-                    renderer,
-                    clipboard,
-                    shell,
-                    &viewport,
-                );
+                let passive_drag = self.viewport_hand.is_some()
+                    && match event {
+                        Event::Mouse(mouse::Event::ButtonPressed(
+                            mouse::Button::Left,
+                        )) => cursor_over_scrollable.is_some(),
+                        Event::Mouse(
+                            mouse::Event::ButtonReleased(_)
+                            | mouse::Event::CursorMoved { .. },
+                        ) => state.hand.dragging(),
+                        _ => false,
+                    };
+                if passive_drag {
+                    shell.capture_event();
+                } else {
+                    self.content.as_widget_mut().update(
+                        &mut tree.children[0],
+                        event,
+                        content,
+                        cursor,
+                        renderer,
+                        clipboard,
+                        shell,
+                        &viewport,
+                    );
+                }
 
                 if self.grab_pan {
                     match event {
@@ -746,8 +789,8 @@ where
                         {
                             // The canvas decides who owns the press (selection, laser,
                             // crop handles, links, etc.) and can interrupt a held hand.
-                            let grabbing =
-                                self.content.as_widget().mouse_interaction(
+                            let grabbing = passive_drag
+                                || self.content.as_widget().mouse_interaction(
                                     &tree.children[0],
                                     content,
                                     cursor,
@@ -763,9 +806,6 @@ where
                                 let delta =
                                     state.hand.drag(*position, Instant::now());
                                 let movement = allowed(delta);
-                                if movement != delta {
-                                    blocked(shell);
-                                }
                                 state.scroll(frame.align(movement), frame);
                                 let _ = notify_viewport(
                                     state,
@@ -819,7 +859,7 @@ where
                     );
                     let movement = allowed(delta);
                     if movement != delta {
-                        blocked(shell);
+                        shell.capture_event();
                         if movement == Vector::ZERO {
                             return;
                         }
@@ -832,11 +872,6 @@ where
                     if has_scrolled || state.last_scrolled.is_some() {
                         shell.capture_event();
                     }
-                }
-                Event::Keyboard(keyboard::Event::ModifiersChanged(
-                    modifiers,
-                )) => {
-                    state.keyboard_modifiers = *modifiers;
                 }
                 Event::Window(window::Event::RedrawRequested(_)) => {
                     let _ =
@@ -1005,6 +1040,17 @@ where
 
         if self.bars(frame, state).under(cursor).is_some() {
             return mouse::Interaction::AllScroll;
+        }
+
+        if let Some(hand) = self.viewport_hand {
+            if state.hand.dragging() {
+                return mouse::Interaction::Grabbing;
+            }
+            if cursor.is_over(frame.bounds)
+                && (hand || state.keyboard_modifiers.command())
+            {
+                return mouse::Interaction::Grab;
+            }
         }
 
         let translation = frame.translation(state);
@@ -1490,6 +1536,9 @@ impl Bar {
                 (position.x - self.rail.x, self.rail.width, self.handle.width)
             }
         };
+        if way <= handle {
+            return 0.0;
+        }
         let part = (from - handle * at) / (way - handle);
         if self.from_end { 1.0 - part } else { part }
     }

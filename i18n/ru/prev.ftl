@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Выделение
 markup-tool-area = Прямоугольное выделение
 markup-tool-highlight = Маркер
 markup-tool-note = Заметка
@@ -40,7 +39,6 @@ markup-fill-color = Цвет заливки
 markup-text-style = Стиль текста
 markup-text-bold = Жирный
 markup-text-italic = Курсив
-markup-text-box-color = Цвет поля
 markup-delete = Удалить
 markup-undo = Отменить
 markup-redo = Повторить
@@ -393,8 +391,6 @@ export-format = Формат
 export-quality = Качество
 export-size = Размер
 export-choose = Экспортировать…
-export-menu-export = Экспортировать…
-export-menu-print = Напечатать…
 export-format-webp = WebP (без потерь)
 export-format-unknown = изображение
 export-quality-low = Низкое
@@ -411,7 +407,6 @@ export-stopped = экспорт прерван
 
 ## Image window
 
-image-marked-no-edit = Изображения с разметкой нельзя редактировать. Экспортируйте изображение, чтобы сохранить разметку, или удалите её и закройте панель разметки.
 image-loading-stopped = загрузка прервана
 image-reverting-stopped = возврат версии прерван
 image-rendering-stopped = отрисовка прервана
@@ -577,7 +572,7 @@ error-exif-malformed = данные EXIF повреждены
 error-settings-read = не удаётся прочитать настройки: { $detail }
 error-settings-invalid = недопустимые настройки: { $detail }
 error-remove-location = не удалось удалить местоположение: { $error }
-error-location-unsupported = данные о местоположении можно удалить из файлов JPEG, PNG, WebP и TIFF
+error-location-unsupported = данные о местоположении можно удалить из файлов JPEG, PNG, HEIC, WebP и TIFF
 error-xmp-unsupported = ключевые слова и описания можно сохранить только в файлах JPEG, PNG и WebP
 
 ## Formats
@@ -608,8 +603,6 @@ menu-find-next = Найти далее
 menu-find-previous = Найти ранее
 menu-view = Вид
 menu-hide-sidebar = Скрыть боковую панель
-menu-thumbnails = Миниатюры
-menu-contents = Оглавление
 menu-notes = Выделения и заметки
 menu-bookmarks = Закладки
 menu-zoom-in = Увеличить

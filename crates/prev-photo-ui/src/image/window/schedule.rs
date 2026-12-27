@@ -276,7 +276,7 @@ impl ImageWindow {
                 load_for_display(&path, source, screen, |svg| {
                     let (width, height) = svg.size();
                     let size = (width.round().max(1.0), height.round().max(1.0));
-                    let placement = view::placement(size, viewport, fit, true, bottom);
+                    let placement = view::placement(size, 1., viewport, fit, true, bottom);
                     shown.then(|| base_scale(svg, placement.zoom * device))
                 })
             }),
@@ -320,6 +320,20 @@ impl ImageWindow {
 
     /// Makes the downscaled copy or SVG render the current view needs.
     pub(super) fn schedule(&mut self) -> Task<Message> {
+        let display = self.schedule_display();
+        if self
+            .chrome
+            .sharpen
+            .as_ref()
+            .is_some_and(|panel| panel.state.before)
+        {
+            Task::batch([display, self.draw_original()])
+        } else {
+            display
+        }
+    }
+
+    fn schedule_display(&mut self) -> Task<Message> {
         self.keep_display_levels();
         let Some(placement) = self.placement() else {
             return Task::none();
@@ -329,13 +343,7 @@ impl ImageWindow {
         let has_fitted = self.items[index].fitted.is_some();
         let device_scale = self.device_scale;
         let view = self.view;
-        let secondary = self.split_pane.as_ref().and_then(|pane| {
-            let (width, height) = self.items[index].size?;
-            Some((
-                pane.placement((width as f32, height as f32), self.is_svg()),
-                pane.view,
-            ))
-        });
+        let secondary = (self.split_placement()).zip(self.split_pane.as_ref().map(|p| p.view));
         let Some(shown) = self.shown_mut(index) else {
             return Task::none();
         };
@@ -555,14 +563,10 @@ impl ImageWindow {
             return;
         };
         let item = &self.items[self.current];
-        let Some((w, h)) = item.size else { return };
+        let Some((w, _)) = item.size else { return };
         let level = |p: Placement| view::downscale_level(w, p.image.width * self.device_scale);
         let primary = level(placement);
-        let secondary = self
-            .split_pane
-            .as_ref()
-            .map(|pane| level(pane.placement((w as f32, h as f32), self.is_svg())))
-            .unwrap_or(primary);
+        let secondary = self.split_placement().map_or(primary, level);
         let item = &mut self.items[self.current];
         let ItemState::Loaded(shown) = &mut item.state else {
             return;
@@ -594,6 +598,9 @@ impl ImageWindow {
     }
 
     pub(super) fn display_handle_at(&self, placement: Option<Placement>) -> Option<&Handle> {
+        if let Some(original) = self.original_shown() {
+            return Some(original);
+        }
         let item = &self.items[self.current];
         let Some(shown) = self.shown() else {
             // A fitted handle can arrive a frame before its upload. An

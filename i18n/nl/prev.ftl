@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Selecteren
 markup-tool-area = Rechthoekige selectie
 markup-tool-highlight = Markeren
 markup-tool-note = Notitie
@@ -40,7 +39,6 @@ markup-fill-color = Vulkleur
 markup-text-style = Tekststijl
 markup-text-bold = Vet
 markup-text-italic = Cursief
-markup-text-box-color = Kleur van het vak
 markup-delete = Verwijderen
 markup-undo = Ongedaan maken
 markup-redo = Opnieuw
@@ -370,8 +368,6 @@ export-format = Indeling
 export-quality = Kwaliteit
 export-size = Grootte
 export-choose = Exporteren…
-export-menu-export = Exporteren…
-export-menu-print = Afdrukken…
 export-format-webp = WebP (verliesvrij)
 export-format-unknown = afbeelding
 export-quality-low = Laag
@@ -388,7 +384,6 @@ export-stopped = exporteren is gestopt
 
 ## Image window
 
-image-marked-no-edit = Afbeeldingen met annotaties kunnen niet worden bewerkt. Exporteer om de annotaties te behouden, of verwijder ze en sluit de annotatiebalk.
 image-loading-stopped = laden is gestopt
 image-reverting-stopped = terugzetten is gestopt
 image-rendering-stopped = weergeven is gestopt
@@ -551,7 +546,7 @@ error-exif-malformed = de EXIF-gegevens zijn ongeldig
 error-settings-read = kan de instellingen niet lezen: { $detail }
 error-settings-invalid = ongeldige instellingen: { $detail }
 error-remove-location = kan de locatie niet verwijderen: { $error }
-error-location-unsupported = locatiegegevens kunnen worden verwijderd uit JPEG-, PNG-, WebP- en TIFF-bestanden
+error-location-unsupported = locatiegegevens kunnen worden verwijderd uit JPEG-, PNG-, HEIC-, WebP- en TIFF-bestanden
 error-xmp-unsupported = trefwoorden en beschrijvingen kunnen alleen worden opgeslagen in JPEG-, PNG- en WebP-bestanden
 
 ## Formats
@@ -582,8 +577,6 @@ menu-find-next = Volgende zoeken
 menu-find-previous = Vorige zoeken
 menu-view = Beeld
 menu-hide-sidebar = Verberg navigatiekolom
-menu-thumbnails = Miniaturen
-menu-contents = Inhoudsopgave
 menu-notes = Markeringen en notities
 menu-bookmarks = Bladwijzers
 menu-zoom-in = Zoom in

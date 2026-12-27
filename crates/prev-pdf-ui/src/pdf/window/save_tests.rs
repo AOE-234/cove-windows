@@ -453,6 +453,29 @@ fn markup_undo_redo_and_immediate_close_only_change_the_visible_report() {
 mod signatures;
 
 #[test]
+fn clean_copy_keeps_an_open_field_editable_and_leaves_the_source_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("form.pdf");
+    let original = crate::pdf::test_fixtures::form_fixture();
+    std::fs::write(&source, &original).unwrap();
+    let (mut pdf, open) = PdfWindow::open(source.clone());
+    let _ = pdf.update(test_output(open));
+    pdf.viewer_mut().unwrap().edit.field = Some(FieldEdit {
+        page: 0,
+        field: name_field(&source),
+        value: "Ada".into(),
+    });
+    let _ = pdf.update(Message::PageAction(PageAction::ExportFlattened));
+    let _ = pdf.update(Message::Export(ExportMessage::Clean(true)));
+    let copy = dir.path().join("clean.pdf");
+    let target = ExportMessage::Target(Ok(Some(copy.clone())));
+    let _ = super::tests::all_outputs(pdf.update(Message::Export(target)));
+    assert_eq!(name_field(&copy).value, "Ada");
+    assert_ne!(name_field(&source).value, "Ada");
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+}
+
+#[test]
 fn flattened_copy_includes_open_field_without_writing_the_source() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("form.pdf");

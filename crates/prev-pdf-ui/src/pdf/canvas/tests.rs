@@ -285,7 +285,6 @@ fn a_middle_click_only_shows_or_closes_a_links_preview() {
                 PdfMessage::Command(_)
                     | PdfMessage::Panning(_)
                     | PdfMessage::Press { .. }
-                    | PdfMessage::Pan { .. }
                     | PdfMessage::OpenPeek
             )
         })

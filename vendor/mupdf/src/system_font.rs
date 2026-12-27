@@ -17,9 +17,9 @@ pub(crate) unsafe extern "C" fn load_system_font(
     italic: c_int,
     needs_exact_metrics: c_int,
 ) -> *mut fz_font {
-    // SAFETY: MuPDF passes a C string.
-    let name = unsafe { CStr::from_ptr(name) };
-    found(|| by_name(name, bold != 0, italic != 0, needs_exact_metrics != 0))
+    // SAFETY: MuPDF passes a C string, or null.
+    let name = unsafe { font_name(name) };
+    found(|| by_name(name?, bold != 0, italic != 0, needs_exact_metrics != 0))
 }
 
 pub(crate) unsafe extern "C" fn load_system_cjk_font(
@@ -28,9 +28,17 @@ pub(crate) unsafe extern "C" fn load_system_cjk_font(
     ordering: c_int,
     serif: c_int,
 ) -> *mut fz_font {
-    // SAFETY: MuPDF passes a C string.
-    let name = unsafe { CStr::from_ptr(name) };
-    found(|| by_name(name, false, false, false).or_else(|| east_asian(ordering, serif != 0)))
+    // SAFETY: MuPDF passes a C string, or null.
+    let name = unsafe { font_name(name) };
+    found(|| {
+        name.and_then(|name| by_name(name, false, false, false))
+            .or_else(|| east_asian(ordering, serif != 0))
+    })
+}
+
+unsafe fn font_name<'a>(name: *const c_char) -> Option<&'a CStr> {
+    // SAFETY: checked for null here, and otherwise the caller's to promise.
+    (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) })
 }
 
 /// Hands MuPDF the font, or null. A panic must not reach its C code, which
@@ -88,4 +96,20 @@ fn east_asian(ordering: c_int, serif: bool) -> Option<Font> {
         });
         Font::from_static(name, data.as_deref()?).ok()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_font_without_a_name_is_none_unless_its_writing_is_known() {
+        let font =
+            |ordering| unsafe { load_system_cjk_font(ptr::null_mut(), ptr::null(), ordering, 0) };
+        assert!(unsafe { load_system_font(ptr::null_mut(), ptr::null(), 0, 0, 0) }.is_null());
+        assert!(font(-1).is_null());
+        let japanese = font(FZ_ADOBE_JAPAN as c_int);
+        assert!(!japanese.is_null());
+        unsafe { fz_drop_font(crate::context(), japanese) };
+    }
 }

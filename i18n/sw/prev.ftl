@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Chagua
 markup-tool-area = Uteuzi wa mstatili
 markup-tool-highlight = Angazia
 markup-tool-note = Dokezo
@@ -40,7 +39,6 @@ markup-fill-color = Rangi ya kujaza
 markup-text-style = Mtindo wa maandishi
 markup-text-bold = Herufi nzito
 markup-text-italic = Italiki
-markup-text-box-color = Rangi ya kisanduku
 markup-delete = Futa
 markup-undo = Tendua
 markup-redo = Rudia
@@ -370,8 +368,6 @@ export-format = Umbizo
 export-quality = Ubora
 export-size = Ukubwa
 export-choose = Hamisha…
-export-menu-export = Hamisha…
-export-menu-print = Chapisha…
 export-format-webp = WebP (bila upotevu)
 export-format-unknown = picha
 export-quality-low = Chini
@@ -388,7 +384,6 @@ export-stopped = kuhamisha kumesimama
 
 ## Image window
 
-image-marked-no-edit = Picha zenye alama haziwezi kuhaririwa. Hamisha ili kuhifadhi alama, au zifute na ufunge upau wa alama.
 image-loading-stopped = kupakia kumesimama
 image-reverting-stopped = kurejesha kumesimama
 image-rendering-stopped = kuonyesha kumesimama
@@ -551,7 +546,7 @@ error-exif-malformed = data ya EXIF ina hitilafu
 error-settings-read = haiwezi kusoma mipangilio: { $detail }
 error-settings-invalid = mipangilio si sahihi: { $detail }
 error-remove-location = imeshindwa kuondoa mahali: { $error }
-error-location-unsupported = taarifa za mahali zinaweza kuondolewa kwenye faili za JPEG, PNG, WebP na TIFF
+error-location-unsupported = taarifa za mahali zinaweza kuondolewa kwenye faili za JPEG, PNG, HEIC, WebP na TIFF
 error-xmp-unsupported = maneno muhimu na maelezo yanaweza kuhifadhiwa katika faili za JPEG, PNG na WebP pekee
 
 ## Formats
@@ -581,8 +576,6 @@ menu-find-next = Tafuta Kinachofuata
 menu-find-previous = Tafuta Kilichotangulia
 menu-view = Mwonekano
 menu-hide-sidebar = Ficha Upau wa Pembeni
-menu-thumbnails = Vijipicha
-menu-contents = Jedwali la Yaliyomo
 menu-notes = Viangazio na Madokezo
 menu-bookmarks = Alamisho
 menu-zoom-in = Vuta Karibu

@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = चुनें
 markup-tool-area = आयताकार चयन
 markup-tool-highlight = हाइलाइट करें
 markup-tool-note = नोट
@@ -40,7 +39,6 @@ markup-fill-color = भरण रंग
 markup-text-style = टेक्स्ट शैली
 markup-text-bold = बोल्ड
 markup-text-italic = इटैलिक
-markup-text-box-color = बॉक्स का रंग
 markup-delete = हटाएँ
 markup-undo = पूर्ववत करें
 markup-redo = फिर से करें
@@ -367,8 +365,6 @@ export-format = फ़ॉर्मेट
 export-quality = गुणवत्ता
 export-size = आकार
 export-choose = एक्सपोर्ट करें…
-export-menu-export = एक्सपोर्ट करें…
-export-menu-print = प्रिंट करें…
 export-format-webp = WebP (लॉसलेस)
 export-format-unknown = छवि
 export-quality-low = निम्न
@@ -385,7 +381,6 @@ export-stopped = एक्सपोर्ट करना रुक गया
 
 ## Image window
 
-image-marked-no-edit = मार्कअप वाली छवियाँ संपादित नहीं की जा सकतीं। मार्कअप रखने के लिए एक्सपोर्ट करें, या उसे हटाकर मार्कअप बार बंद करें।
 image-loading-stopped = लोड करना रुक गया
 image-reverting-stopped = पिछले संस्करण पर लौटना रुक गया
 image-rendering-stopped = रेंडर करना रुक गया
@@ -548,7 +543,7 @@ error-exif-malformed = EXIF डेटा दोषपूर्ण है
 error-settings-read = सेटिंग्स नहीं पढ़ी जा सकतीं: { $detail }
 error-settings-invalid = अमान्य सेटिंग्स: { $detail }
 error-remove-location = स्थान हटाया नहीं जा सका: { $error }
-error-location-unsupported = स्थान की जानकारी केवल JPEG, PNG, WebP और TIFF फ़ाइलों से हटाई जा सकती है
+error-location-unsupported = स्थान की जानकारी केवल JPEG, PNG, HEIC, WebP और TIFF फ़ाइलों से हटाई जा सकती है
 error-xmp-unsupported = कीवर्ड और विवरण केवल JPEG, PNG और WebP फ़ाइलों में सहेजे जा सकते हैं
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = अगला ढूँढें
 menu-find-previous = पिछला ढूँढें
 menu-view = देखें
 menu-hide-sidebar = साइडबार छिपाएँ
-menu-thumbnails = थंबनेल
-menu-contents = विषय-सूची
 menu-notes = हाइलाइट और नोट
 menu-bookmarks = बुकमार्क
 menu-zoom-in = ज़ूम इन करें

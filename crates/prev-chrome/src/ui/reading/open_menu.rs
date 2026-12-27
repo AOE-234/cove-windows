@@ -168,7 +168,22 @@ pub fn explorer_location(path: &Path, home: Option<&Path>) -> String {
             })
             .collect()
     };
-    let mut parts = match home.and_then(|home| parent.strip_prefix(home).ok()) {
+    let plain = prev_windows::files::plain(parent);
+    let parent = plain.as_path();
+    let mut parts = match home.and_then(|home| {
+        let home = prev_windows::files::plain(home);
+        let mut parts = parent.components();
+        for part in home.components() {
+            if !parts
+                .next()?
+                .as_os_str()
+                .eq_ignore_ascii_case(part.as_os_str())
+            {
+                return None;
+            }
+        }
+        Some(parts.as_path())
+    }) {
         Some(inside) if inside.as_os_str().is_empty() => vec!["Home".to_owned()],
         Some(inside) => names(inside),
         // Its drive, or the computer that shares it.
@@ -273,8 +288,7 @@ pub fn recent_row<'a, M: Clone + 'a>(
     let name = path
         .file_name()
         .map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned());
-    let (location, missing) = recent_detail(path);
-    bar::recent_reveal(row, name, location, missing, placement)
+    bar::recent_reveal(row, name, path, placement)
 }
 
 fn recents_panel<'a, M: Clone + 'a>(
@@ -318,13 +332,7 @@ fn recents_panel<'a, M: Clone + 'a>(
         ));
     }
 
-    items = items.push(
-        container(space())
-            .width(Fill)
-            .height(1)
-            .padding([3, 0])
-            .style(|theme| container::Style::default().background(bar::hairline(theme))),
-    );
+    items = items.push(container(bar::rule()).padding([3, 0]));
 
     let explorer_label = "Open from File Explorer…".to_owned();
     let shortcut = if target == OpenTarget::NewTab {
@@ -367,7 +375,7 @@ fn recents_panel<'a, M: Clone + 'a>(
 }
 
 fn flyout_chevron<'a, M: 'a>(pinned: bool) -> Element<'a, M> {
-    icon::icon(Icon::ChevronLeft, 15)
+    icon::icon(Icon::ChevronLeft, 13)
         .style(move |theme| text::Style {
             color: Some(if pinned {
                 bar::accent(theme)
@@ -530,6 +538,11 @@ mod tests {
         );
         assert_eq!(at(r"E:\Exams\a.pdf"), "E: › Exams");
         assert_eq!(at(r"\\Server\Share\Exams\a.pdf"), r"Server\Share › Exams");
+        assert_eq!(at(r"\\?\C:\users\SAM\School\a.pdf"), "School");
+        assert_eq!(
+            at(r"\\?\UNC\Server\Share\Exams\a.pdf"),
+            r"Server\Share › Exams"
+        );
         let long = at(
             r"C:\Users\Sam\Documents\Courses 2026\Introductory Biology\Exam Four\Submitted Papers\Second Round\a.pdf",
         );

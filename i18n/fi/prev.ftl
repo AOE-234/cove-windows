@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Valitse
 markup-tool-area = Suorakulmainen valinta
 markup-tool-highlight = Korosta
 markup-tool-note = Muistiinpano
@@ -40,7 +39,6 @@ markup-fill-color = Täyttöväri
 markup-text-style = Tekstin tyyli
 markup-text-bold = Lihavointi
 markup-text-italic = Kursivointi
-markup-text-box-color = Laatikon väri
 markup-delete = Poista
 markup-undo = Kumoa
 markup-redo = Tee uudelleen
@@ -367,8 +365,6 @@ export-format = Tiedostomuoto
 export-quality = Laatu
 export-size = Koko
 export-choose = Vie…
-export-menu-export = Vie…
-export-menu-print = Tulosta…
 export-format-webp = WebP (häviötön)
 export-format-unknown = kuva
 export-quality-low = Matala
@@ -385,7 +381,6 @@ export-stopped = vieminen keskeytyi
 
 ## Image window
 
-image-marked-no-edit = Kuvia, joissa on merkintöjä, ei voi muokata. Säilytä merkinnät viemällä kuva tai poista ne ja sulje merkintäpalkki.
 image-loading-stopped = lataaminen keskeytyi
 image-reverting-stopped = palauttaminen keskeytyi
 image-rendering-stopped = piirtäminen keskeytyi
@@ -548,7 +543,7 @@ error-exif-malformed = EXIF-tiedot ovat virheellisiä
 error-settings-read = asetuksia ei voi lukea: { $detail }
 error-settings-invalid = virheelliset asetukset: { $detail }
 error-remove-location = sijainnin poistaminen epäonnistui: { $error }
-error-location-unsupported = sijaintitiedot voi poistaa JPEG-, PNG-, WebP- ja TIFF-tiedostoista
+error-location-unsupported = sijaintitiedot voi poistaa JPEG-, PNG-, HEIC-, WebP- ja TIFF-tiedostoista
 error-xmp-unsupported = avainsanoja ja kuvauksia voi tallentaa vain JPEG-, PNG- ja WebP-tiedostoihin
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Etsi seuraava
 menu-find-previous = Etsi edellinen
 menu-view = Näytä
 menu-hide-sidebar = Kätke sivupalkki
-menu-thumbnails = Pienoiskuvat
-menu-contents = Sisällysluettelo
 menu-notes = Korostukset ja muistiinpanot
 menu-bookmarks = Kirjanmerkit
 menu-zoom-in = Lähennä

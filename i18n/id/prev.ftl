@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Pilih
 markup-tool-area = Seleksi persegi panjang
 markup-tool-highlight = Sorot
 markup-tool-note = Catatan
@@ -40,7 +39,6 @@ markup-fill-color = Warna isian
 markup-text-style = Gaya teks
 markup-text-bold = Tebal
 markup-text-italic = Miring
-markup-text-box-color = Warna kotak
 markup-delete = Hapus
 markup-undo = Urungkan
 markup-redo = Ulangi
@@ -359,8 +357,6 @@ export-format = Format berkas
 export-quality = Kualitas
 export-size = Ukuran
 export-choose = Ekspor…
-export-menu-export = Ekspor…
-export-menu-print = Cetak…
 export-format-webp = WebP (tanpa penurunan kualitas)
 export-format-unknown = gambar
 export-quality-low = Rendah
@@ -377,7 +373,6 @@ export-stopped = ekspor terhenti
 
 ## Image window
 
-image-marked-no-edit = Gambar dengan markah tidak dapat diedit. Ekspor untuk mempertahankan markah, atau hapus markah lalu tutup bilah markah.
 image-loading-stopped = pemuatan terhenti
 image-reverting-stopped = pengembalian terhenti
 image-rendering-stopped = perenderan terhenti
@@ -539,7 +534,7 @@ error-exif-malformed = data EXIF rusak
 error-settings-read = tidak dapat membaca pengaturan: { $detail }
 error-settings-invalid = pengaturan tidak valid: { $detail }
 error-remove-location = tidak dapat menghapus lokasi: { $error }
-error-location-unsupported = info lokasi dapat dihapus dari berkas JPEG, PNG, WebP, dan TIFF
+error-location-unsupported = info lokasi dapat dihapus dari berkas JPEG, PNG, HEIC, WebP, dan TIFF
 error-xmp-unsupported = kata kunci dan deskripsi hanya dapat disimpan di berkas JPEG, PNG, dan WebP
 
 ## Formats
@@ -570,8 +565,6 @@ menu-find-next = Cari Berikutnya
 menu-find-previous = Cari Sebelumnya
 menu-view = Tampilan
 menu-hide-sidebar = Sembunyikan Bilah Samping
-menu-thumbnails = Gambar Mini
-menu-contents = Daftar Isi
 menu-notes = Sorotan dan Catatan
 menu-bookmarks = Penanda
 menu-zoom-in = Perbesar

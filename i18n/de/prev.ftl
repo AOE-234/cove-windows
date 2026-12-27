@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Auswählen
 markup-tool-area = Rechteckige Auswahl
 markup-tool-highlight = Hervorheben
 markup-tool-note = Notiz
@@ -40,7 +39,6 @@ markup-fill-color = Füllfarbe
 markup-text-style = Textstil
 markup-text-bold = Fett
 markup-text-italic = Kursiv
-markup-text-box-color = Farbe des Felds
 markup-delete = Löschen
 markup-undo = Rückgängig
 markup-redo = Wiederholen
@@ -367,8 +365,6 @@ export-format = Format
 export-quality = Qualität
 export-size = Größe
 export-choose = Exportieren …
-export-menu-export = Exportieren …
-export-menu-print = Drucken …
 export-format-webp = WebP (verlustfrei)
 export-format-unknown = Bild
 export-quality-low = Niedrig
@@ -385,7 +381,6 @@ export-stopped = das Exportieren wurde abgebrochen
 
 ## Image window
 
-image-marked-no-edit = Bilder mit Markierungen können nicht bearbeitet werden. Exportieren Sie das Bild, um die Markierungen zu behalten, oder löschen Sie sie und schließen Sie die Markierungssymbolleiste.
 image-loading-stopped = das Laden wurde abgebrochen
 image-reverting-stopped = das Zurücksetzen wurde abgebrochen
 image-rendering-stopped = das Rendern wurde abgebrochen
@@ -548,7 +543,7 @@ error-exif-malformed = die EXIF-Daten sind fehlerhaft
 error-settings-read = die Einstellungen können nicht gelesen werden: { $detail }
 error-settings-invalid = ungültige Einstellungen: { $detail }
 error-remove-location = die Ortsinformationen konnten nicht entfernt werden: { $error }
-error-location-unsupported = Ortsinformationen können aus JPEG-, PNG-, WebP- und TIFF-Dateien entfernt werden
+error-location-unsupported = Ortsinformationen können aus JPEG-, PNG-, HEIC-, WebP- und TIFF-Dateien entfernt werden
 error-xmp-unsupported = Schlagwörter und Beschreibungen können nur in JPEG-, PNG- und WebP-Dateien gespeichert werden
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Weitersuchen
 menu-find-previous = Rückwärts suchen
 menu-view = Ansicht
 menu-hide-sidebar = Seitenleiste ausblenden
-menu-thumbnails = Miniaturen
-menu-contents = Inhaltsverzeichnis
 menu-notes = Hervorhebungen und Notizen
 menu-bookmarks = Lesezeichen
 menu-zoom-in = Vergrößern

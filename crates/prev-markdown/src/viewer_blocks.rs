@@ -2,23 +2,9 @@
 use super::*;
 use iced::widget::column;
 
-impl MarkdownWindow {
-    /// Keep unchanged paragraphs in the same lazy widgets from the first
-    /// search frame. A match can cross links and formatting boundaries.
-    pub(super) fn index_paragraphs(&mut self) {
-        let query = self.query.trim();
-        self.unmatched.clear();
-        if !query.is_empty() {
-            self.unmatched
-                .extend(self.items.iter().map(|item| match item {
-                    markdown::Item::Paragraph(text) | markdown::Item::Heading(_, text) => {
-                        find::find_all(&text.plain_text(), query).is_empty()
-                    }
-                    _ => false,
-                }));
-        }
-    }
+const PROSE_LINE: text::LineHeight = text::LineHeight::Relative(1.6);
 
+impl MarkdownWindow {
     /// The rendered document, with the matches of `query` marked.
     pub(super) fn rendered<'a>(
         &'a self,
@@ -58,6 +44,7 @@ impl MarkdownWindow {
                     ),
                 ),
             )
+            .indexed((query.trim() == self.query.trim()).then_some(&self.matches))
             .in_pane(
                 if interactive {
                     self.scroll_id.clone()
@@ -72,14 +59,15 @@ impl MarkdownWindow {
             font_size: self.font_size,
             zoom: self.zoom(),
             foreground: reading_text(theme),
+            quote_ink: bar::ink(theme),
             title: bar::title(theme),
             table_width: width,
             table_header: false,
-            match_ink: bar::search_match_ink(theme),
             code_hover: interactive.then_some(self.chrome.hover_code).flatten(),
             copied: interactive && self.chrome.copied_code,
             code_index: std::rc::Rc::new(Cell::new(0)),
             text_index: std::rc::Rc::new(Cell::new(0)),
+            text_hashes: &self.text_hashes,
             selected: interactive
                 .then_some(self.chrome.selection.as_ref())
                 .flatten(),
@@ -88,7 +76,7 @@ impl MarkdownWindow {
                 .flatten(),
             selection_fill: bar::selection_fill(theme),
             interactive,
-            cache: interactive && query.trim().is_empty(),
+            tasks: (interactive && self.edit.active).then(Default::default),
         };
         let preferences = settings(theme, f32::from(self.font_size));
         if interactive {
@@ -98,22 +86,7 @@ impl MarkdownWindow {
                     .zip(&self.blocks)
                     .enumerate()
                     .map(|(i, (item, id))| {
-                        let block = if !viewer.cache
-                            && query.trim() == self.query.trim()
-                            && self.unmatched.get(i) == Some(&true)
-                        {
-                            markdown::item(
-                                &Viewer {
-                                    cache: true,
-                                    ..viewer.clone()
-                                },
-                                preferences,
-                                item,
-                                i,
-                            )
-                        } else {
-                            markdown::item(&viewer, preferences, item, i)
-                        };
+                        let block = markdown::item(&viewer, preferences, item, i);
                         container(block).id(id.clone()).width(Fill).into()
                     }),
             )
@@ -122,6 +95,48 @@ impl MarkdownWindow {
         } else {
             markdown::view_with(&self.items, preferences, &viewer)
         }
+    }
+}
+
+/// The hash of each text block's formatted words. The document hands out the
+/// same words until it is read or styled again, so a book is not hashed anew
+/// for every frame.
+#[derive(Default)]
+pub(super) struct TextHashes(RefCell<HashMap<usize, (Spans, u64)>>);
+
+type Spans = Arc<[text::Span<'static, markdown::Uri>]>;
+
+impl TextHashes {
+    fn of(&self, block: usize, spans: &Spans) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut known = self.0.borrow_mut();
+        if let Some((held, hash)) = known.get(&block)
+            && Arc::ptr_eq(held, spans)
+        {
+            return *hash;
+        }
+        // Includes the destination of a link whose label stayed the same.
+        // Edits elsewhere don't invalidate it.
+        let mut hash = DefaultHasher::new();
+        for span in spans.iter() {
+            (
+                &span.text,
+                &span.link,
+                span.font,
+                span.size.map(|n| n.0.to_bits()),
+                span.color.map(|c| c.into_rgba8()),
+                span.strikethrough,
+                // Two dark papers differ in little more than this.
+                span.highlight.map(|h| match h.background {
+                    iced::Background::Color(color) => Some(color.into_rgba8()),
+                    iced::Background::Gradient(_) => None,
+                }),
+            )
+                .hash(&mut hash);
+        }
+        let hash = hash.finish();
+        known.insert(block, (Arc::clone(spans), hash));
+        hash
     }
 }
 
@@ -137,19 +152,20 @@ struct Viewer<'a> {
     font_size: u8,
     zoom: f32,
     foreground: iced::Color,
+    quote_ink: iced::Color,
     title: iced::Color,
     table_width: f32,
     table_header: bool,
-    match_ink: iced::Color,
     code_index: std::rc::Rc<Cell<usize>>,
     text_index: std::rc::Rc<Cell<usize>>,
+    text_hashes: &'a TextHashes,
     selected: Option<&'a chrome::Selection>,
     hovered_link: Option<&'a (usize, String)>,
     selection_fill: iced::Color,
     code_hover: Option<usize>,
     copied: bool,
     interactive: bool,
-    cache: bool,
+    tasks: Option<std::rc::Rc<Cell<usize>>>,
 }
 
 fn floating_pill_style(
@@ -202,13 +218,11 @@ impl<'a> Viewer<'a> {
         };
         let lines = column(lines.iter().map(|line| {
             let first = self.finder.count();
-            let (mut spans, _) = self.finder.mark(line);
-            for span in &mut spans {
-                if self.finder.current_highlight(span) {
-                    span.color = Some(self.match_ink);
-                }
-            }
-            let text = rich_text(spans)
+            let marks = self.finder.mark(line);
+            let text = rich_text(line.clone())
+                .highlights(move |p: &iced::advanced::graphics::text::Paragraph| {
+                    p.highlights(&marks)
+                })
                 .font(font)
                 .size(settings.code_size)
                 .line_height(text::LineHeight::Relative(1.6))
@@ -218,7 +232,7 @@ impl<'a> Viewer<'a> {
                 .on_link_click(Message::LinkClicked);
             self.finder.track(first, text)
         }));
-        let lines = container(lines).padding([13, 16]);
+        let lines = container(lines).padding([13, 8]);
         // Code keeps its own line breaks, so long lines are never wrapped:
         // they scroll sideways inside the block, under a thin bar that sits in
         // the block's bottom padding and shows whenever a line runs past.
@@ -237,6 +251,7 @@ impl<'a> Viewer<'a> {
         };
         container(lines)
             .width(Fill)
+            .padding([0, 8])
             .style(|theme| {
                 container::Style::default()
                     .background(code_fill(theme))
@@ -576,28 +591,23 @@ impl<'a> Viewer<'a> {
         weight: Option<iced::font::Weight>,
     ) -> Element<'a, Message> {
         let block = self.next_text_block();
-        if !self.cache {
-            return self.draw_text(block, &spans, size, weight);
+        let first = self.finder.count();
+        let marks = self.finder.mark(&spans);
+        if !self.interactive {
+            return self
+                .finder
+                .track(first, self.draw_text(block, &spans, size, weight, marks));
         }
-        // Hash the formatted words, including the destination of a link
-        // whose label stayed the same. Edits elsewhere don't invalidate it.
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hash = DefaultHasher::new();
-        for span in spans.iter() {
-            (
-                &span.text,
-                &span.link,
-                span.font,
-                span.size.map(|n| n.0.to_bits()),
-                span.color.map(|c| c.into_rgba8()),
-                span.strikethrough,
-                // Two dark papers differ in little more than this.
-                span.highlight.map(|h| match h.background {
-                    iced::Background::Color(color) => Some(color.into_rgba8()),
-                    iced::Background::Gradient(_) => None,
-                }),
-            )
-                .hash(&mut hash);
+        self.text_hashes.of(block, &spans).hash(&mut hash);
+        for (range, mark) in &marks {
+            range.hash(&mut hash);
+            mark.border.color.into_rgba8().hash(&mut hash);
+            mark.border.width.to_bits().hash(&mut hash);
+            if let iced::Background::Color(color) = mark.background {
+                color.into_rgba8().hash(&mut hash);
+            }
         }
         let key = (
             block,
@@ -613,7 +623,10 @@ impl<'a> Viewer<'a> {
             self.hovered_link.filter(|(at, _)| *at == block),
         );
         let viewer = self.clone();
-        iced::widget::lazy(key, move |_| viewer.draw_text(block, &spans, size, weight)).into()
+        let content = iced::widget::lazy(key, move |_| {
+            viewer.draw_text(block, &spans, size, weight, marks.clone())
+        });
+        self.finder.track(first, content)
     }
 
     fn draw_text(
@@ -622,17 +635,15 @@ impl<'a> Viewer<'a> {
         spans: &[text::Span<'static, markdown::Uri>],
         size: iced::Pixels,
         weight: Option<iced::font::Weight>,
+        marks: find::Marks,
     ) -> Element<'static, Message> {
-        let first = self.finder.count();
         #[cfg(test)]
         TEXT_BUILDS.set(TEXT_BUILDS.get() + 1);
-        let (mut spans, _) = self.finder.mark(spans);
+        let mut spans = spans.to_vec();
         let mut has_links = false;
         for span in &mut spans {
             has_links |= span.link.is_some();
-            if self.finder.current_highlight(span) {
-                span.color = Some(self.match_ink);
-            } else if span.color.is_none() {
+            if span.color.is_none() {
                 span.color = Some(self.foreground);
             }
             if let Some(weight) = weight {
@@ -649,8 +660,9 @@ impl<'a> Viewer<'a> {
             spans = chrome::highlight_selection(spans, &selected.range, self.selection_fill);
         }
         let text = rich_text(spans)
+            .highlights(move |p: &iced::advanced::graphics::text::Paragraph| p.highlights(&marks))
             .size(size)
-            .line_height(text::LineHeight::Relative(1.6))
+            .line_height(PROSE_LINE)
             .on_link_click(Message::LinkClicked);
         let hovered = self.hovered_link.filter(|(i, _)| *i == block);
         let text = if self.interactive {
@@ -681,7 +693,7 @@ impl<'a> Viewer<'a> {
             text
         };
         let text = links::pointing(text);
-        let text = if self.interactive && has_links {
+        if self.interactive && has_links {
             // Keep the text at the same place in the widget tree. A hover can
             // arrive with mouse-down; wrapping the text then loses the press
             // before mouse-up. The passive hint never handles the click.
@@ -693,8 +705,7 @@ impl<'a> Viewer<'a> {
             .into()
         } else {
             text
-        };
-        self.finder.track(first, text)
+        }
     }
 }
 
@@ -768,24 +779,31 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
         if rich::is_math_fence(language, code) {
             return self.render_display_math(code);
         }
-        if self.cache {
-            let hovered = self.code_hover == Some(index);
-            let key = (
-                index,
-                language,
-                code,
-                self.dark,
-                self.font_size,
-                hovered,
-                hovered && self.copied,
-            );
-            let viewer = self.clone();
-            return iced::widget::lazy(key, move |_| {
-                viewer.ordinary_code(settings, language, code, index)
-            })
-            .into();
+        if !self.interactive {
+            return self.ordinary_code(settings, language, code, index);
         }
-        self.ordinary_code(settings, language, code, index)
+        let first = self.finder.count();
+        let hovered = self.code_hover == Some(index);
+        let key = (
+            index,
+            language,
+            code,
+            self.dark,
+            self.font_size,
+            hovered,
+            hovered && self.copied,
+            self.finder.code_key(code),
+        );
+        let viewer = self.clone();
+        iced::widget::lazy(key, move |_| {
+            let count = Cell::new(first);
+            let replay = Viewer {
+                finder: viewer.finder.replay(&count),
+                ..viewer.clone()
+            };
+            replay.ordinary_code(settings, language, code, index)
+        })
+        .into()
     }
 
     fn display_math(&self, _settings: markdown::Settings, source: &'a str) -> Element<'a, Message> {
@@ -798,11 +816,7 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
         contents: &'a [markdown::Item],
     ) -> Element<'a, Message> {
         let quote = Self {
-            foreground: bar::ink(if self.dark {
-                &Theme::Dark
-            } else {
-                &Theme::Light
-            }),
+            foreground: self.quote_ink,
             ..self.clone()
         };
         iced::widget::stack![
@@ -823,31 +837,16 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
     ) -> Element<'a, Message> {
         column(bullets.iter().map(|bullet| {
             let marker: Element<'a, Message> = match bullet {
-                markdown::Bullet::Point { .. } => text("•").size(settings.text_size).into(),
+                markdown::Bullet::Point { .. } => text("•")
+                    .size(settings.text_size)
+                    .line_height(PROSE_LINE)
+                    .into(),
                 markdown::Bullet::Task { done, .. } => {
-                    let done = *done;
-                    let mark: Element<'a, Message> = if done {
-                        ui::icon(Icon::Check, 12).into()
-                    } else {
-                        iced::widget::space().into()
-                    };
-                    container(container(mark).center(16).style(move |theme| {
-                        let style = container::Style::default().border(iced::border::rounded(4.5));
-                        if done {
-                            style
-                                .background(bar::accent(theme))
-                                .color(chrome_style::on_accent(theme))
-                        } else {
-                            style.border(
-                                style
-                                    .border
-                                    .width(1.5)
-                                    .color(bar::ink(theme).scale_alpha(0.6)),
-                            )
-                        }
-                    }))
-                    .padding(padding::top(5. * self.zoom))
-                    .into()
+                    let press = self.tasks.as_ref().map(|next| {
+                        let index = next.replace(next.get() + 1);
+                        Message::ToggleTask { index, done: *done }
+                    });
+                    tasks::marker(*done, self.zoom, press)
                 }
             };
             let (markdown::Bullet::Point { items } | markdown::Bullet::Task { items, .. }) = bullet;
@@ -856,6 +855,37 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
                 .into()
         }))
         .spacing(5. * self.zoom)
+        .into()
+    }
+
+    fn ordered_list(
+        &self,
+        settings: markdown::Settings,
+        start: u64,
+        bullets: &'a [markdown::Bullet],
+    ) -> Element<'a, Message> {
+        let digits = ((start + bullets.len() as u64).max(1) as f32)
+            .log10()
+            .ceil();
+        let width = settings.text_size * ((digits / 2.).ceil() + 1.);
+        let inner = markdown::Settings {
+            spacing: settings.spacing * 0.6,
+            ..settings
+        };
+        column((start..).zip(bullets).map(|(number, bullet)| {
+            let (markdown::Bullet::Point { items } | markdown::Bullet::Task { items, .. }) = bullet;
+            iced::widget::row![
+                text(format!("{number}."))
+                    .size(settings.text_size)
+                    .line_height(PROSE_LINE)
+                    .align_x(iced::alignment::Horizontal::Right)
+                    .width(width),
+                markdown::items(self, inner, items)
+            ]
+            .spacing(settings.spacing)
+            .into()
+        }))
+        .spacing(settings.spacing * 0.75)
         .into()
     }
 
@@ -991,10 +1021,11 @@ fn link_hover_tooltip<'a>(url: &str) -> Element<'a, Message> {
                 (addr.to_owned(), String::new())
             } else {
                 let after_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
-                let (host, rest) = match after_scheme.find('/') {
+                let (host, rest) = match after_scheme.find(['/', '?', '#', '\\']) {
                     Some(idx) => (&after_scheme[..idx], &after_scheme[idx..]),
                     None => (after_scheme, ""),
                 };
+                let host = host.rsplit_once('@').map_or(host, |(_, domain)| domain);
                 let clean_host = host
                     .strip_prefix("www.")
                     .or_else(|| host.strip_prefix("WWW."))

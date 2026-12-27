@@ -31,27 +31,14 @@ impl Recents {
         Self { path }
     }
 
-    fn read_disk(path: &Path) -> Option<Catalog> {
-        let text = std::fs::read_to_string(path).ok()?;
-        let mut catalog: Catalog = toml::from_str(&text).ok()?;
-        let mut deduped = Vec::with_capacity(catalog.paths.len().min(LIMIT));
-        for entry in catalog.paths.drain(..) {
-            if deduped.len() >= LIMIT {
-                break;
-            }
-            if !entry.as_os_str().is_empty() && !deduped.contains(&entry) {
-                deduped.push(entry);
-            }
-        }
-        catalog.paths = deduped;
-        Some(catalog)
-    }
-
-    fn write(&self, catalog: &Catalog) -> io::Result<()> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-        crate::write_toml(path, catalog)
+    fn read_disk(path: &Path) -> io::Result<Catalog> {
+        let mut catalog: Catalog = crate::read_toml(path)?;
+        let entries = catalog
+            .paths
+            .into_iter()
+            .filter(|p| !p.as_os_str().is_empty());
+        catalog.paths = Self::merge_with_live(entries, []);
+        Ok(catalog)
     }
 
     /// Reads the stored recent paths, newest first.
@@ -77,8 +64,8 @@ impl Recents {
             return Ok(());
         };
         let _lock = crate::catalog_lock(path)?;
-        let paths = Self::noted(self.list(), paths, previous);
-        self.write(&Catalog { paths })
+        let paths = Self::noted(Self::read_disk(path)?.paths, paths, previous);
+        crate::write_toml(path, &Catalog { paths })
     }
 
     fn noted(old: Vec<PathBuf>, paths: Vec<PathBuf>, previous: Option<&Path>) -> Vec<PathBuf> {
@@ -92,11 +79,9 @@ impl Recents {
             return Ok(());
         };
         let _lock = crate::catalog_lock(path)?;
-        let Some(mut catalog) = Self::read_disk(path) else {
-            return Ok(());
-        };
+        let mut catalog = Self::read_disk(path)?;
         catalog.paths.retain(|entry| entry != file);
-        self.write(&catalog)
+        crate::write_toml(path, &catalog)
     }
 
     /// Empties the stored recent list (called when the user confirms Clear Recents).
@@ -105,7 +90,7 @@ impl Recents {
             return Ok(());
         };
         let _lock = crate::catalog_lock(path)?;
-        self.write(&Catalog::default())
+        crate::write_toml(path, &Catalog::default())
     }
 
     /// The files noted since Cove started, newest first, then those kept
@@ -167,9 +152,11 @@ impl Mirror {
         self.send(move |store| store.remove(&path));
     }
 
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self) -> io::Result<()> {
+        self.drain();
+        self.store.clear()?;
         self.paths.clear();
-        self.send(|store| store.clear());
+        Ok(())
     }
 
     /// The writer has already reported any change it could not save.
@@ -181,6 +168,36 @@ impl Mirror {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_reports_failure_and_keeps_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recent.toml");
+        let store = Recents::new(Some(path.clone()));
+        store.note(Path::new("paper.pdf")).unwrap();
+        let mut mirror = Mirror::new(store.clone());
+        let _busy = crate::catalog_lock(&path).unwrap();
+        assert_eq!(
+            mirror.clear().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(mirror.list(), [PathBuf::from("paper.pdf")]);
+        assert_eq!(store.list(), mirror.list());
+    }
+
+    #[test]
+    fn only_clear_can_replace_an_unreadable_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recent.toml");
+        std::fs::write(&path, "damaged").unwrap();
+        let store = Recents::new(Some(path.clone()));
+        assert!(store.note(Path::new("a")).is_err());
+        assert!(store.remove(Path::new("a")).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "damaged");
+        store.clear().unwrap();
+        store.note(Path::new("b")).unwrap();
+        assert_eq!(store.list(), [PathBuf::from("b")]);
+    }
 
     #[test]
     fn renamed_entries_do_not_return() {
@@ -232,6 +249,7 @@ mod tests {
 fn one_write_per_open_batch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("recents.toml");
+    crate::count_writes(&path);
     let store = Recents::new(Some(path.clone()));
     let mut mirror = Mirror::new(Recents::new(Some(path.clone())));
     mirror.note(["a", "b", "a", "c"].map(PathBuf::from).into(), None);
@@ -258,7 +276,7 @@ fn queued_open_rename_remove_and_clear_never_resurrect_an_old_name() {
     current.sort();
     assert_eq!(current, ["new", "peer"].map(PathBuf::from));
     a.note(vec!["before".into()], None);
-    a.clear();
+    a.clear().unwrap();
     a.note(vec!["after".into()], None);
     a.drain();
     assert_eq!(store().list(), [PathBuf::from("after")]);

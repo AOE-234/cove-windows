@@ -362,3 +362,32 @@ fn strays(drawn: &[(f32, f32)], truth: &[(f32, f32)]) -> f32 {
     };
     drawn.iter().map(near).fold(0., f32::max)
 }
+
+#[test]
+fn a_highlight_dragged_past_the_window_edge_is_still_made() {
+    let (_dir, mut v) = two_page_pdf_with_word();
+    let words = v.texts[&1].clone();
+    v.texts.insert(0, words);
+    v.edit.tool = Tool::Highlight(prev_pdf::annotation::TextMarkup::Highlight);
+    let mut rig = Rig::new();
+    let at = |v: &PdfViewer, x| {
+        let (x, y) = v
+            .layout
+            .to_document(0, prev_pdf::geometry::Point::new(x, 128.))
+            .unwrap();
+        iced::Point::new(x - v.view.x, y - v.view.y)
+    };
+    let (from, out) = (at(&v, 84.), at(&v, 700.));
+    let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+    let release = mouse::Event::ButtonReleased(mouse::Button::Left);
+    rig.input(&mut v, press, Some(from));
+    let dragged = mouse::Event::CursorMoved { position: out };
+    rig.input(&mut v, dragged, Some(out));
+    rig.input(&mut v, mouse::Event::CursorLeft, None);
+    rig.input(&mut v, dragged, Some(out));
+    rig.input(&mut v, release, Some(out));
+    assert!(!v.is_dragging_selection());
+    let marks: Vec<_> = v.pending_overlays(0).collect();
+    assert_eq!(marks.len(), 1);
+    assert!(marks[0].rect.x1 > 300.);
+}

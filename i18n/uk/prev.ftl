@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Вибір
 markup-tool-area = Прямокутне виділення
 markup-tool-highlight = Маркер
 markup-tool-note = Нотатка
@@ -40,7 +39,6 @@ markup-fill-color = Колір заливки
 markup-text-style = Стиль тексту
 markup-text-bold = Жирний
 markup-text-italic = Курсив
-markup-text-box-color = Колір поля
 markup-delete = Видалити
 markup-undo = Відмінити
 markup-redo = Повторити
@@ -393,8 +391,6 @@ export-format = Формат
 export-quality = Якість
 export-size = Розмір
 export-choose = Експортувати…
-export-menu-export = Експортувати…
-export-menu-print = Друкувати…
 export-format-webp = WebP (без втрат)
 export-format-unknown = зображення
 export-quality-low = Низька
@@ -411,7 +407,6 @@ export-stopped = експорт перервано
 
 ## Image window
 
-image-marked-no-edit = Зображення з розміткою не можна редагувати. Експортуйте зображення, щоб зберегти розмітку, або видаліть її та закрийте панель розмітки.
 image-loading-stopped = завантаження перервано
 image-reverting-stopped = повернення версії перервано
 image-rendering-stopped = відображення перервано
@@ -577,7 +572,7 @@ error-exif-malformed = дані EXIF пошкоджено
 error-settings-read = не вдається прочитати параметри: { $detail }
 error-settings-invalid = недійсні параметри: { $detail }
 error-remove-location = не вдалося видалити розташування: { $error }
-error-location-unsupported = дані про розташування можна видалити з файлів JPEG, PNG, WebP і TIFF
+error-location-unsupported = дані про розташування можна видалити з файлів JPEG, PNG, HEIC, WebP і TIFF
 error-xmp-unsupported = ключові слова й описи можна зберегти лише у файлах JPEG, PNG і WebP
 
 ## Formats
@@ -608,8 +603,6 @@ menu-find-next = Знайти наступне
 menu-find-previous = Знайти попереднє
 menu-view = Вигляд
 menu-hide-sidebar = Сховати бічну панель
-menu-thumbnails = Мініатюри
-menu-contents = Зміст
 menu-notes = Виділення й нотатки
 menu-bookmarks = Закладки
 menu-zoom-in = Збільшити

@@ -39,7 +39,7 @@ impl PdfWindow {
         let overlay_hover = self.canvas_drop_hover;
         let control_add = crate::dnd::sidebar_shortcut(self.modifiers)
             && overlay_hover.is_some_and(|hover| hover.card == Some(CanvasDropCard::AddToThisPdf));
-        if (to_panel || control_add) && self.is_over_pages(x, y) {
+        if (to_panel || control_add) && self.drop_refused.is_none() && self.is_over_pages(x, y) {
             return DropTarget::AddToThisPdf;
         }
         if let Some(hover) = overlay_hover {
@@ -57,6 +57,21 @@ impl PdfWindow {
             };
         }
         DropTarget::Default
+    }
+
+    /// Files dragged over can only open in tabs, `why` saying why the first
+    /// card is not for them.
+    pub fn refuse_file(&mut self, why: Option<&'static str>) {
+        self.drop_refused = why;
+    }
+
+    /// The cards for `count` files dragged over.
+    pub(in crate::pdf::window) fn file_cards(&self, count: usize) -> WindowCards {
+        WindowCards {
+            add: self.drop_refused.is_none(),
+            blocked: self.drop_refused,
+            tabs: count,
+        }
     }
 
     /// Whether the cards step aside, as a split spot at the
@@ -135,7 +150,7 @@ impl PdfWindow {
             WindowCards::ADD_ONLY
         } else {
             self.drop_cards
-                .unwrap_or(WindowCards::files(info.file_count))
+                .unwrap_or_else(|| self.file_cards(info.file_count))
         };
         let point = iced::Point::new(x, y);
         let control = self.drop_cards.is_none() && control;
@@ -283,12 +298,10 @@ impl PdfWindow {
         let over_open = shown && cards.tabs > 0 && self.open_card_rect(cards).contains(point);
         let on_pages = chosen && cards.add && self.drops_on_pages(x, y);
         let opened_sidebar = self.drag_prev_sidebar;
+        let hover = self.canvas_drop_hover;
         let target = self.take_drop_target(x, y, false);
         // The cards go where they are, fading out.
-        if let Some(hover) = self
-            .canvas_drop_hover
-            .or(self.drop_leaving.map(|(hover, ..)| hover))
-        {
+        if let Some(hover) = hover.or(self.drop_leaving.map(|(hover, ..)| hover)) {
             let now = std::time::Instant::now();
             let from = self.drop_fade_in.map_or(1.0, |fade| fade.at(now));
             self.drop_leaving = Some((hover, Some(cards), Fade::new(now, from, 0.0, Fade::OUT)));
@@ -558,12 +571,18 @@ impl PdfWindow {
             }
             // A photo dropped on the canvas is an edit only during markup
             // (and never when the user explicitly chose Open in New Tab).
-            Dropped::Files(paths)
-                if !explicit_open_tab
-                    && self.markup_bar
-                    && paths.len() == 1
-                    && let Some(landing) = at.and_then(|at| Landing::at(self.viewer()?, at)) =>
-            {
+            Dropped::Files(paths) if !explicit_open_tab && self.markup_bar && paths.len() == 1 => {
+                let Some(target) = at.and_then(|(x, y)| {
+                    let viewer = self.viewer()?;
+                    let (page, point) = viewer.layout.hit(x, y)?;
+                    Some(ImageDrop {
+                        order: PageOrder::of(viewer),
+                        page,
+                        point,
+                    })
+                }) else {
+                    return (Task::none(), paths, true);
+                };
                 let path = paths[0].clone();
                 let Ok(Some(crate::filetype::FileKind::Image(format))) =
                     crate::filetype::detect_path(&path)
@@ -577,7 +596,7 @@ impl PdfWindow {
                                 .ok()
                                 .and_then(|bytes| crate::paste::decode(&bytes, format))
                         }),
-                        move |result| Message::DroppedImage(result.ok().flatten(), Some(landing)),
+                        move |result| Message::DroppedImage(result.ok().flatten(), target.clone()),
                     ),
                     Vec::new(),
                     true,

@@ -187,6 +187,22 @@ pub fn buttons(window: usize) -> Buttons {
     })
 }
 
+/// Restore only a window enlarged with the caption button. Use the same
+/// native command as the button so Windows restores its previous placement.
+pub fn restore_maximized(surface: usize) {
+    if buttons(surface).maximized {
+        // SAFETY: only a handle for the app's window and integer arguments.
+        unsafe {
+            let _ = PostMessageW(
+                Some(HWND(surface as *mut _)),
+                WM_SYSCOMMAND,
+                WPARAM(SC_RESTORE as usize),
+                LPARAM(0),
+            );
+        }
+    }
+}
+
 fn change(window: HWND, change: impl FnOnce(&mut Buttons)) {
     let changed = WINDOWS.with_borrow_mut(|windows| {
         let Some(state) = windows.get_mut(&(window.0 as isize)) else {

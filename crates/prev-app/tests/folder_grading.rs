@@ -23,15 +23,22 @@ use std::{fs, path::Path, time::Duration};
 #[path = "common/folder_run.rs"]
 mod folder_run;
 
-/// These tests share a settings folder. One runs at a time, and each starts
-/// without the Folder Bar settings the one before it saved.
-fn options() -> std::sync::MutexGuard<'static, ()> {
-    static OPTIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let guard = OPTIONS.lock().unwrap_or_else(|poison| poison.into_inner());
-    let saved = prev_store::paths::state_dir().unwrap();
-    assert!(saved.starts_with(std::env::temp_dir()));
-    let _ = fs::remove_file(saved.join("folder-grading.json"));
-    guard
+/// Each test keeps its Folder Bar choices in a folder of its own, for as long
+/// as it holds this, and starts without any.
+struct Options(tempfile::TempDir);
+
+impl Drop for Options {
+    fn drop(&mut self) {
+        prev_store::paths::keep_folder_choices_in(None);
+    }
+}
+
+fn options() -> Options {
+    let own = Options(tempfile::tempdir().unwrap());
+    prev_store::paths::keep_folder_choices_in(Some(own.0.path().to_owned()));
+    let file = prev_store::paths::folder_choices_file().unwrap();
+    assert!(file.starts_with(own.0.path()) && !file.exists());
+    own
 }
 
 const LIMIT: Duration = Duration::from_secs(15);
@@ -152,6 +159,7 @@ fn folder_step_waits_for_photo_rotation_before_opening_svg() {
 
 #[test]
 fn failed_grade_save_keeps_the_editor_and_both_disk_files() {
+    let _guard = options();
     let (dir, path) = form_in_folder();
     let next = dir.path().join("next.md");
     fs::write(&next, "Leave alone").unwrap();
@@ -460,6 +468,7 @@ fn folder_wheel_moves_previews_and_dragging_never_activates_the_file() {
 
 #[test]
 fn unexported_photo_markup_stays_in_the_reader() {
+    let _guard = options();
     let (dir, path) = png_in_folder(320, 240);
     let other = dir.path().join("second.md");
     fs::write(&other, "# Work").unwrap();
@@ -1456,7 +1465,7 @@ fn stepping_refreshes_the_folder_after_a_file_arrives() {
     choose(&mut d, w, Action::Go(next.clone()));
     fs::write(&added, "# Added").unwrap();
     wait_at(&mut d, w, &next);
-    assert!(d.run_until(Duration::from_secs(2), |d| {
+    assert!(d.run_until(LIMIT, |d| {
         let f = folder(d, w);
         f.files.contains(&added) && f.files.get(f.current) == Some(&next)
     }));
@@ -1500,7 +1509,10 @@ fn folder_count_fits_its_digits_and_stays_centered() {
         positions[0].width + 4. < positions[1].width,
         "{positions:?}"
     );
-    assert!((positions[0].center_x() - positions[1].center_x()).abs() <= 1.);
+    assert!(positions[2].width > positions[1].width);
+    for position in &positions[1..] {
+        assert!((positions[0].center_x() - position.center_x()).abs() <= 1.);
+    }
 }
 
 /// The folder icon and "File 13 of 15" share a line above the
@@ -1614,8 +1626,9 @@ fn bar_targets(app: &mut prev_test_kit::place::App) -> [Option<(f32, f32)>; 4] {
             Edge::Left => iced::Point::new(area.x + 25., area.y + along),
             Edge::Right => iced::Point::new(area.x + area.width - 25., area.y + along),
         };
-        reading::move_pointer(app, at);
+        app.pointer = iced::mouse::Cursor::Available(at);
         let click = [
+            iced::Event::Mouse(Mouse::CursorMoved { position: at }),
             iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
             iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
         ];
@@ -1722,10 +1735,7 @@ fn folder_disclosure_does_not_sync_before_a_checkmark() {
     let (_dir, path) = form_in_folder();
     let (mut d, w) = Driver::new().with_file(&path);
     wait_at(&mut d, w, &path);
-    let file = prev_store::paths::state_dir()
-        .unwrap()
-        .join("folder-grading.json");
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let file = prev_store::paths::folder_choices_file().unwrap();
     let lock = fs::File::create(file.with_extension("lock")).unwrap();
     lock.try_lock().unwrap();
     let old = fs::read(&file).ok();
@@ -1742,4 +1752,52 @@ fn folder_disclosure_does_not_sync_before_a_checkmark() {
             .unwrap()
             .contains(&serde_json::json!(path))
     );
+}
+
+#[test]
+fn a_checkmark_stays_with_its_file_when_cove_renames_it() {
+    let _guard = options();
+    let (dir, pdf) = form_in_folder();
+    let essay = dir.path().join("essay.md");
+    fs::write(&essay, "# Essay").unwrap();
+    let (mut d, w) = Driver::new().with_file(&pdf);
+    wait_at(&mut d, w, &pdf);
+    if !folder(&d, w).prefs.checkmarks {
+        choose(&mut d, w, Action::Checkmarks);
+    }
+    choose(&mut d, w, Action::Tick(pdf.clone()));
+    choose(&mut d, w, Action::Tick(essay.clone()));
+
+    let renamed = pdf.with_file_name("Graded.pdf");
+    submit_rename(&mut d, w, "Graded");
+    assert!(d.run_until(LIMIT, |d| {
+        let listed = &folder(d, w).files;
+        d.pdf(w).unwrap().path() == renamed && listed.contains(&renamed) && listed.contains(&essay)
+    }));
+    choose(&mut d, w, Action::Go(essay.clone()));
+    wait_at(&mut d, w, &essay);
+    let doc = d.prev.doc(w);
+    assert!(d.run_until(LIMIT, |d| {
+        let Content::Document(file) = &d.prev.windows[&w].active_tab().content else {
+            return false;
+        };
+        file.markdown.as_ref().is_some_and(|m| m.has_content())
+    }));
+    let reviewed = essay.with_file_name("reviewed.md");
+    for message in [
+        Md::Name(true),
+        Md::RenameInput("reviewed.md".into()),
+        Md::Rename,
+    ] {
+        d.send_markdown(doc, message);
+    }
+    assert!(d.run_until(LIMIT, |d| d.prev.tab_showing(&reviewed) == Some(doc)));
+
+    let file = prev_store::paths::folder_choices_file().unwrap();
+    let disk: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let mut checked: Vec<_> =
+        serde_json::from_value::<Vec<std::path::PathBuf>>(disk["checked"].clone()).unwrap();
+    checked.sort();
+    assert_eq!(checked, [renamed, reviewed]);
+    d.prev.drain_preferences();
 }

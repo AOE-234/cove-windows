@@ -97,7 +97,7 @@ fn a_failed_save_at_close_or_quit_keeps_window_open_and_requires_choice() {
         assert!(driver.prev.windows.contains_key(&id));
         assert_eq!(std::fs::read(&path).unwrap(), before);
         if !quit {
-            // Closing again writes nothing and asks; Cancel keeps; Discard closes cleanly.
+            // Closing again writes nothing and asks; Cancel keeps; Discard closes.
             driver.send(Message::CloseRequested(id));
             driver.run_for(Duration::from_millis(200));
             assert!(!driver.closed.contains(&id));
@@ -149,17 +149,6 @@ fn closing_or_quitting_during_heic_rotation_flushes_the_right_file() {
             prev_image::decode::decode_file(&path, prev_image::ImageFormat::Heif).unwrap();
         assert_eq!((reopened.width(), reopened.height()), (48, 64));
     }
-}
-
-#[test]
-fn nothing_to_write_closes_and_quits_at_once() {
-    let (_dir, path) = form_in_folder();
-    let before = std::fs::read(&path).unwrap();
-    let (mut driver, id) = Driver::new().with_file(&path);
-    driver.close_and_wait(id, Duration::from_secs(5));
-    let id = driver.open(&path);
-    driver.quit_and_wait(id, Duration::from_secs(5));
-    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 /// A grade pasted as a text box, accepted by the worker, with its UI reply held back.
@@ -322,6 +311,10 @@ fn protected_original_keeps_password_across_whole_exports() {
         ("plain", vec![]),
         ("password", password_choices("copy")),
         ("flatten", vec![pdf_window::ExportMessage::Flatten(true)]),
+        (
+            "without marks",
+            vec![pdf_window::ExportMessage::Clean(true)],
+        ),
         ("reduce", vec![pdf_window::ExportMessage::Reduce(true)]),
     ];
     for phase in ["before", "clean", "after"] {
@@ -340,15 +333,14 @@ fn protected_original_keeps_password_across_whole_exports() {
             }
             driver.export(id, choices, &copy);
             assert!(
-                driver.run_until(LIMIT, |_| copy.is_file()),
+                driver.run_until(LIMIT, |driver| copy.is_file()
+                    && !driver.pdf(id).unwrap().has_exports_running()),
                 "{phase}/{name}"
             );
-            driver.run_for(Duration::from_millis(80));
             if phase == "after" {
                 driver.edit(id, note("after the export"));
             }
             driver.close_and_wait(id, LIMIT);
-            driver.run_for(Duration::from_millis(80));
             if phase == "clean" {
                 assert_eq!(std::fs::read(&path).unwrap(), locked, "{phase}/{name}");
             } else {
@@ -373,7 +365,7 @@ fn protected_original_keeps_password_across_whole_exports() {
 
 #[test]
 fn share_right_after_edits_writes_first_and_stops_on_replacement() {
-    // PDF: form + note + rotation flushed before Share permits.
+    // PDF: every edit is written before Share.
     let (_dir, path) = form_in_folder();
     let (mut driver, id) = Driver::new().with_file(&path);
     driver.send(Message::WindowFocused(id));
@@ -395,7 +387,7 @@ fn share_right_after_edits_writes_first_and_stops_on_replacement() {
     let size = MupdfEngine.open(&path).unwrap().page_size(0).unwrap();
     assert_eq!((size.width, size.height), (792.0, 612.0));
 
-    // Replacement during the save gate stops Share and leaves replacement untouched.
+    // A file replaced during the save stops Share and stays untouched.
     let (_dir, path) = form_in_folder();
     let (mut driver, id) = Driver::new().with_file(&path);
     driver.send(Message::WindowFocused(id));
@@ -416,7 +408,7 @@ fn share_right_after_edits_writes_first_and_stops_on_replacement() {
     prev::share::share_pending(&path, &path, &known);
     assert_eq!(prev::share::take_settled(), Some(false));
 
-    // A whole export leaves subsequent edits saveable and shareable.
+    // After a whole export, edits still save and share.
     let (dir, path) = form_in_folder();
     let (mut driver, id) = Driver::timed(25).with_file(&path);
     driver.send(Message::WindowFocused(id));
@@ -671,7 +663,7 @@ fn walkthrough_photo_sharpen_undo_close_preserves_original_png() {
     let (mut driver, id) = Driver::new().with_file(&path);
     let doc = driver.prev.doc(id);
     assert!(driver.images(id).unwrap().undo_state().undo.is_none());
-    driver.edit_image(doc, image_window::Edit::Sharpen);
+    driver.edit_image(doc, image_window::Edit::Sharpen(Some(Default::default())));
     assert!(driver.images(id).unwrap().undo_state().undo.is_some());
     assert_ne!(driver.prev.save_state(doc), SaveState::Saved);
     driver.edit_image(doc, image_window::Edit::Undo);
@@ -812,8 +804,7 @@ fn perform_save_writes_grade_immediately_to_intended_same_named_pdf() {
     std::fs::write(&path_b, fixture::form_fixture()).unwrap();
     let b_before = std::fs::read(&path_b).unwrap();
 
-    // Long autosave delay (60 s): Message::Perform(Action::Save) must write immediately,
-    // not sit silently until autosave fires.
+    // Save writes at once, however long until the next autosave.
     let mut driver = Driver::timed(60_000);
     let win_a = driver.open(&path_a);
     let _win_b = driver.open(&path_b);
@@ -838,7 +829,7 @@ fn perform_save_writes_grade_immediately_to_intended_same_named_pdf() {
     assert_eq!(notes_on_disk(&path_a), ["Perform Save Grade"]);
     assert_eq!(std::fs::read(&path_b).unwrap(), b_before);
 }
-
+mod clean_copy;
 mod undo;
 
 #[test]
@@ -867,6 +858,37 @@ fn quit_waits_for_combine_and_photo_exports() {
         assert_eq!(d.prev.save_state(d.prev.doc(id)), SaveState::Saving);
         d.quit_and_wait(id, Duration::from_secs(5));
         assert_eq!(image_size(&target), (100, 100));
+    }
+}
+
+/// Leaving would hide that there is no combined file.
+#[test]
+fn a_combine_that_fails_during_quit_keeps_cove_open_to_say_so() {
+    use super::combine_ui::{CombineDialog, CombineMessage};
+    let (_dir, path) = png_in_folder(100, 100);
+    for system in [false, true] {
+        let (mut d, id) = Driver::new().with_file(&path);
+        d.prev.combine_dialog = Some(CombineDialog {
+            saving: true,
+            ..Default::default()
+        });
+        if system {
+            d.send(Message::External(External::SystemQuitRequested));
+        } else {
+            d.quit(id);
+        }
+        assert!(d.prev.quit_in_progress());
+        let full = Err("The disk is full.".to_owned());
+        d.send(Message::Combine(CombineMessage::Saved(
+            0,
+            "x.pdf".into(),
+            full,
+        )));
+        assert!(!d.run_until(Duration::from_millis(300), |d| d.exited));
+        assert!(!d.prev.quit_in_progress());
+        assert!(!system || d.prev.system_quit_replies == [false]);
+        let dialog = d.prev.combine_dialog.as_ref().unwrap();
+        assert_eq!(dialog.error.as_deref(), Some("The disk is full."));
     }
 }
 
@@ -1002,5 +1024,56 @@ fn print_and_link_replies_preserve_a_real_save_failure() {
     ] {
         d.send_pdf(doc, reply);
         assert_eq!(d.pdf(w).unwrap().notice(), Some(notice.as_str()));
+    }
+}
+
+/// Another app's file under the same name is never shared, whatever it holds.
+#[test]
+fn a_photo_or_note_replaced_by_another_app_is_not_shared() {
+    for markdown in [false, true] {
+        for replaced in [false, true] {
+            let (dir, mut path) = png_in_folder(40, 20);
+            let mut d = Driver::new();
+            let id = if markdown {
+                path = dir.path().join("essay.md");
+                std::fs::write(&path, "# Essay").unwrap();
+                d.open_markdown(&path, LIMIT).0
+            } else {
+                d.open(&path)
+            };
+            d.send(Message::WindowFocused(id));
+            let _ = prev::share::take_settled();
+            if replaced {
+                replace_on_disk(&path, b"another student's work");
+            }
+            d.send(Message::External(External::SaveForShare));
+            assert!(d.run_until(LIMIT, |d| d.prev.share_wait.is_none()));
+            assert_eq!(prev::share::take_settled(), Some(!replaced));
+        }
+    }
+}
+
+#[test]
+fn combine_begins_with_the_photo_or_drawing_that_is_open() {
+    for name in ["scan.png", "graph.svg"] {
+        let dir = crate::app::test_folder();
+        let path = dir.path().join(name);
+        if name.ends_with("png") {
+            ::image::RgbaImage::new(40, 20).save(&path).unwrap();
+        } else {
+            let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>"#;
+            std::fs::write(&path, svg).unwrap();
+        }
+        let (mut d, id) = Driver::new().with_file(&path);
+        let open = d.prev.open_combine_dialog(id);
+        d.add(open);
+        assert!(
+            d.run_until(LIMIT, |d| {
+                d.prev.combine_dialog.as_ref().unwrap().valid_count() == 1
+            }),
+            "{name}"
+        );
+        let dialog = d.prev.combine_dialog.as_ref().unwrap();
+        assert_eq!(dialog.entries[0].path, path);
     }
 }

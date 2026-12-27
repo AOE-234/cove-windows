@@ -398,7 +398,7 @@ fn signatures_moving_marks_eraser_and_drag_paper_switch() {
 
 #[test]
 fn sharpen_worker_tiles_restore_exactly_at_the_same_zoom() {
-    use prev_pdf::sharpen::{Enhancement, Enhancements, Strength};
+    use prev_pdf::sharpen::{Enhancement, Enhancements};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Diagram.pdf");
     let image = Bitmap {
@@ -446,7 +446,7 @@ fn sharpen_worker_tiles_restore_exactly_at_the_same_zoom() {
         0,
         vec![Enhancement {
             image: id,
-            strength: Strength::Normal,
+            settings: Default::default(),
         }],
     )])));
     apply(&mut v, sharpened);

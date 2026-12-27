@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Selecionar
 markup-tool-area = Seleção retangular
 markup-tool-highlight = Realçar
 markup-tool-note = Nota
@@ -40,7 +39,6 @@ markup-fill-color = Cor de preenchimento
 markup-text-style = Estilo do texto
 markup-text-bold = Negrito
 markup-text-italic = Itálico
-markup-text-box-color = Cor da caixa
 markup-delete = Eliminar
 markup-undo = Anular
 markup-redo = Refazer
@@ -373,8 +371,6 @@ export-format = Formato
 export-quality = Qualidade
 export-size = Tamanho
 export-choose = Exportar…
-export-menu-export = Exportar…
-export-menu-print = Imprimir…
 export-format-webp = WebP (sem perdas)
 export-format-unknown = imagem
 export-quality-low = Baixa
@@ -391,7 +387,6 @@ export-stopped = a exportação foi interrompida
 
 ## Image window
 
-image-marked-no-edit = As imagens com marcações não podem ser editadas. Exporte a imagem para manter as marcações, ou elimine-as e feche a barra de marcações.
 image-loading-stopped = o carregamento foi interrompido
 image-reverting-stopped = a reversão foi interrompida
 image-rendering-stopped = a composição foi interrompida
@@ -554,7 +549,7 @@ error-exif-malformed = os dados EXIF estão mal formados
 error-settings-read = não é possível ler as definições: { $detail }
 error-settings-invalid = definições inválidas: { $detail }
 error-remove-location = não foi possível remover a localização: { $error }
-error-location-unsupported = as informações de localização podem ser removidas de ficheiros JPEG, PNG, WebP e TIFF
+error-location-unsupported = as informações de localização podem ser removidas de ficheiros JPEG, PNG, HEIC, WebP e TIFF
 error-xmp-unsupported = as palavras-chave e as descrições só podem ser guardadas em ficheiros JPEG, PNG e WebP
 
 ## Formats
@@ -585,8 +580,6 @@ menu-find-next = Procurar seguinte
 menu-find-previous = Procurar anterior
 menu-view = Ver
 menu-hide-sidebar = Ocultar barra lateral
-menu-thumbnails = Miniaturas
-menu-contents = Índice
 menu-notes = Realces e notas
 menu-bookmarks = Marcadores
 menu-zoom-in = Ampliar

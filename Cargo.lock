@@ -2929,6 +2929,7 @@ dependencies = [
  "prev-frame-timing",
  "prev-image",
  "prev-pdf",
+ "prev-sharpen",
  "prev-store",
  "prev-windows",
  "raw-window-handle",
@@ -2968,6 +2969,7 @@ dependencies = [
  "moxcms",
  "mupdf",
  "prev-heif",
+ "prev-sharpen",
  "prev-windows",
  "rawler",
  "resvg",
@@ -2990,6 +2992,7 @@ dependencies = [
  "prev-chrome",
  "prev-image",
  "prev-store",
+ "pulldown-cmark",
  "tempfile",
  "unicode-segmentation",
  "winit",
@@ -3005,6 +3008,7 @@ dependencies = [
  "image",
  "mupdf",
  "mupdf-sys",
+ "prev-sharpen",
  "prev-windows",
  "roxmltree 0.21.3",
  "tempfile",
@@ -3056,6 +3060,13 @@ dependencies = [
  "prev-windows",
  "tempfile",
  "winit",
+]
+
+[[package]]
+name = "prev-sharpen"
+version = "2.4.2"
+dependencies = [
+ "image",
 ]
 
 [[package]]

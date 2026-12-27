@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = منتخب کریں
 markup-tool-area = مستطیل انتخاب
 markup-tool-highlight = نمایاں کریں
 markup-tool-note = نوٹ
@@ -40,7 +39,6 @@ markup-fill-color = بھرائی کا رنگ
 markup-text-style = متن کا انداز
 markup-text-bold = جلی
 markup-text-italic = ترچھا
-markup-text-box-color = خانے کا رنگ
 markup-delete = حذف کریں
 markup-undo = کالعدم کریں
 markup-redo = دوبارہ کریں
@@ -370,8 +368,6 @@ export-format = فارمیٹ
 export-quality = معیار
 export-size = سائز
 export-choose = برآمد کریں…
-export-menu-export = برآمد کریں…
-export-menu-print = پرنٹ کریں…
 export-format-webp = WebP (بغیر نقصان)
 export-format-unknown = تصویر
 export-quality-low = کم
@@ -388,7 +384,6 @@ export-stopped = برآمد کرنا رک گیا
 
 ## Image window
 
-image-marked-no-edit = مارک اپ والی تصاویر میں ترمیم نہیں کی جا سکتی۔ مارک اپ رکھنے کے لیے برآمد کریں، یا اسے حذف کر کے مارک اپ بار بند کریں۔
 image-loading-stopped = لوڈ ہونا رک گیا
 image-reverting-stopped = بحال کرنا رک گیا
 image-rendering-stopped = رینڈر کرنا رک گیا
@@ -551,7 +546,7 @@ error-exif-malformed = EXIF ڈیٹا خراب ہے
 error-settings-read = ترتیبات نہیں پڑھی جا سکتیں: { $detail }
 error-settings-invalid = غلط ترتیبات: { $detail }
 error-remove-location = مقام نہیں ہٹایا جا سکا: { $error }
-error-location-unsupported = مقام کی معلومات JPEG، PNG، WebP اور TIFF فائلوں سے ہٹائی جا سکتی ہیں
+error-location-unsupported = مقام کی معلومات JPEG، PNG، HEIC، WebP اور TIFF فائلوں سے ہٹائی جا سکتی ہیں
 error-xmp-unsupported = کلیدی الفاظ اور تفصیلات صرف JPEG، PNG اور WebP فائلوں میں محفوظ کی جا سکتی ہیں
 
 ## Formats
@@ -581,8 +576,6 @@ menu-find-next = اگلا تلاش کریں
 menu-find-previous = پچھلا تلاش کریں
 menu-view = منظر
 menu-hide-sidebar = سائڈ بار چھپائیں
-menu-thumbnails = تھمب نیلز
-menu-contents = فہرست مضامین
 menu-notes = نمایاں کاریاں اور نوٹس
 menu-bookmarks = بک مارکس
 menu-zoom-in = زوم ان

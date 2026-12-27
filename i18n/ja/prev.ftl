@@ -27,7 +27,6 @@ settings-version = Cove { $version }（{ $build }）
 
 ## Markup toolbar
 
-markup-tool-select = 選択
 markup-tool-area = 長方形で選択
 markup-tool-highlight = ハイライト
 markup-tool-note = メモ
@@ -40,7 +39,6 @@ markup-fill-color = 塗りつぶしの色
 markup-text-style = テキストのスタイル
 markup-text-bold = 太字
 markup-text-italic = 斜体
-markup-text-box-color = ボックスの色
 markup-delete = 削除
 markup-undo = 取り消す
 markup-redo = やり直す
@@ -343,8 +341,6 @@ export-format = フォーマット
 export-quality = 画質
 export-size = サイズ
 export-choose = 書き出す…
-export-menu-export = 書き出す…
-export-menu-print = 印刷…
 export-format-webp = WebP（ロスレス）
 export-format-unknown = 画像
 export-quality-low = 低
@@ -361,7 +357,6 @@ export-stopped = 書き出しが中断されました
 
 ## Image window
 
-image-marked-no-edit = マークアップのある画像は編集できません。マークアップを残す場合は書き出してください。残さない場合はマークアップを削除して、マークアップバーを閉じてください。
 image-loading-stopped = 読み込みが中断されました
 image-reverting-stopped = 復元が中断されました
 image-rendering-stopped = レンダリングが中断されました
@@ -521,7 +516,7 @@ error-exif-malformed = EXIFデータの形式が正しくありません
 error-settings-read = 設定を読み込めません：{ $detail }
 error-settings-invalid = 設定が無効です：{ $detail }
 error-remove-location = 位置情報を削除できませんでした：{ $error }
-error-location-unsupported = 位置情報を削除できるのはJPEG、PNG、WebP、TIFFファイルです
+error-location-unsupported = 位置情報を削除できるのはJPEG、PNG、HEIC、WebP、TIFFファイルです
 error-xmp-unsupported = キーワードと説明はJPEG、PNG、WebPファイルにのみ保存できます
 
 ## Formats
@@ -552,8 +547,6 @@ menu-find-next = 次を検索
 menu-find-previous = 前を検索
 menu-view = 表示
 menu-hide-sidebar = サイドバーを非表示
-menu-thumbnails = サムネール
-menu-contents = 目次
 menu-notes = ハイライトとメモ
 menu-bookmarks = ブックマーク
 menu-zoom-in = 拡大

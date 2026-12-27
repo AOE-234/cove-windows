@@ -11,6 +11,7 @@ use crate::core::{
     Rectangle, Shell, Size, Theme, Widget,
 };
 
+use std::cell::Cell;
 use std::ops::RangeInclusive;
 
 /// An horizontal bar and a handle that selects a single value from a range of
@@ -229,11 +230,34 @@ where
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
+        // Where the middle of the handle goes, which stops half its width
+        // from either end.
+        let handle_width = state.handle_width.get();
+        let way = Rectangle {
+            x: bounds.x + handle_width / 2.0,
+            width: bounds.width - handle_width,
+            ..bounds
+        };
 
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(position) = cursor.position_over(bounds) {
-                    self.change_to(position.x, bounds, shell);
+                    let start: f64 = (*self.range.start()).into();
+                    let end: f64 = (*self.range.end()).into();
+                    let part = if start < end {
+                        (self.value.into() - start) / (end - start)
+                    } else {
+                        0.0
+                    };
+                    let off = position.x - (way.x + way.width * part as f32);
+
+                    // A press on the handle leaves the value as it is.
+                    if off.abs() <= handle_width / 2.0 {
+                        state.grabbed_at = off;
+                    } else {
+                        state.grabbed_at = 0.0;
+                        self.change_to(position.x, way, shell);
+                    }
                     state.is_dragging = true;
                     shell.capture_event();
                 }
@@ -249,7 +273,11 @@ where
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if state.is_dragging {
                     if let Some(position) = cursor.land().position() {
-                        self.change_to(position.x, bounds, shell);
+                        self.change_to(
+                            position.x - state.grabbed_at,
+                            way,
+                            shell,
+                        );
                     }
                     shell.capture_event();
                 }
@@ -295,7 +323,7 @@ where
 
     fn draw(
         &self,
-        _tree: &Tree,
+        tree: &Tree,
         renderer: &mut Renderer,
         theme: &Theme,
         _style: &renderer::Style,
@@ -318,6 +346,13 @@ where
                     border_radius,
                 } => (f32::from(width), bounds.height, border_radius),
             };
+
+        if self.status != Some(Status::Dragged) {
+            tree.state
+                .downcast_ref::<State>()
+                .handle_width
+                .set(handle_width);
+        }
 
         let value = self.value.into() as f32;
         let (range_start, range_end) = {
@@ -415,9 +450,13 @@ where
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Default)]
 struct State {
     is_dragging: bool,
+    /// How far from the middle of the handle the drag took hold of it.
+    grabbed_at: f32,
+    /// The handle's width as last drawn at rest. A drag may thin it.
+    handle_width: Cell<f32>,
     holds_control: bool,
 }
 

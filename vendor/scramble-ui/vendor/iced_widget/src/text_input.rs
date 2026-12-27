@@ -1,7 +1,7 @@
 //! A field of one line to type in.
 mod cursor;
 mod editor;
-mod value;
+pub(crate) mod value;
 
 use cursor::Cursor;
 use editor::{Editor, Motion};

@@ -62,6 +62,7 @@ pub(crate) fn menu_entries<T>(entries: impl Iterator<Item = T>) -> Vec<T> {
 }
 
 pub(crate) fn is_disposable(path: &Path) -> bool {
+    let path = prev_store::paths::canonical(path);
     [std::env::temp_dir(), crate::drag::drag_folder()]
         .into_iter()
         .any(|folder| path.starts_with(prev_store::paths::canonical(&folder)))

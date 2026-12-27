@@ -30,6 +30,34 @@ pub(super) fn tool_label(title: String, action: Action) -> String {
     }
 }
 
+/// Tools ▸ Format: what the Markdown editor's formatting bar offers.
+pub(super) fn format_menu(items: &mut HashMap<&'static str, MenuItem>) -> muda::Result<Submenu> {
+    let menu = Submenu::new("Format", true);
+    for &(action, id) in shortcuts::NAMES {
+        if !matches!(action, Action::Format(_)) {
+            continue;
+        }
+        if action == Action::Format(Format::Code) {
+            menu.append(&PredefinedMenuItem::separator())?;
+        }
+        let title = shortcuts::title(action);
+        let entry = MenuItem::with_id(id, title, true, accelerator(action));
+        menu.append(&entry)?;
+        items.insert(id, entry);
+    }
+    Ok(menu)
+}
+
+impl FormatMenus {
+    /// While a note is edited Italic can have the Inspector's key, and only
+    /// one of the two may show it.
+    pub(super) fn show_inspector_key(&self, formatting: bool) -> muda::Result<()> {
+        let key = accelerator(Action::Inspector);
+        let taken = formatting && key == accelerator(Action::Format(Format::Italic));
+        self.inspector.set_accelerator(key.filter(|_| !taken))
+    }
+}
+
 /// Copy, Paste and Select All: items that send the standard shortcut to the
 /// window, so text fields get them too; prev's own, with the shortcut the
 /// settings give, when that changed.

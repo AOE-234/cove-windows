@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Velg
 markup-tool-area = Rektangulært utvalg
 markup-tool-highlight = Uthev
 markup-tool-note = Notat
@@ -40,7 +39,6 @@ markup-fill-color = Fyllfarge
 markup-text-style = Tekststil
 markup-text-bold = Fet
 markup-text-italic = Kursiv
-markup-text-box-color = Boksens farge
 markup-delete = Slett
 markup-undo = Angre
 markup-redo = Gjør om
@@ -367,8 +365,6 @@ export-format = Filformat
 export-quality = Kvalitet
 export-size = Størrelse
 export-choose = Eksporter…
-export-menu-export = Eksporter…
-export-menu-print = Skriv ut…
 export-format-webp = WebP (tapsfri)
 export-format-unknown = bilde
 export-quality-low = Lav
@@ -385,7 +381,6 @@ export-stopped = eksporten stoppet
 
 ## Image window
 
-image-marked-no-edit = Bilder med markering kan ikke redigeres. Eksporter for å beholde markeringen, eller slett den og lukk markeringslinjen.
 image-loading-stopped = innlastingen stoppet
 image-reverting-stopped = tilbakestillingen stoppet
 image-rendering-stopped = gjengivelsen stoppet
@@ -548,7 +543,7 @@ error-exif-malformed = EXIF-dataene er feilformaterte
 error-settings-read = kan ikke lese innstillingene: { $detail }
 error-settings-invalid = ugyldige innstillinger: { $detail }
 error-remove-location = kunne ikke fjerne stedet: { $error }
-error-location-unsupported = stedsinformasjon kan fjernes fra JPEG-, PNG-, WebP- og TIFF-filer
+error-location-unsupported = stedsinformasjon kan fjernes fra JPEG-, PNG-, HEIC-, WebP- og TIFF-filer
 error-xmp-unsupported = nøkkelord og beskrivelser kan bare lagres i JPEG-, PNG- og WebP-filer
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Søk etter neste
 menu-find-previous = Søk etter forrige
 menu-view = Vis
 menu-hide-sidebar = Skjul sidepanel
-menu-thumbnails = Miniatyrer
-menu-contents = Innholdsfortegnelse
 menu-notes = Uthevinger og notater
 menu-bookmarks = Bokmerker
 menu-zoom-in = Zoom inn

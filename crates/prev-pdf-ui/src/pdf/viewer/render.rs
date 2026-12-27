@@ -198,7 +198,7 @@ impl PdfViewer {
                 let drawing = paper::screen_images(
                     Arc::clone(&display),
                     self.paper_mode,
-                    self.image_edits(page),
+                    self.screen_edits(page),
                 );
                 let receiver = self.pool.render(drawing, scale, tile, priority, ticket);
                 tasks.push(self.picture(None, receiver, move |result| {
@@ -435,7 +435,7 @@ impl PdfViewer {
             self.tiles_in_flight.insert(key, ticket.clone());
             self.ahead_in_flight.insert(key);
             let reply = ticket.clone();
-            let display = paper::screen_images(display, self.paper_mode, self.image_edits(page));
+            let display = paper::screen_images(display, self.paper_mode, self.screen_edits(page));
             let receiver = self
                 .pool
                 .render(display, scale, tile, AHEAD_PRIORITY, ticket);
@@ -481,7 +481,11 @@ impl PdfViewer {
             generation,
         };
         let receiver = self.pool.render(
-            paper::screen_images(Arc::clone(display), self.paper_mode, self.image_edits(page)),
+            paper::screen_images(
+                Arc::clone(display),
+                self.paper_mode,
+                self.screen_edits(page),
+            ),
             scale,
             area,
             priority,

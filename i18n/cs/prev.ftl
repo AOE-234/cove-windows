@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Vybrat
 markup-tool-area = Obdélníkový výběr
 markup-tool-highlight = Zvýraznit
 markup-tool-note = Poznámka
@@ -40,7 +39,6 @@ markup-fill-color = Barva výplně
 markup-text-style = Styl textu
 markup-text-bold = Tučné
 markup-text-italic = Kurzíva
-markup-text-box-color = Barva rámečku
 markup-delete = Smazat
 markup-undo = Zpět
 markup-redo = Znovu
@@ -388,8 +386,6 @@ export-format = Formát
 export-quality = Kvalita
 export-size = Velikost
 export-choose = Exportovat…
-export-menu-export = Exportovat…
-export-menu-print = Tisknout…
 export-format-webp = WebP (bezeztrátový)
 export-format-unknown = obrázek
 export-quality-low = Nízká
@@ -406,7 +402,6 @@ export-stopped = export byl přerušen
 
 ## Image window
 
-image-marked-no-edit = Obrázky s anotacemi nelze upravovat. Chcete-li anotace zachovat, obrázek exportujte, nebo anotace smažte a zavřete panel Anotace.
 image-loading-stopped = načítání bylo přerušeno
 image-reverting-stopped = obnovování bylo přerušeno
 image-rendering-stopped = vykreslování bylo přerušeno
@@ -571,7 +566,7 @@ error-exif-malformed = data EXIF jsou poškozená
 error-settings-read = nastavení nelze přečíst: { $detail }
 error-settings-invalid = neplatné nastavení: { $detail }
 error-remove-location = polohu se nepodařilo odstranit: { $error }
-error-location-unsupported = informace o poloze lze odstranit ze souborů JPEG, PNG, WebP a TIFF
+error-location-unsupported = informace o poloze lze odstranit ze souborů JPEG, PNG, HEIC, WebP a TIFF
 error-xmp-unsupported = klíčová slova a popisy lze uložit jen do souborů JPEG, PNG a WebP
 
 ## Formats
@@ -602,8 +597,6 @@ menu-find-next = Najít další
 menu-find-previous = Najít předchozí
 menu-view = Zobrazení
 menu-hide-sidebar = Skrýt postranní panel
-menu-thumbnails = Miniatury
-menu-contents = Obsah
 menu-notes = Zvýraznění a poznámky
 menu-bookmarks = Záložky
 menu-zoom-in = Přiblížit

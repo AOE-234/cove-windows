@@ -85,6 +85,7 @@ impl Prev {
             drag_origin: None,
             title_press: None,
             drag_whole: false,
+            drag_gap: false,
             reading_app_picker: false,
             share_customizer_entries: Vec::new(),
             control: false,
@@ -195,6 +196,7 @@ impl Prev {
         ui::motion::set_reduced(prev.motion_off());
         prev_windows::pointer::set_glides(!prev.motion_off());
         winit::platform::buttons::forget();
+        iced::widget::scrollable::set_button_source(winit::platform::buttons::any_held);
         prev
     }
 

@@ -3,6 +3,8 @@
 pub mod canvas;
 pub mod combine;
 pub(crate) mod context;
+#[cfg(feature = "test-support")]
+pub use context::{Command as ContextCommand, MenuPick};
 pub mod export;
 pub mod history;
 pub mod layout;

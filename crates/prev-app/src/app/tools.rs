@@ -261,7 +261,7 @@ pub fn specs(ask: &settings::AskBefore) -> Vec<prev_assist::ToolSpec> {
 pub fn assistant_specs(app: &Prev, id: DocId) -> Vec<prev_assist::ToolSpec> {
     let shows = read::shows(app, id);
     let several = app.windows.len() > 1;
-    specs(&settings::AskBefore::default())
+    specs(&app.settings.ask_before)
         .into_iter()
         .filter(|tool| fits(&tool.name, shows, several))
         .map(|mut tool| {
@@ -322,7 +322,7 @@ pub fn number(id: window::Id) -> u64 {
 }
 
 /// Never the folders it is in, which are no business of a model's.
-pub(super) fn file_name(path: &Path) -> String {
+pub fn file_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
 }

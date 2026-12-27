@@ -17,6 +17,8 @@ iced = { workspace = true, features = ["markdown"] }
 i18n-embed-fl = "0.10"
 mermaid-rs-renderer = { version = "=0.3.1", default-features = false }
 latex-rust = "3.0.3"
+# The parser of the reading view (iced), for editing the same words.
+pulldown-cmark = "0.12"
 # Whole characters, for shortening text to fit.
 unicode-segmentation = "1"
 prev-image.workspace = true

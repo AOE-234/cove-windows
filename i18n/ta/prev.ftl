@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = தேர்ந்தெடு
 markup-tool-area = செவ்வகத் தேர்வு
 markup-tool-highlight = தனிப்படுத்து
 markup-tool-note = குறிப்பு
@@ -40,7 +39,6 @@ markup-fill-color = நிரப்பு வண்ணம்
 markup-text-style = உரை நடை
 markup-text-bold = தடிமன்
 markup-text-italic = சாய்வு
-markup-text-box-color = பெட்டியின் நிறம்
 markup-delete = நீக்கு
 markup-undo = செயல்தவிர்
 markup-redo = மீண்டும் செய்
@@ -367,8 +365,6 @@ export-format = வடிவமைப்பு
 export-quality = தரம்
 export-size = அளவு
 export-choose = ஏற்றுமதி செய்…
-export-menu-export = ஏற்றுமதி செய்…
-export-menu-print = அச்சிடு…
 export-format-webp = WebP (இழப்பற்றது)
 export-format-unknown = படம்
 export-quality-low = குறைவு
@@ -385,7 +381,6 @@ export-stopped = ஏற்றுமதி நின்றுவிட்டத�
 
 ## Image window
 
-image-marked-no-edit = மார்க்அப் உள்ள படங்களைத் திருத்த முடியாது. மார்க்அப்பை வைத்திருக்க ஏற்றுமதி செய்யவும், அல்லது அதை நீக்கி மார்க்அப் பட்டியை மூடவும்.
 image-loading-stopped = ஏற்றுதல் நின்றுவிட்டது
 image-reverting-stopped = மீட்டமைத்தல் நின்றுவிட்டது
 image-rendering-stopped = வரைதல் நின்றுவிட்டது
@@ -548,7 +543,7 @@ error-exif-malformed = EXIF தரவு சிதைந்துள்ளது
 error-settings-read = அமைப்புகளைப் படிக்க முடியாது: { $detail }
 error-settings-invalid = தவறான அமைப்புகள்: { $detail }
 error-remove-location = இருப்பிடத்தை அகற்ற முடியவில்லை: { $error }
-error-location-unsupported = இருப்பிடத் தகவலை JPEG, PNG, WebP, TIFF கோப்புகளிலிருந்து அகற்றலாம்
+error-location-unsupported = இருப்பிடத் தகவலை JPEG, PNG, HEIC, WebP, TIFF கோப்புகளிலிருந்து அகற்றலாம்
 error-xmp-unsupported = முக்கியச் சொற்களையும் விளக்கங்களையும் JPEG, PNG, WebP கோப்புகளில் மட்டுமே சேமிக்க முடியும்
 
 ## Formats
@@ -578,8 +573,6 @@ menu-find-next = அடுத்ததைக் கண்டுபிடி
 menu-find-previous = முந்தையதைக் கண்டுபிடி
 menu-view = காட்சி
 menu-hide-sidebar = பக்கப்பட்டியை மறை
-menu-thumbnails = சிறுபடங்கள்
-menu-contents = உள்ளடக்க அட்டவணை
 menu-notes = தனிப்படுத்தல்களும் குறிப்புகளும்
 menu-bookmarks = புத்தகக்குறிகள்
 menu-zoom-in = பெரிதாக்கு

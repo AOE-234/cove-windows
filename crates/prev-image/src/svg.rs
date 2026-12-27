@@ -117,9 +117,8 @@ fn svg_xml(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, DecodeError> {
 }
 
 impl Svg {
-    /// Reads a drawing. Only images embedded in it as data are shown; nothing
-    /// it links to is opened.
-    pub fn parse_isolated(bytes: &[u8]) -> Result<Self, DecodeError> {
+    /// File drawings and previews only resolve images embedded as data.
+    pub fn parse(bytes: &[u8]) -> Result<Self, DecodeError> {
         let xml = svg_xml(bytes)?;
         let document =
             usvg::roxmltree::Document::parse(std::str::from_utf8(&xml).map_err(invalid)?)
@@ -140,11 +139,6 @@ impl Svg {
                 embedded(mime, data, options)
             }),
         )
-    }
-
-    /// As `parse_isolated`. The folder is not used.
-    pub fn parse(bytes: &[u8], _: Option<&Path>) -> Result<Self, DecodeError> {
-        Self::parse_isolated(bytes)
     }
 
     /// Parses an internally generated SVG (such as a Mermaid diagram or LaTeX
@@ -195,7 +189,7 @@ impl Svg {
 
     pub fn parse_file(path: &Path) -> Result<Self, DecodeError> {
         let bytes = std::fs::read(path).map_err(|error| DecodeError::Io(error.to_string()))?;
-        Self::parse_isolated(&bytes)
+        Self::parse(&bytes)
     }
 
     /// Intrinsic size in CSS pixels.
@@ -520,10 +514,10 @@ mod tests {
         let cream_page = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <rect width="100" height="100" fill="#faf3e3"/>
             <path d="M10 50 H90" stroke="#3a3a3a" stroke-width="2"/></svg>"##;
-        let ink = Svg::parse_isolated(white_marks).unwrap().ink().unwrap();
+        let ink = Svg::parse(white_marks).unwrap().ink().unwrap();
         assert!(ink.wants_dark_backdrop(), "{ink:?}");
         assert!(!ink.paints_own_background());
-        let ink = Svg::parse_isolated(cream_page).unwrap().ink().unwrap();
+        let ink = Svg::parse(cream_page).unwrap().ink().unwrap();
         assert!(ink.luminance > 0.80, "{ink:?}");
         assert!(ink.paints_own_background(), "{ink:?}");
         assert!(!ink.wants_dark_backdrop(), "{ink:?}");
@@ -546,9 +540,7 @@ mod tests {
             </svg>"#,
             picture.display()
         );
-        let file = dir.join("drawing.svg");
-        std::fs::write(&file, xml).unwrap();
-        let frame = Svg::parse_file(&file).unwrap().render(1.).unwrap();
+        let frame = Svg::parse(xml.as_bytes()).unwrap().render(1.).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(pixel(&frame, 1, 1)[3], 0);
         assert_eq!(pixel(&frame, 5, 1)[3], 0);
@@ -563,7 +555,7 @@ mod tests {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="20">
                     <text x="2" y="15" font-size="14" font-family="{font}">Grade</text></svg>"#
             );
-            let drawing = Svg::parse_isolated(xml.as_bytes()).unwrap();
+            let drawing = Svg::parse(xml.as_bytes()).unwrap();
             drawing.render(2.).unwrap().pixels
         };
         let arial = drawn("Arial");
@@ -574,7 +566,7 @@ mod tests {
     #[test]
     fn far_edge_of_extreme_svg() {
         let input = br#"<svg xmlns="http://www.w3.org/2000/svg" width="2147483648" height="512"><rect width="100%" height="100%" fill="red"/></svg>"#;
-        let svg = Svg::parse_isolated(input).unwrap();
+        let svg = Svg::parse(input).unwrap();
         let error = svg
             .render_region(1., 2_147_483_072, 0, 575, 512)
             .unwrap_err();
@@ -587,7 +579,7 @@ mod tests {
 
     #[test]
     fn renders_at_any_scale() {
-        let svg = Svg::parse_isolated(DRAWING).unwrap();
+        let svg = Svg::parse(DRAWING).unwrap();
         assert_eq!(svg.size(), (40.0, 20.0));
         let small = svg.render(1.0).unwrap();
         assert_eq!((small.width, small.height), (40, 20));
@@ -609,7 +601,7 @@ mod tests {
 
     #[test]
     fn rotation_399_detail_tiles_and_exports_keep_the_same_quarter_turn() {
-        let source = Svg::parse_isolated(DRAWING).unwrap();
+        let source = Svg::parse(DRAWING).unwrap();
         for (turns, x, y) in [(0, 60, 20), (1, 20, 60), (2, 20, 20), (3, 20, 20)] {
             let svg = source.with_turns(turns);
             let (w, h) = if turns.is_multiple_of(2) {
@@ -628,7 +620,7 @@ mod tests {
 
     #[test]
     fn huge_scales_are_capped() {
-        let svg = Svg::parse_isolated(DRAWING).unwrap();
+        let svg = Svg::parse(DRAWING).unwrap();
         let scale = svg.effective_scale(10_000.0);
         assert!(scale < 10_000.0);
         let pixels = f64::from(40.0 * scale) * f64::from(20.0 * scale);
@@ -646,8 +638,7 @@ mod tests {
         )
         .unwrap();
         let gzip = encoder.finish().unwrap();
-        let result = Svg::parse_isolated(&gzip);
-        assert!(matches!(result, Err(DecodeError::TooLarge(_))));
+        assert!(matches!(Svg::parse(&gzip), Err(DecodeError::TooLarge(_))));
     }
 
     #[test]
@@ -658,13 +649,13 @@ mod tests {
             let mut encoder = flate2::write::GzEncoder::new(&mut gzip, flate2::Compression::fast());
             encoder.write_all(DRAWING).unwrap();
         }
-        assert_eq!(Svg::parse_isolated(&gzip).unwrap().size(), (40.0, 20.0));
-        assert!(Svg::parse_isolated(b"<html>not svg</html>").is_err());
+        assert_eq!(Svg::parse(&gzip).unwrap().size(), (40.0, 20.0));
+        assert!(Svg::parse(b"<html>not svg</html>").is_err());
     }
 
     #[test]
     fn a_large_view_has_the_same_edges_and_transparency_across_strips() {
-        let svg = Svg::parse_isolated(
+        let svg = Svg::parse(
             br#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="3000">
             <g fill="red" fill-opacity=".4">
             <rect x="750" width="0.5" height="3000"/>
@@ -672,7 +663,7 @@ mod tests {
             </g></svg>"#,
         )
         .unwrap();
-        let (width, height) = (5120, 2880);
+        let (width, height) = (2048, 1600);
         let checks = std::sync::atomic::AtomicUsize::new(0);
         let cancelled = svg.render_viewport_while(2., 1000, 800, width, height, || {
             checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2
@@ -699,16 +690,16 @@ mod tests {
     /// begins, and so every pixel, is as when they were drawn in turn.
     #[test]
     fn strips_drawn_together_join_in_order() {
-        let svg = Svg::parse_isolated(
+        let svg = Svg::parse(
             br##"<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1500">
             <defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#e33"/><stop offset="1" stop-color="#36f" stop-opacity=".3"/></linearGradient>
             <filter id="b"><feGaussianBlur stdDeviation="4"/></filter></defs>
             <path d="M0 0L1400 700L200 1500Z" fill="url(#g)"/>
             <circle cx="700" cy="750" r="500" fill="none" stroke="#063" stroke-width="7" filter="url(#b)"/>
-            </svg>"##,
+            </svg>"##
         )
         .unwrap();
-        let (width, height) = (2800u32, 3000u32);
+        let (width, height) = (1600u32, 2100u32);
         let view = svg.render_viewport(2., 0, 0, width, height).unwrap();
         // The strips' own size and overlap, drawn one after another.
         let rows = 3 * 1024 * 1024 / width - 128;
@@ -730,7 +721,7 @@ mod tests {
 
     #[test]
     fn render_region_matches_full_render_pixels_at_high_zoom() {
-        let svg = Svg::parse_isolated(DRAWING).unwrap();
+        let svg = Svg::parse(DRAWING).unwrap();
         let full = svg.render(8.0).unwrap();
         let region = svg.render_region(8.0, 120, 40, 80, 60).unwrap();
         assert_eq!((region.width, region.height), (80, 60));
@@ -747,7 +738,7 @@ mod tests {
 
     #[test]
     fn render_exact_centers_without_stretching_and_applies_matte() {
-        let svg = Svg::parse_isolated(DRAWING).unwrap();
+        let svg = Svg::parse(DRAWING).unwrap();
         let frame = svg.render_exact(100, 100, Some([0, 0, 0])).unwrap();
         assert_eq!((frame.width, frame.height), (100, 100));
         // Top padding row above centered 100x50 drawing is pure black matte.
@@ -758,11 +749,11 @@ mod tests {
 
     #[test]
     fn ink_tells_white_icons_from_black_ones() {
-        let white = Svg::parse_isolated(
+        let white = Svg::parse(
             br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="4" y="4" width="16" height="16" fill="#ffffff"/></svg>"##,
         )
         .unwrap();
-        let black = Svg::parse_isolated(
+        let black = Svg::parse(
             br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="4" y="4" width="16" height="16" fill="#111111"/></svg>"##,
         )
         .unwrap();

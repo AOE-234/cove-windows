@@ -186,13 +186,20 @@ use list::list_row;
 use still_life::{cover_object, welcome};
 use toolbar::{bottom_open_bar, footer_button, pills, toolbar};
 
+/// What the window around Start is doing.
+#[derive(Clone, Copy, Default)]
+pub struct Around {
+    pub fullscreen: bool,
+    pub settings_open: bool,
+}
+
 pub fn page<'a>(
     id: window::Id,
     recent: &'a [RecentFile],
     pictures: Pictures<'a>,
     start: &'a Start,
     view: StartView,
-    fullscreen: bool,
+    around: Around,
     modifiers: keyboard::Modifiers,
 ) -> Element<'a, Message> {
     responsive(move |size| {
@@ -205,7 +212,7 @@ pub fn page<'a>(
             !recent.is_empty(),
             view,
             size.width,
-            fullscreen,
+            around.fullscreen,
         );
         let body = if recent.is_empty() {
             welcome(start.cleared_here, size.width)
@@ -354,7 +361,8 @@ pub fn page<'a>(
                     recent.is_empty(),
                     size.width,
                     start.scrolled > 0.5,
-                    start.picked_shown(recent).len(),
+                    // The bright button would show through beside Settings.
+                    (!around.settings_open).then(|| start.picked_shown(recent).len()),
                     toolbar::choices_at(size),
                 ),
             ]
@@ -484,14 +492,7 @@ fn recent_target<'a>(
     if ui::component::tooltips_suppressed() {
         return tile.into();
     }
-    let (location, missing) = bar::open_menu::recent_detail(&file.path);
-    bar::recent_reveal(
-        tile,
-        file.name(),
-        location,
-        missing,
-        bar::FilePlacement::Below,
-    )
+    bar::recent_reveal(tile, file.name(), &file.path, bar::FilePlacement::Below)
 }
 
 struct RecentPress {

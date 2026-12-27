@@ -42,7 +42,7 @@ use super::PaperMode;
 use super::canvas::PageCanvas;
 use super::layout::{Area, Fit, Placement, ViewMode};
 use super::viewer::editing::EditMessage;
-use super::viewer::{PdfMessage, PdfViewer, Request, Zoom};
+use super::viewer::{LivePlace, PdfMessage, PdfViewer, Request, Zoom};
 
 mod bookmarks_ui;
 mod contents;
@@ -51,11 +51,10 @@ mod linked;
 mod paired;
 pub use paired::{Comparison, PaneAction};
 mod drag_ui;
-pub use drag_ui::SidebarStamp;
 pub use drag_ui::{
     CardLook, DropTarget, Fade, JOIN_HINT, JOIN_LINE, JOIN_LINES, JOIN_TITLE, JOIN_TITLES,
-    NEW_WINDOW_HINT, NEW_WINDOW_LINE, NEW_WINDOW_TITLE, PAGES_REVEAL_WIDTH, WindowCards,
-    drop_card_bounds, join_card, join_card_bounds, join_overlay, new_window_overlay,
+    NEW_WINDOW_HINT, NEW_WINDOW_LINE, NEW_WINDOW_TITLE, PAGES_REVEAL_WIDTH, SidebarStamp,
+    WindowCards, drop_card_bounds, join_card, join_card_bounds, join_overlay, new_window_overlay,
 };
 mod laser_ui;
 use crate::ui::reading::frame::SIDEBAR_DIVIDER;
@@ -294,6 +293,7 @@ pub enum Message {
         prev_pdf::sharpen::Enhancements,
         Result<(), String>,
     ),
+    Sharpen(sharpen::Step),
     EnhancedTarget(
         prev_pdf::worker::Ticket,
         u64,
@@ -434,6 +434,7 @@ pub enum Message {
     NotesLoadFailed(u64, String),
     ShowAnnotation(usize, String),
     ToggleNoteExpanded(usize, String),
+    CollapseNote(usize, String),
     ToggleNoteColorStrip(usize, String),
     CloseNoteColorStrip,
     SetNoteColor(usize, String, prev_pdf::annotation::Rgb),
@@ -536,7 +537,7 @@ pub enum Message {
     /// Pages dragged out of the window, as a PDF.
     PagesDragReady(Vec<usize>, Result<drag_ui::PagesDragFile, String>),
     /// An image file dropped on a page, decoded, and where it goes.
-    DroppedImage(Option<prev_pdf::engine::Bitmap>, Option<drag_ui::Landing>),
+    DroppedImage(Option<prev_pdf::engine::Bitmap>, drag_ui::ImageDrop),
     /// Dragging the document title in the reading bar starts a native file drag.
     DragDocumentTitle,
     /// On-disk PDF watcher saw the file identity change.
@@ -717,6 +718,10 @@ pub struct PdfWindow {
     markup_option_anchor: Option<prev_store::settings::MarkupItem>,
     markup_option_in_more: bool,
     markup_extras: crate::ui::reading::cascade::Cascade<Menu>,
+    /// The Sharpen panel takes the place of the open ⋯ menu.
+    sharpen: Option<sharpen::Open>,
+    /// Sharpening every scanned page, one after another.
+    scans: Option<sharpen::Scans>,
     /// Set when an Escape keypress is handled directly by a widget binding
     /// (such as committing a note edit), so the paired `Message::EscapeCaptured`
     /// from the same physical keypress does not fire a second Escape action.
@@ -760,6 +765,7 @@ pub struct PdfWindow {
     outline_loaded: bool,
     outline_revision: u64,
     collapsed_outline: std::collections::HashSet<Vec<usize>>,
+    contents_fits: contents::Fits,
     effects: Vec<Effect>,
     save_generation: u64,
     saved_generation: u64,
@@ -821,8 +827,9 @@ pub struct PdfWindow {
     /// Monotonic ticket for sidebar note color selections so rapid re-picks
     /// coalesce and the final chosen color always wins.
     note_color_ticket: u64,
-    /// Latest accepted color ticket per `(page, annotation_id)`.
-    latest_note_color: std::collections::HashMap<(usize, String), u64>,
+    /// Latest accepted color ticket per `(page, annotation_id)`, and whether
+    /// a page change since then calls for reading the note again.
+    latest_note_color: std::collections::HashMap<(usize, String), (u64, bool)>,
     /// Flush save requested while unloaded-page note color changes were pending.
     pending_save_after_note_colors: bool,
     /// Print requested while unloaded-page note color changes were pending.
@@ -902,6 +909,8 @@ pub struct PdfWindow {
     /// The cards a Cove window over the pages brings up;
     /// `None` for files from File Explorer, which bring both.
     drop_cards: Option<drag_ui::WindowCards>,
+    /// Why the file dragged over cannot be added here, in a few words.
+    drop_refused: Option<&'static str>,
     /// Where that window's pointer is over this one.
     drop_pointer: Option<(f32, f32)>,
     /// Cards a Cove window brought up, the pointer yet to settle on one
@@ -932,6 +941,9 @@ pub struct PdfWindow {
     live_reload_generation: u64,
     /// Pending background reload handle and saved reading position.
     live_reload_pending: Option<(u64, DocumentHandle, LiveReloadPlace)>,
+    /// A changed file that could not be shown. It is not opened again until
+    /// it changes once more.
+    live_reload_refused: Option<FileStamp>,
     /// Another tab is editing, saving, reloading, or waiting on an operation
     /// that must still refer to this version of the file.
     peer_blocks_reload: bool,
@@ -948,12 +960,11 @@ crate::ui::reading::shell::reader_shell!(PdfWindow, Option<Bar>, split_view_acti
 
 #[derive(Debug, Clone, Copy)]
 struct LiveReloadPlace {
-    mode: ViewMode,
-    fit: Fit,
-    page: usize,
-    view: Area,
+    at: LivePlace,
     /// Cove itself put the new file there, for Revert To.
     reverted: bool,
+    /// The file as it was when its opening began.
+    file: Option<FileStamp>,
 }
 
 fn file_stamp_on_disk(path: &Path) -> Option<FileStamp> {

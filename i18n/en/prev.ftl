@@ -174,6 +174,20 @@ drag-image-unsupported = Cove can't open this image.
 drag-area-failed = Could not drag the area: { $error }
 drag-pages-failed = Could not drag the pages: { $error }
 drag-start-failed = Could not start dragging.
+drag-press = Press { $key }
+drag-choose-save = Choose File > Save
+drag-saving = Cove is still saving this file. Drag it again in a moment.
+drag-saved-now = This file is saved now. Drag it again.
+drag-loading = This photo is still loading. Drag it again in a moment.
+drag-changed-outside = This file changed outside Cove. Drag it again when the new version shows here. If it doesn’t show, close the file and open it again.
+drag-pdf-save-failed = Cove couldn’t save your latest changes to this file. { $save } to export a copy with them, then drag the copy.
+drag-photo-save-failed = Cove couldn’t save your latest changes to this file. { $save } to try again, or choose File > Export… to save a copy with them, then drag the copy.
+drag-marks = Your marks aren’t in this file. { $save } to save a copy with them, then drag the copy.
+drag-copy-only = Cove can’t save changes into this kind of file. { $save } to save a copy with them, then drag the copy.
+drag-copied = Your changes are in the copy you saved, not in this file. Drag the copy instead.
+drag-turned-drawing = Cove can’t turn the drawing in its own file. Choose File > Export Image… to save a turned copy, then drag the copy.
+drag-details = { $save } to save the Inspector changes, then drag this photo again.
+drag-markdown-unsaved = { $save } to save your edits, then drag the file again.
 # File names for pages dragged out to a file manager; ".pdf" is added
 # after them. $name is the document's file name without its extension;
 # $page, $first and $last are page labels, such as 3 or iv.
@@ -275,6 +289,8 @@ pdf-inspector-page-count = { $count ->
 pdf-inspector-page-size = Page size
 # The current page's size in millimetres and inches.
 pdf-inspector-page-size-value = { $width_mm } × { $height_mm } mm ({ $width_in } × { $height_in } in)
+# The same where inches are the usual unit, as in the United States.
+pdf-inspector-page-size-value-inches = { $width_in } × { $height_in } in ({ $width_mm } × { $height_mm } mm)
 pdf-loading = Loading…
 
 # Sidebar tabs and lists.
@@ -290,7 +306,7 @@ pdf-no-bookmarks-detail = Press { $keys } to bookmark a page.
 # When no shortcut is set for bookmarking.
 pdf-no-bookmarks-detail-unbound = Bookmarked pages show here.
 pdf-bookmark-page-badge = p. { $page }
-pdf-rename-bookmark = Rename bookmark
+pdf-rename-bookmark = Rename Bookmark
 reading-bookmarked = Remove Bookmark
 reading-remove-bookmark = Remove Bookmark
 pdf-remove-bookmark = Remove Bookmark
@@ -324,7 +340,7 @@ pages-copy-failed = Could not copy the pages: { $error }
 # Shown after an error prefix when reading files was interrupted.
 pages-reading-stopped = reading stopped
 pages-read-failed = Could not read the file: { $error }
-pages-insert-cancelled = Page insertion was cancelled because the document's pages changed.
+pages-insert-cancelled = Page insertion was canceled because the document's pages changed.
 pages-insert-busy = Wait for the current page change to finish before dropping more pages.
 pages-at-least-one = A document needs at least one page.
 pages-crop-needs-area = Choose an area with the rectangular selection tool first.
@@ -350,6 +366,9 @@ pages-export-title = Export
 pages-export-format = Format
 pages-export-reduce = Reduce file size (images at 150 dpi)
 pages-export-flattened = Flattened Copy…
+pages-export-clean = Clean Copy…
+pages-export-without-marks = Clean copy without highlights, notes or markup
+pages-export-without-marks-detail = Highlights, notes, text boxes, drawings, stamps and signatures are left out. Applied redactions stay hidden. Redaction marks not yet applied are left out too, so the words under them show. The pages, links and filled-in fields stay as they are, and this PDF keeps all its markup.
 pages-export-flatten = Flatten annotations and form fields
 pages-export-flatten-detail = Markup and filled-in fields become part of the pages and can no longer be edited. Redaction marks not yet applied are left out.
 pages-export-encrypt = Encrypt with a password
@@ -376,6 +395,8 @@ pages-export-password-mismatch = The passwords don't match.
 # Suggested file name for a whole document exported as PDF; the
 # extension is added after it.
 pages-export-file-name = { $name } (exported)
+# The same for a copy without highlights, notes or markup.
+pages-export-clean-file-name = { $name } (clean copy)
 # Suggested file name when the document's own name is unknown.
 pages-export-untitled = document
 pages-export-same-file = Export to a new file; this document saves itself.
@@ -544,10 +565,6 @@ export-quality = Quality
 export-size = Size
 # Button that goes on to choose where to save the export.
 export-choose = Export…
-# The export button's menu in every window: the export dialog, and
-# the system's print dialog.
-export-menu-export = Export…
-export-menu-print = Print…
 # Format choice; the format name stays as it is.
 export-format-webp = WebP (lossless)
 # Stands in for a format name in a sentence when the format is unknown.
@@ -793,7 +810,7 @@ error-exif-malformed = the EXIF data is malformed
 error-settings-read = cannot read settings: { $detail }
 error-settings-invalid = invalid settings: { $detail }
 error-remove-location = could not remove the location: { $error }
-error-location-unsupported = location info can be removed from JPEG, PNG, WebP and TIFF files
+error-location-unsupported = location info can be removed from JPEG, PNG, HEIC, WebP and TIFF files
 error-xmp-unsupported = keywords and descriptions can only be saved in JPEG, PNG and WebP files
 
 ## Formats
@@ -813,6 +830,7 @@ menu-clear-recent = Clear Recent Files
 menu-close = Close Window
 menu-export = Export…
 menu-export-flattened = Export Flattened Copy…
+menu-export-clean = Export Clean Copy…
 menu-share = Share
 menu-print = Print…
 menu-edit = Edit
@@ -839,6 +857,7 @@ menu-fit-width = Fit Width
 menu-inspector = Show Inspector
 menu-slideshow = Slideshow
 menu-full-screen = Full Screen
+menu-exit-full-screen = Exit Full Screen (Esc)
 menu-go = Go
 menu-next-page = Next Page
 menu-previous-page = Previous Page
@@ -1102,7 +1121,7 @@ tips-look-up = Look up a word
 tips-look-up-line = Right-click it and choose Look Up on Google.
 tips-peek = Peek at a link
 tips-peek-line = Click a link with the mouse wheel to preview its page.
-tips-sharpen = Sharpen a blurry figure
+tips-sharpen = Sharpen a blurry picture
 tips-sharpen-line = Right-click it and choose Sharpen Image.
 tips-paper = Read in dim light
 tips-paper-line = Choose ⋯ → Paper, then Hearth or Night.
@@ -1170,6 +1189,7 @@ reading-go-to-note-page = Go to Page { $page }
 reading-edit-note = Edit Note
 reading-edit-text = Edit Text
 reading-note-more = more
+reading-note-less = less
 reading-rename-bookmark = Rename Bookmark
 
 markup-note-title-placeholder = Title (optional)
@@ -1229,7 +1249,6 @@ share-web-app-notice = { $app } is open, and “{ $file }” is selected in File
 settings-share-menu = Share Menu
 settings-share-note = Choose which apps appear in the Share menu and put them in your preferred order. Cove saves your edits first before handing the file to another app.
 settings-share-customize = Customize Share Menu…
-settings-share-web = Web app: opens { $app } and selects the file in File Explorer to drag in.
 # The same, short enough for one line; the row's title already names the app.
 settings-share-web-short = Web app: drag in the file from File Explorer
 settings-share-browser = Opens the file in a browser tab.
@@ -1345,7 +1364,6 @@ reading-width-label = Reading Width
 reading-width-focused = Focused
 reading-width-full = Full
 reading-more = More
-reading-copy-markdown = Copy All as Markdown
 reading-copy-all-markdown = Copy All as Markdown
 reading-export-image = Export Image…
 svg-copy-png = Copy as PNG @2x
@@ -1482,7 +1500,7 @@ notes-change-color = Change Color
 notes-copy = Copy Text
 notes-delete-note = Delete Note
 share-customize-title = Customize Share Menu
-share-customize-hint = Use the arrows to reorder. Switch off anything you never use.
+share-customize-hint = Drag to reorder, or use the arrows. Switch off any you never use.
 share-add-app = Add App…
 share-remove-app = Remove from Share Menu
 share-restore = Restore Defaults
@@ -1496,6 +1514,7 @@ markdown-saving = Saving…
 markdown-source = Source
 markdown-split = Split
 markdown-preview = Preview
+markdown-more-formatting = More Formatting
 link-opens-browser = Opens in your browser
 link-opens-mail = Opens in your mail app
 link-go-to = Go to “{ $target }”
@@ -1576,6 +1595,12 @@ menu-paper-hearth = Hearth
 # Edit menu commands and explanations of the short Undo and Redo controls.
 undo-typing = Undo Typing
 redo-typing = Redo Typing
+undo-formatting = Undo Formatting
+redo-formatting = Redo Formatting
+undo-checkbox = Undo Checkbox
+redo-checkbox = Redo Checkbox
+undo-revert = Undo Revert
+redo-revert = Redo Revert
 undo-form-entry = Undo Form Entry
 redo-form-entry = Redo Form Entry
 undo-move = Undo Move

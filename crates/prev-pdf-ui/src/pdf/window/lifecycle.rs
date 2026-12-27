@@ -47,6 +47,8 @@ impl PdfWindow {
             markup_option_anchor: None,
             markup_option_in_more: false,
             markup_extras: Default::default(),
+            sharpen: None,
+            scans: None,
             escape_handled: false,
             note_return_pointer: None,
             last_shape: super::super::markup::Shape::Rectangle,
@@ -78,6 +80,7 @@ impl PdfWindow {
             outline_loaded: false,
             outline_revision: 0,
             collapsed_outline: Default::default(),
+            contents_fits: Default::default(),
             effects: Vec::new(),
             save_generation: 0,
             saved_generation: 0,
@@ -153,6 +156,7 @@ impl PdfWindow {
             add_drop_card_bounds: std::cell::Cell::default(),
             open_drop_card_bounds: std::cell::Cell::default(),
             drop_cards: None,
+            drop_refused: None,
             drop_pointer: None,
             drop_unchosen: false,
             drop_settle: 0.0,
@@ -168,6 +172,7 @@ impl PdfWindow {
             pill_copy_ticket: 0,
             live_reload_generation: 0,
             live_reload_pending: None,
+            live_reload_refused: None,
             peer_blocks_reload: false,
             peer_saving: false,
             reloaded_from: None,
@@ -230,7 +235,10 @@ impl PdfWindow {
             return Task::none();
         }
         let disk_stamp = file_stamp_on_disk(&self.path);
-        if disk_stamp.is_none() || disk_stamp == self.last_known_stamp {
+        if disk_stamp.is_none()
+            || disk_stamp == self.last_known_stamp
+            || disk_stamp == self.live_reload_refused
+        {
             return Task::none();
         }
         if self.has_pending_edits_for_live_reload()
@@ -246,11 +254,9 @@ impl PdfWindow {
             return Task::none();
         }
         let place = LiveReloadPlace {
-            mode: viewer.mode,
-            fit: viewer.fit,
-            page: viewer.current,
-            view: viewer.view,
+            at: viewer.live_place(),
             reverted: false,
+            file: disk_stamp,
         };
         self.live_reload_generation = self.live_reload_generation.wrapping_add(1);
         let generation = self.live_reload_generation;
@@ -288,23 +294,19 @@ impl PdfWindow {
             return Task::none();
         }
         if place.reverted && matches!(result, Ok(Opened::NeedsPassword)) {
-            // The version is locked, as the file was when it opened.
-            self.last_known_stamp = handle.last_stamp();
-            self.state = State::Locked {
-                handle,
-                password: String::new(),
-                wrong: false,
-            };
+            self.lock_reverted(handle);
             return Task::none();
         }
-        let Ok(Opened::Ready(info)) = result else {
-            // Keep the current valid document on screen if the external writer
-            // was mid-write or produced an unreadable file.
-            return Task::none();
+        // Keep the current valid document on screen if the external writer
+        // was mid-write or produced an unreadable file.
+        let info = match result {
+            Ok(Opened::Ready(info)) if !info.repaired && !info.page_sizes.is_empty() => info,
+            _ => {
+                self.live_reload_refused = place.file;
+                return Task::none();
+            }
         };
-        if info.repaired || info.page_sizes.is_empty() {
-            return Task::none();
-        }
+        self.live_reload_refused = None;
         if self.has_sibling_tabs() {
             self.reloaded_from = self.document().cloned();
         }
@@ -313,13 +315,12 @@ impl PdfWindow {
         if self.notice.as_deref() == Some(dirty_notice.as_str()) {
             self.notice = None;
         }
-        self.viewer_generation += 1;
+        self.forget_shown_document();
         let viewer_generation = self.viewer_generation;
-        self.outline_loaded = false;
-        self.notes_current_at = None;
-        self.notes.clear();
-        self.redaction_marks = 0;
-        self.clear_redact_confirm();
+        self.bookmarks
+            .borrow_mut()
+            .rows
+            .retain(|b| b.page < info.page_sizes.len());
         let outline = handle.outline();
         let pool = render_pool();
         let paper = self.viewer().map(PdfViewer::paper_mode).unwrap_or_default();
@@ -331,8 +332,7 @@ impl PdfWindow {
         viewer.live_text_enabled = self.live_text_enabled;
         viewer.set_tab_active(self.tab_active);
         viewer.device_scale = self.device_scale;
-        let restore_primary =
-            viewer.restore_live_place(place.mode, place.fit, place.page, place.view);
+        let restore_primary = viewer.restore_live_place(place.at);
         let primary_requests = viewer.take_requests();
         viewer.set_locks(self.reading.locks);
         self.state = State::Ready(Box::new(viewer));
@@ -341,11 +341,8 @@ impl PdfWindow {
             .map(|req| self.perform_request(req))
             .collect();
 
-        let split_task = if let Some((s_mode, s_fit, s_page, s_view)) = self
-            .split_viewer
-            .as_ref()
-            .map(|split| (split.mode, split.fit, split.current, split.view))
-        {
+        let split_at = self.split_viewer.as_ref().map(|split| split.live_place());
+        let split_task = if let Some(split_at) = split_at {
             let mut split = PdfViewer::new(handle, info, pool);
             split.init_paper_mode(paper);
             split.placement = Placement::reading(self.width_margins);
@@ -353,7 +350,7 @@ impl PdfWindow {
             split.live_text_enabled = self.live_text_enabled;
             split.set_tab_active(self.tab_active);
             split.device_scale = self.device_scale;
-            let restore_split = split.restore_live_place(s_mode, s_fit, s_page, s_view);
+            let restore_split = split.restore_live_place(split_at);
             let split_requests = split.take_requests();
             split.set_locks(self.reading.locks);
             self.split_viewer = Some(Box::new(split));
@@ -410,7 +407,6 @@ impl PdfWindow {
         if info.repaired {
             self.notice = Some(crate::fl!("pdf-repaired-copy"));
         }
-        self.editing_bookmark = None;
         if owner.is_none() {
             self.bookmarks = Default::default();
             if let Some(store) = bookmarks::default_path() {
@@ -430,13 +426,8 @@ impl PdfWindow {
                 error = error.to_string()
             ));
         }
-        self.viewer_generation += 1;
+        self.forget_shown_document();
         let viewer_generation = self.viewer_generation;
-        self.outline_loaded = false;
-        self.notes_current_at = None;
-        self.notes.clear();
-        self.redaction_marks = 0;
-        self.clear_redact_confirm();
         let outline = handle.outline();
         let mut viewer = PdfViewer::new(handle, info, render_pool());
         if let Some(owner) = owner {

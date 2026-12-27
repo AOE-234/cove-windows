@@ -80,14 +80,6 @@ impl WindowCards {
         tabs: 0,
     };
 
-    pub(super) fn files(count: usize) -> Self {
-        Self {
-            blocked: None,
-            add: true,
-            tabs: count,
-        }
-    }
-
     /// Open all the tabs without offering insertion.
     pub fn opens(tabs: usize) -> Self {
         Self {
@@ -248,31 +240,12 @@ impl PageOrder {
     }
 }
 
-/// The spot on a page a picture file was dropped on. The view can move and
-/// zoom while the file is read; the spot stays.
+/// A file can finish decoding after a zoom, a page move or a reload.
 #[derive(Debug, Clone)]
-pub struct Landing {
-    order: PageOrder,
-    page: usize,
-    point: prev_pdf::geometry::Point,
-}
-
-impl Landing {
-    fn at(viewer: &PdfViewer, (x, y): (f32, f32)) -> Option<Self> {
-        let (page, point) = viewer.layout.hit(x, y)?;
-        Some(Self {
-            order: PageOrder::of(viewer),
-            page,
-            point,
-        })
-    }
-
-    /// Where the spot is now, in document space.
-    fn now_in(&self, viewer: &PdfViewer) -> Option<(f32, f32)> {
-        self.order
-            .still_in(viewer)
-            .then(|| viewer.layout.to_document(self.page, self.point))?
-    }
+pub struct ImageDrop {
+    pub(super) order: PageOrder,
+    pub(super) page: usize,
+    pub(super) point: prev_pdf::geometry::Point,
 }
 
 /// A checked PDF written to a file that File Explorer can copy.

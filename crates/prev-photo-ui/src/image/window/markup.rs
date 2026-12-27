@@ -254,6 +254,7 @@ impl ImageWindow {
         } else {
             return Task::none();
         };
+        let load = self.items[index].load;
         self.items[index].markup_starting = true;
         self.items[index].markup_slow = false;
         self.selecting = false;
@@ -262,6 +263,7 @@ impl ImageWindow {
             Task::perform(make, move |result| {
                 Message::MarkupMade(
                     index,
+                    load,
                     scale,
                     result
                         .unwrap_or_else(|_| Err(crate::fl!("image-markup-stopped")))
@@ -297,9 +299,14 @@ impl ImageWindow {
     pub(super) fn markup_made(
         &mut self,
         index: usize,
+        load: u64,
         scale: f32,
         result: Result<super::PendingMarkupFile, String>,
     ) -> Task<Message> {
+        // A page made of the picture as it was before a revert.
+        if self.items.get(index).is_none_or(|item| item.load != load) {
+            return Task::none();
+        }
         // The markup opens as large and at the same spot as the image,
         // unless the image is fitted to the window. PDF zooms count points
         // at 96 dpi.
@@ -425,31 +432,20 @@ impl ImageWindow {
         Task::batch(std::iter::once(task).chain(saved))
     }
 
-    /// A picture from the markup, saved, joins the images; or could not be.
-    /// The stamp it came from goes only once it has.
-    pub(super) fn picture_saved(
-        &mut self,
-        path: Option<PathBuf>,
-        index: usize,
-        source: Option<Box<pdf_window::SidebarStamp>>,
-    ) -> Task<Message> {
-        let Some(path) = path else {
-            self.notice = Some(crate::fl!("image-picture-save-failed"));
-            return Task::none();
-        };
-        let before = self.items.len();
-        let added = self.add_images(vec![path]);
-        let Some(source) = source.filter(|_| self.items.len() > before) else {
-            return added;
-        };
-        let removed = self.markup_message(index, pdf_window::Message::SidebarSaved(source));
-        Task::batch([added, removed])
-    }
-
     /// Passes the keys held to the markup, where Shift moves annotations.
     pub fn set_modifiers(&mut self, modifiers: iced::keyboard::Modifiers) {
         for markup in self.items.iter_mut().flat_map(|item| &mut item.markup) {
             markup.window.set_modifiers(modifiers);
+        }
+    }
+
+    /// A field took the Escape that would have put the Hand away.
+    pub fn release_hand(&mut self) {
+        self.chrome.hand = false;
+        for markup in self.items.iter().flat_map(|item| &item.markup) {
+            if let Some(viewer) = markup.window.viewer() {
+                viewer.release_hand();
+            }
         }
     }
 
@@ -635,7 +631,7 @@ impl ImageWindow {
         {
             markup.exporting = markup.exporting.saturating_sub(1);
             if result.is_ok() {
-                markup.exported = edits;
+                markup.exported = markup.exported.max(edits);
             }
         }
         self.exported(index, generation, result);

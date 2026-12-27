@@ -1312,44 +1312,53 @@ fn drag_out_and_back(on: Sheet, words: &str, edge: (i8, i8), typed: bool, let_go
     );
 }
 
-const EDGES: [(i8, i8); 4] = [(1, 0), (-1, 0), (0, -1), (0, 1)];
 const GRADE: &str = "9/10";
 
-#[test]
-fn a_box_dragged_out_of_the_window_follows_the_pointer_back() {
-    for edge in EDGES {
-        for typed in [false, true] {
-            drag_out_and_back(Sheet::Plain, GRADE, edge, typed, false);
-            drag_out_and_back(Sheet::Zoomed, GRADE, edge, typed, false);
-        }
-    }
-}
+/// One test for each edge, so that they can run side by side.
+macro_rules! each_edge {
+    ($($name:ident: $edge:expr, typed $typed:expr, let go $let_go:expr;)*) => {$(
+        mod $name {
+            use super::*;
 
-#[test]
-fn a_box_let_go_outside_the_window_rests_at_the_edge_and_can_be_dragged_back() {
-    for edge in EDGES {
-        drag_out_and_back(Sheet::Plain, GRADE, edge, false, true);
-        // The top of the frame of a box at the top of the page is above the
-        // window, so no pointer reaches it there.
-        if edge != (0, -1) {
-            drag_out_and_back(Sheet::Plain, GRADE, edge, true, true);
-        }
-    }
-}
+            #[test]
+            fn a_box_dragged_out_of_the_window_follows_the_pointer_back() {
+                for typed in [false, true] {
+                    drag_out_and_back(Sheet::Plain, GRADE, $edge, typed, false);
+                    drag_out_and_back(Sheet::Zoomed, GRADE, $edge, typed, false);
+                }
+            }
 
-#[test]
-fn a_box_on_a_turned_or_cut_page_or_with_wrapped_words_follows_the_pointer_back() {
-    let wrapped = "Explain your reasoning and check the final result with units.";
-    for (at, edge) in EDGES.into_iter().enumerate() {
-        // Each kind of page with each state of the box, let go and not.
-        let (typed, let_go) = (at % 2 == 0, at < 2);
-        for on in [Sheet::Turned, Sheet::Cut] {
-            drag_out_and_back(on, GRADE, edge, typed, let_go);
-            drag_out_and_back(on, GRADE, edge, !typed, !let_go);
+            #[test]
+            fn a_box_let_go_outside_the_window_rests_at_the_edge_and_can_be_dragged_back() {
+                drag_out_and_back(Sheet::Plain, GRADE, $edge, false, true);
+                // The top of the frame of a box at the top of the page is
+                // above the window, so no pointer reaches it there.
+                if $edge != (0, -1) {
+                    drag_out_and_back(Sheet::Plain, GRADE, $edge, true, true);
+                }
+            }
+
+            /// Each kind of page with each state of the box, let go and not.
+            #[test]
+            fn a_box_on_a_turned_or_cut_page_or_with_wrapped_words_follows_the_pointer_back() {
+                let wrapped = "Explain your reasoning and check the final result with units.";
+                for (on, words) in [
+                    (Sheet::Turned, GRADE),
+                    (Sheet::Cut, GRADE),
+                    (Sheet::Plain, wrapped),
+                ] {
+                    drag_out_and_back(on, words, $edge, $typed, $let_go);
+                    drag_out_and_back(on, words, $edge, !$typed, !$let_go);
+                }
+            }
         }
-        drag_out_and_back(Sheet::Plain, wrapped, edge, typed, let_go);
-        drag_out_and_back(Sheet::Plain, wrapped, edge, !typed, !let_go);
-    }
+    )*};
+}
+each_edge! {
+    right: (1, 0), typed true, let go true;
+    left: (-1, 0), typed false, let go true;
+    top: (0, -1), typed true, let go false;
+    bottom: (0, 1), typed false, let go false;
 }
 
 /// The pointer can leave and the button come up with no move in between, so

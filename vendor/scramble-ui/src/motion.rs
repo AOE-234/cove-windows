@@ -34,9 +34,10 @@ thread_local! {
     static REDUCED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Makes every spring jump straight to its target.
+/// Makes every spring and switch jump straight to its target.
 pub fn set_reduced(reduced: bool) {
     REDUCED.set(reduced);
+    iced::widget::toggler::set_glide_allowed(!reduced);
 }
 
 pub fn reduced() -> bool {
@@ -115,8 +116,11 @@ impl Spring {
         self.last = None;
     }
 
+    /// Whether it could swing no further than a hair from its target, from
+    /// where it is and how fast it goes.
     pub fn is_settled(&self) -> bool {
-        (self.value - self.target).abs() < self.precision && self.velocity.abs() < self.precision
+        let swing = self.velocity / self.motion.stiffness.sqrt();
+        (self.value - self.target).hypot(swing) < self.precision
     }
 
     /// Advances to `now`. Returns whether the spring still moves.
@@ -170,7 +174,7 @@ pub struct Glide {
 
 /// One frame at 120 Hz. The frame that starts a move already shows this
 /// much of it, so an answer is on screen at once.
-const FIRST_FRAME: f32 = 1.0 / 120.0;
+pub const FIRST_FRAME: f32 = 1.0 / 120.0;
 
 impl Glide {
     /// Panels, and the page that moves with them.

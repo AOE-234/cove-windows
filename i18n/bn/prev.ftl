@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = নির্বাচন করুন
 markup-tool-area = আয়তাকার নির্বাচন
 markup-tool-highlight = হাইলাইট করুন
 markup-tool-note = নোট
@@ -40,7 +39,6 @@ markup-fill-color = ভরাটের রং
 markup-text-style = টেক্সটের শৈলী
 markup-text-bold = বোল্ড
 markup-text-italic = ইটালিক
-markup-text-box-color = বাক্সের রং
 markup-delete = মুছুন
 markup-undo = পূর্বাবস্থায় ফেরান
 markup-redo = পুনরায় করুন
@@ -367,8 +365,6 @@ export-format = ফরম্যাট
 export-quality = গুণমান
 export-size = আকার
 export-choose = রপ্তানি করুন…
-export-menu-export = রপ্তানি করুন…
-export-menu-print = প্রিন্ট করুন…
 export-format-webp = WebP (ক্ষতিহীন)
 export-format-unknown = ছবি
 export-quality-low = নিম্ন
@@ -385,7 +381,6 @@ export-stopped = রপ্তানি থেমে গেছে
 
 ## Image window
 
-image-marked-no-edit = মার্কআপ থাকা ছবি সম্পাদনা করা যায় না। মার্কআপ রাখতে রপ্তানি করুন, অথবা সেটি মুছে মার্কআপ বার বন্ধ করুন।
 image-loading-stopped = লোড করা থেমে গেছে
 image-reverting-stopped = আগের সংস্করণে ফেরানো থেমে গেছে
 image-rendering-stopped = রেন্ডার করা থেমে গেছে
@@ -548,7 +543,7 @@ error-exif-malformed = EXIF ডেটা ত্রুটিপূর্ণ
 error-settings-read = সেটিংস পড়া যায় না: { $detail }
 error-settings-invalid = অবৈধ সেটিংস: { $detail }
 error-remove-location = অবস্থান সরানো যায়নি: { $error }
-error-location-unsupported = অবস্থানের তথ্য JPEG, PNG, WebP ও TIFF ফাইল থেকে সরানো যায়
+error-location-unsupported = অবস্থানের তথ্য JPEG, PNG, HEIC, WebP ও TIFF ফাইল থেকে সরানো যায়
 error-xmp-unsupported = কীওয়ার্ড ও বিবরণ শুধু JPEG, PNG ও WebP ফাইলে সংরক্ষণ করা যায়
 
 ## Formats
@@ -578,8 +573,6 @@ menu-find-next = পরেরটি খুঁজুন
 menu-find-previous = আগেরটি খুঁজুন
 menu-view = দেখুন
 menu-hide-sidebar = সাইডবার লুকান
-menu-thumbnails = থাম্বনেইল
-menu-contents = সূচিপত্র
 menu-notes = হাইলাইট ও নোট
 menu-bookmarks = বুকমার্ক
 menu-zoom-in = জুম বাড়ান

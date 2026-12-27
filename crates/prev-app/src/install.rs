@@ -168,8 +168,22 @@ fn is_cove(program: &Path) -> io::Result<bool> {
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect();
-    let held = std::fs::read(program)?;
-    Ok(held.windows(mark.len()).any(|part| part == mark))
+    use std::io::Read;
+    let mut file = std::fs::File::open(program)?;
+    let mut held = vec![0; 64 * 1024];
+    let mut keep = 0;
+    loop {
+        let read = file.read(&mut held[keep..])?;
+        if read == 0 {
+            return Ok(false);
+        }
+        let end = keep + read;
+        if held[..end].windows(mark.len()).any(|part| part == mark) {
+            return Ok(true);
+        }
+        keep = end.min(mark.len() - 1);
+        held.copy_within(end - keep..end, 0);
+    }
 }
 
 /// Refuses to take the place of another program that is called Cove.
@@ -354,6 +368,23 @@ pub fn offered() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_marker_can_cross_a_read_boundary() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("test.exe");
+        let mut data = vec![0; 65535];
+        data.extend(
+            "Built on prev by Scramble Tools"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        );
+        std::fs::write(&path, &data).unwrap();
+        assert!(is_cove(&path).unwrap());
+        data.pop();
+        std::fs::write(&path, data).unwrap();
+        assert!(!is_cove(&path).unwrap());
+    }
 
     #[test]
     fn a_new_program_takes_the_place_of_the_one_before() {

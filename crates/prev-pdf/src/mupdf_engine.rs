@@ -605,11 +605,7 @@ impl Document for MupdfDocument {
     }
 
     fn apply_redactions(&mut self) -> Result<usize> {
-        let applied = mupdf_pages::apply_redactions(&self.document)?;
-        if applied > 0 {
-            self.rewrite = true;
-        }
-        Ok(applied)
+        mupdf_pages::apply_redactions(&self.document, &mut self.rewrite)
     }
 
     fn export(&mut self, options: &ExportOptions) -> Result<Vec<u8>> {
@@ -773,9 +769,22 @@ impl PageDisplay for MupdfPage {
     fn figure_pixels(
         &self,
         image: crate::sharpen::ImageId,
-        strength: Option<crate::sharpen::Strength>,
+        edits: &[crate::sharpen::Enhancement],
     ) -> Result<Bitmap> {
-        crate::sharpen::pixels(&self.list, self.bounds, image, strength)
+        crate::sharpen::pixels(&self.list, self.bounds, image, edits)
+    }
+    fn whole_figure(
+        &self,
+        image: Option<crate::sharpen::ImageId>,
+    ) -> Result<Vec<crate::sharpen::ImageId>> {
+        crate::sharpen::whole_figure(&self.list, image)
+    }
+    fn follow(
+        &self,
+        image: crate::sharpen::ImageId,
+        by: crate::sharpen::Follow,
+    ) -> Option<crate::sharpen::ImageId> {
+        crate::sharpen::follow(&self.list, image, by)
     }
 
     fn sharpened(&self, edits: &[crate::sharpen::Enhancement]) -> Result<Arc<dyn PageDisplay>> {
@@ -1052,7 +1061,6 @@ pub(crate) fn rgb_to_rgba(pixmap: &Pixmap, width: u32, height: u32) -> Bitmap {
 }
 
 #[cfg(test)]
-#[allow(clippy::disallowed_methods, reason = "Only disposable test files")]
 mod text_order_tests {
     use super::*;
 
@@ -1092,6 +1100,49 @@ mod text_order_tests {
     }
 
     #[test]
+    fn partial_redaction_requires_a_whole_save_even_when_a_later_page_fails() {
+        let bytes = pdf_with_stream("BT /F1 18 Tf 72 600 Td (SECRET-1234) Tj ET");
+        let mut doc = MupdfDocument::new(PdfDocument::from_bytes(&bytes).unwrap());
+        let mut root = doc.document.catalog().unwrap();
+        root.dict_put("Perms", doc.document.new_dict().unwrap())
+            .unwrap();
+        let mut pages = root.get_dict("Pages").unwrap().unwrap();
+        // The page tree advertises a second page it cannot load.
+        let mut kids = pages.get_dict("Kids").unwrap().unwrap();
+        kids.array_push(doc.document.new_null()).unwrap();
+        pages
+            .dict_put("Count", PdfObject::new_int(2).unwrap())
+            .unwrap();
+        let mark = Annotation::new(
+            "redact",
+            crate::annotation::Kind::Redact,
+            Rect::new(60., 160., 250., 210.),
+        );
+        doc.add_annotation(0, &mark, None).unwrap();
+        assert!(doc.apply_redactions().is_err());
+        assert!(doc.annotations(0).unwrap().is_empty());
+        // Check Cove's independent safeguard even when MuPDF itself also
+        // refuses incremental writes after a successful page redaction.
+        assert!(doc.rewrite);
+        kids.array_delete(1).unwrap();
+        pages
+            .dict_put("Count", PdfObject::new_int(1).unwrap())
+            .unwrap();
+        let saved = doc.save().unwrap();
+        let secret = b"SECRET-1234";
+        assert!(!saved.windows(secret.len()).any(|s| s == secret));
+        let reopened = MupdfEngine.open_bytes(&saved).unwrap();
+        assert!(
+            reopened
+                .display(0)
+                .unwrap()
+                .search("SECRET")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn late_overlay_symbol_in_pdf_stream_does_not_explode_selection_into_diagram() {
         // Page coordinates: MediaBox height 792, so PDF y = 700 -> layout y ≈ 92.
         // The `+` at the end of line 1 is emitted LAST, after item 2 and the diagram.
@@ -1100,11 +1151,7 @@ BT /F1 12 Tf 72 700 Td (1. Lowering plasma volume and pressure.) Tj ET
 BT /F1 12 Tf 72 670 Td (2. The juxtaglomerular apparatus releases renin.) Tj ET
 BT /F1 12 Tf 72 400 Td (Diagram angiotensinogen renin ACE) Tj ET
 BT /F1 8 Tf 298 704 Td (+) Tj ET";
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("overlay.pdf");
-        std::fs::write(&path, pdf_with_stream(stream)).unwrap();
-
-        let doc = MupdfEngine.open(&path).unwrap();
+        let doc = MupdfEngine.open_bytes(&pdf_with_stream(stream)).unwrap();
         let text = doc.display(0).unwrap().text().unwrap();
         let item1_line = text
             .lines
@@ -1144,11 +1191,7 @@ BT /F1 10 Tf 100 420 Td (Left box one) Tj ET
 BT /F1 10 Tf 320 414 Td (Right box one) Tj ET
 BT /F1 10 Tf 100 404 Td (Left box two) Tj ET
 BT /F1 10 Tf 320 398 Td (Right box two) Tj ET";
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("diagram.pdf");
-        std::fs::write(&path, pdf_with_stream(stream)).unwrap();
-
-        let doc = MupdfEngine.open(&path).unwrap();
+        let doc = MupdfEngine.open_bytes(&pdf_with_stream(stream)).unwrap();
         let text = doc.display(0).unwrap().text().unwrap();
 
         let glucose = text

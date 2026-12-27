@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = انتخاب
 markup-tool-area = انتخاب مستطیلی
 markup-tool-highlight = برجسته‌سازی
 markup-tool-note = یادداشت
@@ -40,7 +39,6 @@ markup-fill-color = رنگ پرکردن
 markup-text-style = سبک متن
 markup-text-bold = پررنگ
 markup-text-italic = کج
-markup-text-box-color = رنگ کادر
 markup-delete = حذف
 markup-undo = واگرد
 markup-redo = ازنو
@@ -367,8 +365,6 @@ export-format = قالب
 export-quality = کیفیت
 export-size = اندازه
 export-choose = صادر کردن…
-export-menu-export = صادر کردن…
-export-menu-print = چاپ…
 export-format-webp = WebP (بدون افت کیفیت)
 export-format-unknown = تصویر
 export-quality-low = پایین
@@ -385,7 +381,6 @@ export-stopped = صادر کردن متوقف شد
 
 ## Image window
 
-image-marked-no-edit = تصویرهای دارای حاشیه‌نویسی را نمی‌توان ویرایش کرد. برای نگه‌داشتن حاشیه‌نویسی، تصویر را صادر کنید، یا حاشیه‌نویسی را حذف کنید و نوار حاشیه‌نویسی را ببندید.
 image-loading-stopped = بارگذاری متوقف شد
 image-reverting-stopped = بازگردانی متوقف شد
 image-rendering-stopped = ترسیم متوقف شد
@@ -548,7 +543,7 @@ error-exif-malformed = ساختار داده‌های EXIF نادرست است
 error-settings-read = خواندن تنظیمات ممکن نیست: { $detail }
 error-settings-invalid = تنظیمات نامعتبر: { $detail }
 error-remove-location = حذف مکان ممکن نشد: { $error }
-error-location-unsupported = اطلاعات مکان را می‌توان از پرونده‌های JPEG، PNG، WebP و TIFF حذف کرد
+error-location-unsupported = اطلاعات مکان را می‌توان از پرونده‌های JPEG، PNG، HEIC، WebP و TIFF حذف کرد
 error-xmp-unsupported = کلیدواژه‌ها و توضیحات را فقط می‌توان در پرونده‌های JPEG، PNG و WebP ذخیره کرد
 
 ## Formats
@@ -578,8 +573,6 @@ menu-find-next = یافتن بعدی
 menu-find-previous = یافتن قبلی
 menu-view = نما
 menu-hide-sidebar = پنهان کردن نوار کناری
-menu-thumbnails = تصویرهای بندانگشتی
-menu-contents = فهرست مطالب
 menu-notes = برجسته‌سازی‌ها و یادداشت‌ها
 menu-bookmarks = نشانک‌ها
 menu-zoom-in = بزرگ‌نمایی

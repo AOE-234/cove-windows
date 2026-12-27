@@ -59,6 +59,8 @@ pub(super) fn assert_arrow_over(app: &mut App, area: Rectangle, scene: &str) {
         area.width > 0. && area.height > 0. && area.intersects(&Rectangle::with_size(app.size)),
         "{scene}: {area:?}"
     );
+    // The shortest menu row is 26 pt tall, so every row is still tried.
+    const STEP: f32 = 8.;
     let mut wrong = Vec::new();
     scan_pointers(app, |sample| {
         let mut y = area.y;
@@ -69,9 +71,9 @@ pub(super) fn assert_arrow_over(app: &mut App, area: Rectangle, scene: &str) {
                 if !is_arrow(interaction) {
                     wrong.push((x, y, interaction));
                 }
-                x += 4.;
+                x += STEP;
             }
-            y += 4.;
+            y += STEP;
         }
     });
     assert!(

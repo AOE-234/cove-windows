@@ -26,7 +26,7 @@ const FINE: f64 = 0.5;
 #[derive(Debug, Default)]
 pub(crate) struct Wheel {
     acceleration: WheelAcceleration,
-    last_fine: Option<f64>,
+    last_fine: Option<Turn>,
     /// Parts of a notch turned with Ctrl held, until they make a whole one.
     owed: i32,
 }
@@ -81,10 +81,11 @@ impl Wheel {
             }
             // A page that coasts on after the fingers lift does not begin to
             // zoom when Ctrl is pressed for something else.
-            if self.scrolled_finely(turn.time) {
-                self.last_fine = Some(turn.time);
+            if self.scrolled_finely(turn) {
+                self.last_fine = Some(turn);
                 return Meaning::Nothing;
             }
+            self.last_fine = None;
             // A step of zoom for each notch, however finely it comes.
             if self.owed.signum() * turn.units.signum() < 0 {
                 self.owed = 0;
@@ -113,9 +114,9 @@ impl Wheel {
                 (0.0, along)
             }
         };
-        let fine = turn.units % whole != 0 || self.scrolled_finely(turn.time);
+        let fine = turn.units % whole != 0 || self.scrolled_finely(turn);
         if fine {
-            self.last_fine = Some(turn.time);
+            self.last_fine = Some(turn);
             self.acceleration = WheelAcceleration::default();
             let (x, y) = both(points);
             let (x, y) = if turn.shift { (y, x) } else { (x, y) };
@@ -139,9 +140,14 @@ impl Wheel {
     }
 
     /// Whether a touchpad scrolled just before `time`.
-    fn scrolled_finely(&self, time: f64) -> bool {
-        self.last_fine
-            .is_some_and(|last| (0.0..FINE).contains(&(time - last)))
+    fn scrolled_finely(&self, turn: Turn) -> bool {
+        // Coasting belongs to the old target. As for wheel acceleration,
+        // a large pointer move starts a fresh gesture, even in one window.
+        self.last_fine.is_some_and(|last| {
+            (0.0..FINE).contains(&(turn.time - last.time))
+                && (turn.position.0 - last.position.0).hypot(turn.position.1 - last.position.1)
+                    < 32.
+        })
     }
 }
 
@@ -280,6 +286,22 @@ mod tests {
             panic!()
         };
         assert!(out < 1.0 && (out * into - 1.0).abs() < 1e-9 && (into - 1.105).abs() < 1e-3);
+    }
+
+    #[test]
+    fn ctrl_wheel_over_another_pane_zooms_after_fine_scrolling() {
+        let mut wheel = Wheel::default();
+        wheel.turned(turn(-30, 1.));
+        let next = Turn {
+            control: true,
+            zooms: true,
+            position: (820., 300.),
+            ..turn(-120, 1.1)
+        };
+        assert_eq!(
+            wheel.turned(next),
+            Meaning::Scroll(MouseScrollDelta::LineDelta(0., -1.))
+        );
     }
 
     #[test]

@@ -526,21 +526,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("IMG_1.png");
         let b = dir.path().join("IMG_2.png");
-        write_png(&a, 120, 60, [200, 50, 50, 255]);
+        let mut original =
+            ::image::RgbaImage::from_pixel(120, 60, ::image::Rgba([200, 50, 50, 255]));
+        original.put_pixel(7, 11, ::image::Rgba([10, 220, 80, 255]));
+        original.save(&a).unwrap();
         write_png(&b, 80, 60, [50, 50, 200, 255]);
         let b_before = std::fs::read(&b).unwrap();
 
         let mut window = open_folder(&a);
 
         let rotate = window.update(super::super::Message::Edit(super::super::Edit::RotateRight));
-        let flip = window
+        let flip = window.update(super::super::Message::Edit(
+            super::super::Edit::FlipHorizontal,
+        ));
+        let next = window
             .key(&Key::Named(Named::ArrowRight), Modifiers::empty())
             .unwrap();
         let flush = window.flush();
-        drain_window(&mut window, iced::Task::batch([rotate, flip, flush]));
+        drain_window(&mut window, iced::Task::batch([rotate, flip, next, flush]));
 
         assert_eq!(window.current_path(), b);
-        assert_eq!(::image::image_dimensions(&a).unwrap(), (60, 120));
+        let saved = ::image::open(&a).unwrap().into_rgba8();
+        assert_eq!(saved.dimensions(), (60, 120));
+        assert_eq!(saved.get_pixel(11, 7), original.get_pixel(7, 11));
+        assert_eq!(saved.get_pixel(48, 7), original.get_pixel(0, 0));
         assert_eq!(std::fs::read(&b).unwrap(), b_before);
     }
 }

@@ -62,7 +62,7 @@ const TEST_ROOT_PREFIX: &str = "prev-test-folders-";
 /// `%TEMP%\prev-test-folders-<process>`. The first time it is needed, the
 /// folders of earlier test processes that have ended are removed, so test
 /// runs do not pile up in the temporary folder.
-fn test_root() -> &'static Path {
+pub(super) fn test_root() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let temp = env::temp_dir();
@@ -236,6 +236,27 @@ pub fn config_dir() -> Option<PathBuf> {
     own_folder()
 }
 
+#[cfg(any(test, feature = "isolated-test-folders"))]
+thread_local! {
+    static FOLDER_CHOICES: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps this thread's Folder Bar choices in `dir`, so that tests running side
+/// by side do not share them. App builds have no such switch.
+#[cfg(any(test, feature = "isolated-test-folders"))]
+pub fn keep_folder_choices_in(dir: Option<PathBuf>) {
+    FOLDER_CHOICES.set(dir);
+}
+
+/// The Folder Bar's choices and checkmarks.
+pub fn folder_choices_file() -> Option<PathBuf> {
+    #[cfg(any(test, feature = "isolated-test-folders"))]
+    let own = FOLDER_CHOICES.with_borrow(Clone::clone);
+    #[cfg(not(any(test, feature = "isolated-test-folders")))]
+    let own = None;
+    Some(own.or_else(state_dir)?.join("folder-grading.json"))
+}
+
 /// `%LOCALAPPDATA%\Cove\Cove.toml`.
 pub fn config_file() -> Option<PathBuf> {
     own_folder().map(|dir| dir.join(format!("{APP_DIR}.toml")))
@@ -336,6 +357,9 @@ mod real_folder_tests {
     #[test]
     fn folders_of_ended_test_processes_are_removed() {
         let temp = tempfile::tempdir().unwrap();
+        assert!(process_is_running(std::process::id()));
+        assert!(!process_is_running(0));
+        assert!(!process_is_running(4_000_000_000));
         // No process gets a number this high.
         let ended = temp.path().join(format!("{TEST_ROOT_PREFIX}4000000000"));
         let running = temp

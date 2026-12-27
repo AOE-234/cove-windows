@@ -96,6 +96,12 @@ impl Prev {
         {
             wait.path = new.clone();
         }
+        if (self.grading.as_ref()).is_some_and(|prefs| prefs.checked.contains(old)) {
+            self.change_preferences(id, |prefs| {
+                prefs.checked.remove(old);
+                prefs.checked.insert(new.clone());
+            });
+        }
         self.previews.forget(old);
         self.recent_files.retain(|entry| entry.path != old);
         if let Some(metadata) = prev::recents::note_rename(old, &new) {
@@ -214,6 +220,9 @@ impl Prev {
             }
             Content::Start(start) if start.kind != start::Kind::All => {
                 self.update_inner(Message::StartKind(id, start::Kind::All))
+            }
+            Content::Start(_) if self.keyboard_layer(id, window) == KeyboardLayer::Reader => {
+                self.perform(window.active_tab().id, Action::Escape)
             }
             _ => Task::none(),
         }

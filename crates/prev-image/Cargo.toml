@@ -25,3 +25,4 @@ moxcms = "0.8"
 prev-heif.workspace = true
 prev-windows.workspace = true
 rawler = "0.8"
+prev-sharpen = { path = "../prev-sharpen" }

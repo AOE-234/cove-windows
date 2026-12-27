@@ -1,6 +1,23 @@
 //! Pointer positions stay in window points, independent of content translation.
 use super::{Duration, Instant, Point, Vector};
 
+use std::cell::Cell;
+
+thread_local! {
+    // The interface lives on one thread; tests run several of them at once.
+    static BUTTONS: Cell<Option<fn() -> bool>> = const { Cell::new(None) };
+}
+
+/// Tells scrollables whether any mouse button is held, so that a held page
+/// is let go of when its release never came.
+pub fn set_button_source(source: fn() -> bool) {
+    BUTTONS.set(Some(source));
+}
+
+pub(super) fn button_down() -> Option<bool> {
+    BUTTONS.get().map(|source| source())
+}
+
 #[derive(Default, Debug, Clone, Copy)]
 pub(super) enum Hand {
     #[default]
@@ -72,8 +89,9 @@ impl Hand {
         let Self::Gliding { at, velocity } = self else {
             return None;
         };
-        let dt = now.saturating_duration_since(*at).as_secs_f32();
-        if dt > 0.1 || velocity.x.hypot(velocity.y) < 12. {
+        // A page that was slow to draw shortens the glide, it does not end it.
+        let dt = now.saturating_duration_since(*at).as_secs_f32().min(0.1);
+        if velocity.x.hypot(velocity.y) < 12. {
             *self = Self::Idle;
             return None;
         }

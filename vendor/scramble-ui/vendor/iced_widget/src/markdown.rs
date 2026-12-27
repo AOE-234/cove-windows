@@ -728,20 +728,32 @@ fn words(html: &str) -> String {
         text.push_str(&rest[..at]);
         rest = &rest[at..];
 
-        let hidden = ["script", "style"].into_iter().find(|name| {
-            rest.get(1..=name.len())
-                .is_some_and(|tag| tag.eq_ignore_ascii_case(name))
-        });
+        let tag = |s: &str, name: &str| {
+            s.get(..name.len()).is_some_and(|t| t.eq_ignore_ascii_case(name))
+                && s.as_bytes().get(name.len()).is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'))
+        };
         let end = if rest.starts_with("<!--") {
             rest.find("-->").map_or(rest.len(), |at| at + 3)
-        } else if let Some(name) = hidden {
-            rest.to_ascii_lowercase()
-                .find(&format!("</{name}"))
-                .unwrap_or(rest.len())
         } else if rest[1..].starts_with(|c: char| {
             c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')
         }) {
-            rest.find('>').map_or(rest.len(), |at| at + 1)
+            let mut quote = None;
+            let end = rest.bytes().position(|byte| {
+                match quote {
+                    Some(q) if q == byte => quote = None,
+                    None if matches!(byte, b'"' | b'\'') => quote = Some(byte),
+                    None if byte == b'>' => return true,
+                    _ => {}
+                }
+                false
+            }).map_or(rest.len(), |i| i + 1);
+            if let Some(name) = ["script", "style"].into_iter().find(|name| tag(&rest[1..], name)) {
+                rest[end..].match_indices("</")
+                    .find(|(at, _)| tag(&rest[end + at + 2..], name))
+                    .map_or(rest.len(), |(at, _)| end + at)
+            } else {
+                end
+            }
         } else {
             text.push('<');
             1
@@ -1662,6 +1674,11 @@ impl<'a> Viewer<'a, Uri> for DefaultViewer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_words_around_hidden_html() {
+        assert_eq!(words("<scripture title='a>b'>one</scripture><STYLE>x</style><styleguide>two</styleguide>"), "onetwo");
+    }
 
     fn shown(items: &[Item]) -> String {
         let mut out = String::new();

@@ -224,7 +224,7 @@ fn over_window(
     }
     let chosen = CHOSEN.with_borrow(Clone::clone);
     if phase == Phase::Dropped {
-        let takes = surface_takes_drop(surface);
+        let takes = takes_release(surface, at, chosen.as_deref());
         set_surface_takes_drop(surface, false);
         CHOSEN.set(None);
         let done = effect(allowed);
@@ -266,6 +266,13 @@ fn over_window(
     }
 }
 
+/// A fast Explorer drop can precede delivery of the queued move to the app.
+/// Honor the visible copy badge at release too. The app still verifies the
+/// actual edge hold, owner and destination before opening anything.
+fn takes_release(surface: usize, at: iced::Point, mime: Option<&str>) -> bool {
+    surface_takes_drop(surface) || (mime == Some(URI_LIST_MIME) && surface_badge_at(surface, at))
+}
+
 /// `data` in the forms other Windows programs read.
 fn forms(data: &[(String, Vec<u8>)]) -> Vec<(clipboard::Format, Vec<u8>)> {
     let mut forms: Vec<(clipboard::Format, Vec<u8>)> = Vec::new();
@@ -304,9 +311,33 @@ fn forms(data: &[(String, Vec<u8>)]) -> Vec<(clipboard::Format, Vec<u8>)> {
     forms
 }
 
+/// Whether the file whose title is dragged lacks something its window shows.
+/// Cove can take the open document itself; no other program may take the file.
+pub fn set_cove_only(only: bool) {
+    system::set_ours_alone(only);
+}
+
+#[cfg(feature = "test-support")]
+pub fn is_cove_only() -> bool {
+    system::ours_alone()
+}
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    /// While set, drags start here instead of on the screen.
+    pub static TEST_DRAGS: RefCell<Option<Vec<Drag>>> = const { RefCell::new(None) };
+}
+
 /// Starts `drag` from the window the pointer button is held on, and
 /// reports its end through the handler.
 pub fn start_drag(drag: Drag) -> bool {
+    set_cove_only(drag.cove_only);
+    #[cfg(feature = "test-support")]
+    if TEST_DRAGS
+        .with_borrow_mut(|drags| drags.as_mut().map(|all| all.push(drag.clone())).is_some())
+    {
+        return true;
+    }
     // Only a window the reader holds the mouse in has anything to drag.
     if prev_windows::window::in_use().is_none() {
         return false;
@@ -340,6 +371,30 @@ pub fn start_drag(drag: Drag) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explorer_can_release_on_a_lit_target_before_the_queued_move_arrives() {
+        let surface = 26017;
+        set_surface_drag(
+            surface,
+            DragPayloadInfo {
+                file_count: 1,
+                is_single_image: false,
+            },
+        );
+        set_file_badge(surface, |at, _| at.x > 800.);
+        set_surface_takes_drop(surface, false);
+        let at = iced::Point::new(895., 300.);
+        assert!(takes_release(surface, at, Some(URI_LIST_MIME)));
+        assert!(!takes_release(
+            surface,
+            iced::Point::ORIGIN,
+            Some(URI_LIST_MIME)
+        ));
+        assert!(!takes_release(surface, at, Some(PAGES_MIME)));
+        clear_file_badge(surface);
+        clear_surface_drag(surface);
+    }
 
     #[test]
     fn a_dragged_file_goes_out_as_a_file_and_comes_back_the_same() {

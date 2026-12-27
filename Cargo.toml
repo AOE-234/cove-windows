@@ -60,6 +60,14 @@ debug = "line-tables-only"
 opt-level = 1
 debug = "line-tables-only"
 
+# Undoing blur is arithmetic from end to end. Unoptimized it is a hundred times
+# slower, which would make every test and trial build that sharpens crawl.
+[profile.dev.package.prev-sharpen]
+opt-level = 3
+
+[profile.test.package.prev-sharpen]
+opt-level = 3
+
 [profile.release]
 # The whole program at once: 11% smaller than "thin", and no slower at anything
 # measured on the Mac (22 Dec 2026).

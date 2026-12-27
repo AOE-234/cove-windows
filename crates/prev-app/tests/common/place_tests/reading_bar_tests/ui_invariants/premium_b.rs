@@ -391,8 +391,106 @@ fn ui_invariant_share_settings_rows_and_arrows() {
     assert_eq!(saved(&mut app), [two, one, three]);
     click(&mut app, first, up);
     assert_eq!(saved(&mut app), [one, two, three]);
+    let icon = |a: &mut App, name| {
+        let r = label_bounds(a, name).unwrap();
+        iced::Point::new(r.x - 18., r.center_y())
+    };
+    let from = icon(&mut app, first);
+    let to = icon(&mut app, third);
+    drag_mouse(&mut app, from, to);
+    assert_eq!(saved(&mut app), [two, three, one]);
+    drag_mouse(&mut app, to, iced::Point::new(10., 10.));
+    assert_eq!(saved(&mut app), [two, three, one]);
+    drag_mouse(&mut app, to, from);
+    assert_eq!(saved(&mut app), [one, two, three]);
     app.prev.share_customizer_entries.clear();
     app.settle(vec![]);
     click(&mut app, second, up);
     assert_eq!(saved(&mut app), [two, one, three]);
+}
+
+#[test]
+fn ui_invariant_share_rows_drag_into_another_order() {
+    use iced::keyboard::key::Named;
+    load_test_fonts();
+    ui::motion::set_reduced(true);
+    let mut app = fixture(1000.);
+    app.prev.focused = Some(app.id);
+    app.send(Message::External(crate::External::Share(
+        prev::share::Event::Customize,
+    )));
+    app.settle(vec![]);
+    let order = |app: &App| -> Vec<String> {
+        let rows = &app.prev.share_customizer_entries;
+        rows.iter().map(|row| row.id.clone()).collect()
+    };
+    let icon = |app: &mut App, name| {
+        let label = label_bounds(app, name).unwrap();
+        iced::Point::new(label.x - 18., label.center_y())
+    };
+    let (top, last) = (
+        icon(&mut app, "Share with Windows…"),
+        icon(&mut app, "Copy File"),
+    );
+    toolbar_click(&mut app, top);
+    assert_eq!(order(&app), ["windows", "mail", "copy"], "a click");
+    assert!(app.prev.settings.share_order.is_empty());
+
+    begin_toolbar_drag(&mut app, top, last);
+    assert_eq!(order(&app), ["windows", "mail", "copy"], "still held");
+    app.mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    app.settle(vec![]);
+    assert_eq!(app.prev.settings.share_order, ["mail", "copy", "windows"]);
+    assert_eq!(
+        icon(&mut app, "Share with Windows…"),
+        last,
+        "the row lands in its place"
+    );
+
+    let name = label_bounds(&mut app, "Share with Windows…")
+        .unwrap()
+        .center();
+    drag_mouse(&mut app, name, iced::Point::new(name.x, top.y));
+    app.settle(vec![]);
+    assert_eq!(app.prev.settings.share_order, ["windows", "mail", "copy"]);
+
+    begin_toolbar_drag(&mut app, top, last);
+    app.settle(vec![named_key(Named::Escape)]);
+    app.mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    assert_eq!(app.prev.settings.share_order, ["windows", "mail", "copy"]);
+    assert!(app.window().share_customizer_open);
+
+    for i in 0..14 {
+        app.prev
+            .share_customizer_entries
+            .push(prev::share::ShareEntry {
+                id: format!("app-{i}"),
+                label: format!("App {i}"),
+                symbol: None,
+                app_path: None,
+                kind: None,
+                present: true,
+            });
+    }
+    app.settle(vec![]);
+    let done = label_bounds(&mut app, "Done").unwrap();
+    assert!(done.height > 10. && done.y + done.height < 630., "{done:?}");
+    let bottom = done.y - 30.;
+    let start = icon(&mut app, "Share with Windows…");
+    begin_toolbar_drag(&mut app, start, start + iced::Vector::new(0., 60.));
+    let position = iced::Point::new(start.x, bottom);
+    app.pointer = mouse::Cursor::Available(position);
+    let began = Instant::now();
+    for frame in 0..120 {
+        let messages = app.pass(&[
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            Event::Window(window::Event::RedrawRequested(
+                began + Duration::from_millis(16 * frame),
+            )),
+        ]);
+        app.deliver(messages);
+    }
+    app.mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    app.settle(vec![]);
+    assert_eq!(app.prev.settings.share_order.last().unwrap(), "windows");
 }

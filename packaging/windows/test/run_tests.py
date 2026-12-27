@@ -24,9 +24,9 @@ ONLY_FAILED = 101  # What a test program ends with when tests failed and nothing
 
 def one_by_one(program: str, entry: dict, env: dict[str, str], said: str, log: Path) -> str:
     """Runs what the program had not finished, each test by itself."""
-    listed = subprocess.run([program, "--list"], cwd=entry["cwd"], env=env, capture_output=True, timeout=60, check=False)
+    listed = subprocess.run([program, "--list"], cwd=entry["cwd"], env=env, capture_output=True, timeout=60, check=True)
     every = re.findall(r"^(\S+): test$", listed.stdout.decode("utf-8", "replace"), re.MULTILINE)
-    done = set(re.findall(r"^test (\S+)(?: - .*)? \.\.\. (?:ok|ignored)", said, re.MULTILINE))
+    done = dict(re.findall(r"^test (\S+)(?: - .*)? \.\.\. (ok|ignored)", said, re.MULTILINE))
     left = [name for name in every if name not in done]
     print(f"{entry['name']}: {len(left)} of {len(every)} tests run again by themselves", flush=True)
 
@@ -37,12 +37,18 @@ def one_by_one(program: str, entry: dict, env: dict[str, str], said: str, log: P
             text, code = ran.stdout.decode("utf-8", "replace"), ran.returncode
         except subprocess.TimeoutExpired as error:
             text, code = (error.stdout or b"").decode("utf-8", "replace"), "timed out"
-        verdict = "ignored" if " 1 ignored" in text else "ok" if code == 0 else "FAILED"
+        verdict = "FAILED"
+        if code == 0:
+            if re.search(r"^test result: ok\. 0 passed; 0 failed; 1 ignored\b", text, re.MULTILINE):
+                verdict = "ignored"
+            elif re.search(r"^test result: ok\. 1 passed;", text, re.MULTILINE):
+                verdict = "ok"
+        text = re.sub(r"^test ", "output: ", text, flags=re.MULTILINE)
         return f"\n---- {name}, by itself: {code} ----\n{text}\ntest {name} ... {verdict}\n"
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         again = "".join(pool.map(single, left))
-    kept = "".join(f"test {name} ... ok\n" for name in done)
+    kept = "".join(f"test {name} ... {result}\n" for name, result in done.items())
     counts = {word: len(re.findall(rf"^test \S+ \.\.\. {word}", kept + again, re.MULTILINE)) for word in ("ok", "FAILED", "ignored")}
     # Counted once, below, and not where each says so itself as well.
     again = again.replace("test result: ", "by itself: ")
@@ -57,7 +63,7 @@ def named(names: list[str], entry: dict, root: Path) -> dict | None:
     if not entry["harness"]:
         return entry if any(name in entry["name"] for name in names) else None
     program = str((root / "bin" / entry["file"]).resolve())
-    listed = subprocess.run([program, "--list"], cwd=entry["cwd"], capture_output=True, timeout=60, check=False)
+    listed = subprocess.run([program, "--list"], cwd=entry["cwd"], env=dict(os.environ, CARGO_MANIFEST_DIR=entry["cwd"]), capture_output=True, timeout=60, check=True)
     every = re.findall(r"^(\S+): test$", listed.stdout.decode("utf-8", "replace"), re.MULTILINE)
     return entry | {"names": names} if any(name in test for name in names for test in every) else None
 
@@ -121,7 +127,9 @@ def main() -> int:
     entries = [e for e in json.loads((root / "tests.json").read_text()) if re.search(only, e["name"])]
     for entry in entries:
         os.makedirs(entry["cwd"], exist_ok=True)
-    if len(sys.argv) > 4:
+    if len(sys.argv) > 4 and sys.argv[4]:
+        if sys.argv[4] not in ("rest", "pdf", "ui"):
+            raise ValueError("Unknown test group")
         parts = {"pdf": r"prev-pdf(?!-ui)", "ui": r"prev-app-ui_invariants"}
         fits = next((part for part in parts if part == sys.argv[4]), None)
         entries = [e for e in entries if next((part for part, name in parts.items() if re.match(name, e["name"])), None) == fits]

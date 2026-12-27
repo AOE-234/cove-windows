@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Chọn
 markup-tool-area = Vùng chọn chữ nhật
 markup-tool-highlight = Tô sáng
 markup-tool-note = Ghi chú
@@ -40,7 +39,6 @@ markup-fill-color = Màu tô
 markup-text-style = Kiểu văn bản
 markup-text-bold = Đậm
 markup-text-italic = Nghiêng
-markup-text-box-color = Màu hộp
 markup-delete = Xóa
 markup-undo = Hoàn tác
 markup-redo = Làm lại
@@ -359,8 +357,6 @@ export-format = Định dạng
 export-quality = Chất lượng
 export-size = Kích thước
 export-choose = Xuất…
-export-menu-export = Xuất…
-export-menu-print = In…
 export-format-webp = WebP (không mất dữ liệu)
 export-format-unknown = hình ảnh
 export-quality-low = Thấp
@@ -377,7 +373,6 @@ export-stopped = việc xuất đã dừng
 
 ## Image window
 
-image-marked-no-edit = Không thể chỉnh sửa hình ảnh có đánh dấu. Hãy xuất để giữ lại phần đánh dấu, hoặc xóa phần đánh dấu rồi đóng thanh đánh dấu.
 image-loading-stopped = việc tải đã dừng
 image-reverting-stopped = việc khôi phục đã dừng
 image-rendering-stopped = việc kết xuất đã dừng
@@ -539,7 +534,7 @@ error-exif-malformed = dữ liệu EXIF bị lỗi
 error-settings-read = không thể đọc cài đặt: { $detail }
 error-settings-invalid = cài đặt không hợp lệ: { $detail }
 error-remove-location = không thể xóa vị trí: { $error }
-error-location-unsupported = có thể xóa thông tin vị trí khỏi tệp JPEG, PNG, WebP và TIFF
+error-location-unsupported = có thể xóa thông tin vị trí khỏi tệp JPEG, PNG, HEIC, WebP và TIFF
 error-xmp-unsupported = chỉ có thể lưu từ khóa và mô tả trong tệp JPEG, PNG và WebP
 
 ## Formats
@@ -570,8 +565,6 @@ menu-find-next = Tìm tiếp
 menu-find-previous = Tìm trước
 menu-view = Xem
 menu-hide-sidebar = Ẩn thanh bên
-menu-thumbnails = Hình thu nhỏ
-menu-contents = Mục lục
 menu-notes = Tô sáng và ghi chú
 menu-bookmarks = Dấu trang
 menu-zoom-in = Phóng to

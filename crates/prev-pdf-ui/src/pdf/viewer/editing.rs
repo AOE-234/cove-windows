@@ -56,7 +56,7 @@ const SIGNATURE_WIDTH: f32 = 180.0;
 /// A drag shorter than this, in points, counts as a click.
 const CLICK_DISTANCE: f32 = 3.0;
 /// How far the pointer goes on screen, in points, before a press on a mark
-/// moves it: the wobble of a click (a trackpad press moves a point or two)
+/// moves it: the wobble of a click (a touchpad press moves a point or two)
 /// opens or selects the mark instead of nudging it. As far as a tab or a
 /// toolbar item must go before it lifts.
 const MOVE_SLOP: f32 = 4.0;
@@ -208,7 +208,8 @@ pub(in crate::pdf) struct OpenText {
     active_steps: usize,
     undo: Vec<text_field::BoxSnapshot>,
     redo: Vec<text_field::BoxSnapshot>,
-    typing: Option<std::time::Instant>,
+    /// When the last letter was typed, and whether in the title.
+    typing: Option<(std::time::Instant, bool)>,
     /// Whether the box was made taller than its words, and keeps its height.
     /// Any other is as tall as they are.
     tall: bool,

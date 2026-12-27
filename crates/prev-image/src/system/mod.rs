@@ -15,7 +15,7 @@ use moxcms::{
     CicpColorPrimaries, CicpProfile, ColorProfile, DataColorSpace, Layout, MatrixCoefficients,
     TransferCharacteristics, TransformOptions,
 };
-use prev_heif::{Colours, Picture};
+use prev_heif::{Colours, Note, Picture};
 use prev_windows::picture::{Page, Reader};
 use std::time::{Duration, Instant};
 
@@ -42,6 +42,29 @@ pub struct Copy {
 /// same way, but holds camera RAW.
 fn is_heif(bytes: &[u8]) -> bool {
     bytes.get(4..8) == Some(b"ftyp") && bytes.get(8..12) != Some(b"crx ")
+}
+
+/// Whether libheif finds a place in the notes of any of a photo's pictures;
+/// `None` when it cannot read them all.
+pub(crate) fn names_a_place(bytes: &[u8]) -> Option<bool> {
+    use exif::Tag;
+    for note in Picture::open(bytes).ok()?.every_note().ok()? {
+        let named = match note {
+            Note::Exif(notes) => exif::Reader::new()
+                .read_raw(notes)
+                .ok()?
+                .fields()
+                .any(|field| matches!(field.tag, Tag::GPSLatitude | Tag::GPSLongitude)),
+            Note::Xmp(packet) => {
+                let text = String::from_utf8(packet).ok()?;
+                text.contains("GPSLatitude") || text.contains("GPSLongitude")
+            }
+        };
+        if named {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 /// Read just the header to decide whether a separate preview is worthwhile.

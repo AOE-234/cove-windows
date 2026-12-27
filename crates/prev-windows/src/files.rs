@@ -272,6 +272,38 @@ pub fn known(path: &Path) -> io::Result<(Facts, Metadata)> {
     Ok((facts, file.metadata()?))
 }
 
+/// Remove a partial export by handle. Keep replacements and files that
+/// someone else has opened for writing, even in a race during rollback.
+pub fn remove_export(path: &Path, expected: &Facts) -> io::Result<()> {
+    use windows::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let file = no_follow(
+        OpenOptions::new()
+            .access_mode(FILE_GENERIC_READ.0 | DELETE.0)
+            .share_mode(FILE_SHARE_READ.0),
+    )
+    .open(path)?;
+    let actual = facts(&file)?;
+    if !file.metadata()?.is_file()
+        || actual != *expected
+        || (actual.volume == 0 && mark(&actual) != Some(contents(&file)?))
+    {
+        return Err(io::Error::other("The exported file changed."));
+    }
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: disposition and the verified file stay live throughout the call.
+    unsafe {
+        SetFileInformationByHandle(
+            handle(&file),
+            FileDispositionInfo,
+            (&raw const disposition).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    }
+    .map_err(io_error)
+}
+
 /// Opens the name itself, a link included, only to ask about it. This works
 /// on a file another program has open and refuses to share.
 fn open_name(path: &Path) -> io::Result<File> {

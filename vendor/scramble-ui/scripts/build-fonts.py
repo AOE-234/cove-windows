@@ -97,7 +97,10 @@ def add_derived(font: TTFont, codepoint: int, source: int, transform: str) -> No
     glyph_set[source_name].draw(TransformPen(pen, matrix))
     name = f"derived{codepoint:x}"
     font["glyf"][name] = pen.glyph()
-    font["hmtx"][name] = (width, 0)
+    # The left bearing has to match the outline, or the symbol is drawn aside.
+    glyph = font["glyf"][name]
+    glyph.recalcBounds(font["glyf"])
+    font["hmtx"][name] = (width, glyph.xMin)
     for table in font["cmap"].tables:
         if table.isUnicode():
             table.cmap[codepoint] = name

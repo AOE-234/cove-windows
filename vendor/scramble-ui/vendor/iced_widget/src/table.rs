@@ -500,7 +500,14 @@ where
                         height: first_row + 2.0 * self.padding_y,
                         ..bounds
                     },
-                    border: crate::core::border::rounded(8.0),
+                    // Square where the line under it runs the full width.
+                    border: if metrics.rows.len() > 1 {
+                        crate::core::border::rounded(
+                            crate::core::border::top(8.0),
+                        )
+                    } else {
+                        crate::core::border::rounded(8.0)
+                    },
                     ..renderer::Quad::default()
                 },
                 background,

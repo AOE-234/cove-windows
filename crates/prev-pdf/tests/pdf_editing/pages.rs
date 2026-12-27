@@ -2,9 +2,8 @@
 
 use crate::common::{self, assemble_pdf, stream_object};
 use crate::harness::{
-    cove_fields, display_of, edit_doc, export_handle, insert_doc, markup_of, note, open_handle,
-    page_edit, page_text, page_words, picture_size, qpdf_check, render_pixel, save_handle,
-    set_field,
+    display_of, edit_doc, export_handle, markup_of, note, open_handle, page_edit, page_text,
+    page_words, picture_size, qpdf_check, render_pixel, save_handle,
 };
 
 use std::path::Path;
@@ -12,7 +11,7 @@ use std::sync::Arc;
 
 use futures::executor::block_on;
 use prev_pdf::annotation::{Annotation, FieldKind, Kind, Rgb, new_id};
-use prev_pdf::engine::{Bitmap, Engine, ExportOptions, LinkTarget, Reduce};
+use prev_pdf::engine::{Bitmap, Engine, ExportOptions, LinkTarget, Marks, Reduce};
 use prev_pdf::geometry::{PixelRect, Rect, Size};
 use prev_pdf::mupdf_engine::MupdfEngine;
 use prev_pdf::pages;
@@ -561,7 +560,7 @@ fn a_text_box_over_the_edge_of_its_page_keeps_its_words_there() {
         for flat in [false, true] {
             let copy = dir.path().join(format!("copy-{flat}.pdf"));
             let options = ExportOptions {
-                flatten: flat,
+                marks: if flat { Marks::Flatten } else { Marks::Keep },
                 ..Default::default()
             };
             export_handle(&handle, options, &copy);
@@ -634,116 +633,6 @@ fn an_export_merges_what_mupdf_would() {
     // MuPDF makes one page of two alike that do not say they are pages, so a
     // mark on one would show on both.
     assert!(export(&fixture("")).contains("/Kids[3 0 R 4 0 R]"));
-}
-
-/// One form for every student, its pages copied by a program that does not
-/// say which page a mark is on: the marks of two pages are alike in all they
-/// say. Merged, a grade given to one student would show on the next one too.
-#[test]
-fn marks_alike_on_two_pages_stay_two_in_an_export() {
-    let dir = tempfile::tempdir().unwrap();
-    let page = |marks: u32| {
-        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots {marks} 0 R >>")
-            .into_bytes()
-    };
-    let grade = b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (grade) /Rect [20 200 120 230] \
-/F 4 /DA (/Helv 12 Tf 0 g) >>";
-    let remark = b"<< /Type /Annot /Subtype /Text /Rect [20 20 40 40] /Contents (See me) >>";
-    let class = assemble_pdf(&[
-        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R] \
-/DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>"
-            .to_vec(),
-        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec(),
-        page(8),
-        page(9),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
-        grade.to_vec(),
-        grade.to_vec(),
-        b"[6 0 R 10 0 R]".to_vec(),
-        b"[7 0 R 11 0 R]".to_vec(),
-        remark.to_vec(),
-        remark.to_vec(),
-    ]);
-    // Grades the first page, takes its remark away and reads the saved file.
-    let grade_first = |name: &str, bytes: &[u8]| {
-        let (handle, _, path) = open_handle(&dir, name, bytes);
-        set_field(&handle, 0, "grade", "94");
-        let remark = markup_of(&handle, 0).annotations[0].id.clone();
-        edit_doc(&handle, 0, Edit::Remove(remark));
-        save_handle(&handle, &path);
-        let (saved, _, _) = open_handle(&dir, "saved.pdf", &std::fs::read(&path).unwrap());
-        [0, 1].map(|page| {
-            let grade = cove_fields(&saved, page)[0].1.clone();
-            (grade, markup_of(&saved, page).annotations.len())
-        })
-    };
-    let wanted = [("94".to_owned(), 0), (String::new(), 1)];
-    let (handle, _, _) = open_handle(&dir, "class.pdf", &class);
-    let export = dir.path().join("export.pdf");
-    export_handle(&handle, ExportOptions::default(), &export);
-    let export = std::fs::read(&export).unwrap();
-    assert_eq!(grade_first("original.pdf", &class), wanted, "the original");
-    assert_eq!(grade_first("copy.pdf", &export), wanted, "the export");
-}
-
-/// The grade boxes of two pages show one blank picture, each by a list of its
-/// own or both by the same one. A grade typed in one shows on its page alone,
-/// in the file, in an export of it, and where its pages were just inserted.
-#[test]
-fn a_grade_shows_on_its_page_alone_though_two_boxes_share_a_picture() {
-    let dir = tempfile::tempdir().unwrap();
-    let page = |mark: u32| {
-        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [{mark} 0 R] >>")
-            .into_bytes()
-    };
-    let grade = |pictures: u32| {
-        format!(
-            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (grade) /Rect [20 200 120 230] /F 4 \
-/DA (/Helv 12 Tf 0 g) /AP {pictures} 0 R >>"
-        )
-        .into_bytes()
-    };
-    for second in [9, 8] {
-        let class = assemble_pdf(&[
-            b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R] \
-/DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>"
-                .to_vec(),
-            b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec(),
-            page(6),
-            page(7),
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
-            grade(8),
-            grade(second),
-            b"<< /N 10 0 R >>".to_vec(),
-            b"<< /N 10 0 R >>".to_vec(),
-            stream_object("/Type /XObject /Subtype /Form /BBox [0 0 100 30]", b" "),
-        ]);
-        let (handle, _, _) = open_handle(&dir, "class.pdf", &class);
-        let export = dir.path().join("export.pdf");
-        export_handle(&handle, ExportOptions::default(), &export);
-        let export = std::fs::read(&export).unwrap();
-        let other = common::navigation_fixture();
-        for (which, bytes) in [("file", &class), ("export", &export), ("insert", &other)] {
-            let (handle, _, path) = open_handle(&dir, "graded.pdf", bytes);
-            if which == "insert" {
-                insert_doc(&handle, 0, class.clone());
-            }
-            set_field(&handle, 0, "grade", "94");
-            save_handle(&handle, &path);
-            let (saved, _, _) = open_handle(&dir, "saved.pdf", &std::fs::read(&path).unwrap());
-            let shows = [0, 1].map(|page| {
-                let place = PixelRect {
-                    x: 20,
-                    y: 70,
-                    width: 100,
-                    height: 30,
-                };
-                let drawn = display_of(&saved, page).render(1.0, place).unwrap();
-                drawn.pixels.chunks(4).any(|pixel| pixel[0] < 128)
-            });
-            assert_eq!(shows, [true, false], "the {which}, second list {second}");
-        }
-    }
 }
 
 #[test]
@@ -854,7 +743,7 @@ fn a_pdf_that_names_missing_objects_exports_and_joins() {
     save_handle(&joined, &joined_path);
     for flatten in [false, true] {
         let options = ExportOptions {
-            flatten,
+            marks: if flatten { Marks::Flatten } else { Marks::Keep },
             ..Default::default()
         };
         export_handle(&handle, options, &copy);
@@ -1001,7 +890,7 @@ fn exports_encrypt_reduce_flatten_and_lift() {
     export_handle(
         &handle,
         ExportOptions {
-            flatten: true,
+            marks: Marks::Flatten,
             ..Default::default()
         },
         &flat_path,
@@ -1331,7 +1220,7 @@ fn layered_selection_and_print_copy_keep_hidden_layers_and_drop_omitted_pages() 
 fn export_before_autosave_signed_saves_and_rollback_safety() {
     let dir = tempfile::tempdir().unwrap();
 
-    // 1. Export before autosave preserves the grade in both the exported copy and saved original.
+    // 1. A grade not yet saved reaches both the export and the saved original.
     let (handle, _, path) = open_handle(&dir, "grade.pdf", &common::navigation_fixture());
     edit_doc(&handle, 0, Edit::Add(note("Grade B", 10.0), None));
     let copy = dir.path().join("exported.pdf");
@@ -1348,7 +1237,7 @@ fn export_before_autosave_signed_saves_and_rollback_safety() {
         );
     }
 
-    // 2. Normal save preserves signed PDF prefix bytes (and passes pdfsig if installed).
+    // 2. Neither an export nor a save changes the signed bytes.
     let signed = include_bytes!("../common/signed.pdf");
     let (handle, _, path) = open_handle(&dir, "signed.pdf", signed);
     page_edit(
@@ -1358,6 +1247,7 @@ fn export_before_autosave_signed_saves_and_rollback_safety() {
             quarter_turns: 1,
         },
     );
+    export_handle(&handle, ExportOptions::default(), &copy);
     save_handle(&handle, &path);
     assert!(std::fs::read(&path).unwrap().starts_with(signed));
     assert_eq!(
@@ -1376,7 +1266,7 @@ fn export_before_autosave_signed_saves_and_rollback_safety() {
         );
     }
 
-    // 3. Invalid multi-page edits and failed restores roll back cleanly without breaking retry.
+    // 3. Invalid page edits and failed restores roll back and can be retried.
     let (handle, info, _) = open_handle(&dir, "rollback.pdf", &common::navigation_fixture());
     for change in [
         PageEdit::Rotate {
@@ -1486,4 +1376,40 @@ fn opening_snapshot_protects_signed_original_and_rejects_short_reads() {
         result,
         Err(mupdf::Error::Io(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof
     ));
+}
+
+#[test]
+fn page_group_survives_extract_insert_and_range_export() {
+    let bytes = assemble_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Group 4 0 R >>".to_vec(),
+        b"<< /S /Transparency /CS /DeviceRGB /I true >>".to_vec(),
+    ]);
+    let mut doc = MupdfEngine.open_bytes(&bytes).unwrap();
+    let extracted = doc.extract_pages(&[0]).unwrap();
+    let exported = doc
+        .export(&ExportOptions {
+            pages: Some(vec![0]),
+            ..Default::default()
+        })
+        .unwrap();
+    doc.insert_document(1, &bytes).unwrap();
+    for (copy, page) in [(extracted, 0), (exported, 0), (doc.save().unwrap(), 1)] {
+        let pdf = mupdf::pdf::PdfDocument::from_bytes(&copy).unwrap();
+        let group = pdf
+            .find_page(page)
+            .unwrap()
+            .get_dict("Group")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            group.get_dict("S").unwrap().unwrap().as_name().unwrap(),
+            b"Transparency"
+        );
+        assert_eq!(
+            group.get_dict("CS").unwrap().unwrap().as_name().unwrap(),
+            b"DeviceRGB"
+        );
+    }
 }

@@ -105,6 +105,26 @@ fn ui_invariant_tab_reaches_the_front_dialog_and_escape_restores_the_reader() {
 }
 
 #[test]
+fn settings_tab_starts_with_close_and_continues_to_the_header() {
+    let mut app = fixture(1040.);
+    app.send_pdf(P::OpenSettings);
+    app.settle(vec![]);
+    app.operate(&mut focusable::unfocus());
+    tab(&mut app, false);
+    app.settle(vec![]);
+    assert!(matches!(
+        app.pass(&[named_key(Named::Enter)]).as_slice(),
+        [Message::CloseSettings(_)]
+    ));
+    tab(&mut app, false);
+    app.settle(vec![]);
+    assert!(matches!(
+        app.pass(&[named_key(Named::Enter)]).as_slice(),
+        [Message::SettingsTab(_)]
+    ));
+}
+
+#[test]
 fn ui_invariant_commands_do_not_change_a_pdf_behind_combine_or_share() {
     for combine in [true, false] {
         let mut app = fixture(980.);
@@ -255,6 +275,7 @@ fn ui_invariant_markdown_save_sheet_escape_keeps_both_copies_after_a_conflict() 
     press_key(&mut app, Named::Escape);
     assert!(app.prev.menu_state().enabled_for("undo"));
     assert!(app.prev.markdown_mut(id).unwrap().has_unsaved_edits());
+    assert!(label_bounds(&mut app, &prev::fl!("file-save-copy")).is_some());
     app.deliver(vec![Message::External(External::Menu(Action::Undo))]);
     assert!(
         !app.prev.markdown_mut(id).unwrap().has_unsaved_edits(),
@@ -366,6 +387,7 @@ fn ui_invariant_explorer_open_never_selects_a_hidden_tab_under_combine() {
 
 #[test]
 fn ui_invariant_focused_save_button_is_distinct_from_its_keyboard_ring() {
+    ui::motion::set_reduced(true);
     let mut app = graded_markdown();
     for _ in 0..3 {
         tab(&mut app, false);

@@ -1,4 +1,51 @@
-## Cove 0.14.30
+## New in this build
+
+### New features
+
+- **Go back to an earlier version of a Markdown note.** Cove keeps what the note said before the first save each time you open it. Choose File > Revert To to pick a version. What you have now is kept as a version first.
+- **A small formatting bar while you edit Markdown.** Bold, Italic, Heading and List sit in the bar, and the menu beside them has Code, Quote, Link, Checklist and Divider. Ctrl+B, Ctrl+I and Ctrl+K work too, and Undo takes back one step at a time.
+- **Markdown opens for editing where you were reading.** While you edit, click a checkbox in Split or Preview to tick or clear it, then save.
+- **Clean Copy.** Choose File > Export Clean Copy, or turn it on in Export, to leave out highlights, notes and other editable markup. Apply redactions first. Unapplied marks come off and reveal the text underneath.
+- **Sharpen whole pages and whole scans.** Choose Sharpen Whole Page, or Sharpen All Scanned Pages. One Undo takes it all back, and you can stop at any time. Photos get the same panel.
+- **Split View.** Hold a title or tab at a page edge to open it alongside your work. Unsaved edits travel with the open tab inside Cove.
+- **Full screen.** Press F11 to switch in or out. Esc closes the current tool or panel first, then returns to the smaller window.
+
+### Improvements
+
+- **Sharpen rescues much worse pictures.** It now works out what went wrong, then undoes it: a figure far out of focus, homework photographed with a shaky hand, heavy JPEG blocks, pale pencil in a shadow, dark slides, and tiny formulas or labels. A small panel lets you pick Auto, Document, Photo or Motion and a strength, and compare with the original.
+- **Zoom the page you mean.** With two files or two views in Split View, zoom keys, zoom buttons and the menus follow the page you last pointed at, so a lock or size limit on one no longer holds up the other. On photos and SVGs, the Fit button switches between the whole picture and actual size on every click, on either side.
+- **Zoom Lock tells you.** When a locked page won’t zoom, Cove says so and shows an Unlock Zoom button. In Split View it also names the side.
+- **Right-click and pan the other page on the first try.** In Split View, one right-click on the page you are not using opens its menu. Drag it with the Hand tool or Ctrl and it moves, while the page you are working in stays in use.
+- **A full menu on the second page.** In Split View, right-click words on the second page to copy them, look them up or search the web. A right-click beside a page opens that page’s menu.
+- **Movement you can follow.** Switches glide, and the Markdown bars, the questions Cove asks, the menu over selected words and the floating PDF bar slide and fade into place. If animations are off in Windows, they simply appear.
+- **Lists and menus that show there is more.** Long lists in Settings, Export and Revert To fade at the edge where they go on. Rename has room for longer names, the color picker is one tidy panel, and Edge Bounce is a switch.
+- **Neater words and buttons.** Text sits clear of edges and level with what is beside it: Markdown lists, contents and code blocks, the Inspector, Export, Revert To, Settings and Combine Files. A wrong PDF password is explained right under its field.
+- **Long Markdown notes ask less of your PC.** Cove does less work to show or edit a very long note.
+- **Typing works the way it does in other programs.** In notes, text boxes, form answers and the Markdown editor, Ctrl+Backspace takes a word, a drag keeps selecting past the edge of the box, and Shift+click extends what you selected.
+- **Easier on the eyes in Night and Hearth.** Form answers are typed on the page’s own paper color instead of a bright white box.
+- **The Assistant reads your note as it stands.** Ask about a Markdown note and it sees what you have typed, saved or not.
+- **Notes and Share.** Choose “less” to fold a note back up. In Customize Share Menu, drag an icon to change its place.
+- **English only, for now.** The other languages covered only part of Cove, so windows came out half in English. They return one by one as they are completed.
+
+### Bug fixes
+
+- **Redaction takes hidden words too.** Some PDFs keep a second copy of their words for screen readers. In earlier test versions those could stay in the file after you redacted them. If you redacted such a PDF, redact the original again before you share it.
+- **Safer with files from strangers.** A damaged or hostile PDF could crash Cove, hang it, or reach outside its own memory as the file opened. Many such faults in the part that opens PDFs are closed, two with public security notices among them, and only everyday kinds of pictures are read inside a text note.
+- **Marks stay on the right page.** While you drag a mark, pages can no longer be turned, moved or deleted under it.
+- **The right file, always.** If another program puts a different photo or note under the same name, Cove will not rename it, move it to the Recycle Bin or write over it, and your own edits are kept.
+- **Every saved photo is checked.** Cove reads a photo back after writing it and leaves the original alone if anything came out wrong.
+- **iPhone photos can lose their place.** Remove Location Info works on HEIC photos now, and nothing else in the photo changes.
+- **A clear way out when a save fails.** If a PDF can’t be saved, Ctrl+S opens Export so you can keep a copy. Ctrl+S also saves details you typed in the photo Inspector.
+- **Combine Files keeps what matters.** Form boxes keep their fonts and text style, the photo you have open joins the list, and if combining fails while you quit, Cove stays open to tell you.
+- **Flatten keeps every mark.** In some PDFs made by other programs, a flattened copy showed the last mark in place of all the others.
+- **Find skips words you cannot see.** Words covered by something drawn over them later on the page no longer count as matches.
+- **Bold and italic keep every word.** Styling words that were already partly bold or italic no longer drops any of them.
+- **Two Pages keeps linked pages level.** Pages that scroll together stay side by side.
+- **Safer pictures in Markdown.** A note shows pictures from its own folder and the folders inside it, not from elsewhere on your PC.
+- **Split View edges answer.** A click near a page’s edge reaches the page when there is no scroll bar there.
+- **Your turned SVG stays turned.** If another program changes an SVG you have rotated but not saved, Cove keeps your rotation.
+
+## Also new since Cove 0.14.29
 
 - **First test version for Windows.** Nearly everything Cove does on a Mac works here now, with a few things done Windows’ own way. Keep a copy of files that matter while you try it, and tell us what goes wrong at github.com/AOE-234/cove-windows/issues. Where this page calls something faster, that was measured on a Mac.
 - **Every word of a Markdown file shows.** Paragraphs indented with spaces or a tab, words inside HTML tags, words beside a picture and line breaks in a table no longer go missing. A long indented line wraps, so it prints and exports whole. Formulas inside a sentence and emphasized words look the way they should.
@@ -9,6 +56,7 @@
 - **Save problems stay in view.** A message about printing or a link no longer covers up one that says a file could not be saved.
 - **Steadier PDFs.** A damaged PDF that gives the wrong number of pages no longer trips Cove up. A password too long for a PDF is refused instead of being cut short. If redactions cannot be applied, Undo and your earlier versions stay.
 - **Cropped photos give less away.** Cropping or marking up a photo now also removes the small preview of the original hidden inside the file. Remove Location Info clears every copy of the place.
+- **The Assistant no longer sees your folders.** Cove now gives the optional Assistant a file's name instead of its full location on your PC.
 
 ## Cove 0.14.29
 

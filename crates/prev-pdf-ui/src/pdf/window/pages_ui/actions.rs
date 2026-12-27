@@ -91,6 +91,7 @@ impl PdfWindow {
             PageAction::InsertFile
                 | PageAction::Export
                 | PageAction::ExportFlattened
+                | PageAction::ExportClean
                 | PageAction::Redact
         ) {
             self.close_overflow();
@@ -145,7 +146,7 @@ impl PdfWindow {
                     Task::perform(dialog::open_files(), Message::InsertChosen),
                 ]);
             }
-            PageAction::Export | PageAction::ExportFlattened => {
+            PageAction::Export | PageAction::ExportFlattened | PageAction::ExportClean => {
                 let edits = viewer.edits_sent();
                 self.export_dialog = Some(ExportDialog {
                     format: Format::Pdf,
@@ -153,7 +154,11 @@ impl PdfWindow {
                     quality: 92,
                     selected_only: action == PageAction::Export && viewer.selected_pages.len() > 1,
                     reduce: false,
-                    flatten: action == PageAction::ExportFlattened,
+                    marks: match action {
+                        PageAction::ExportFlattened => Marks::Flatten,
+                        PageAction::ExportClean => Marks::Remove,
+                        _ => Marks::Keep,
+                    },
                     encrypt: false,
                     password: String::new(),
                     confirm: String::new(),
@@ -174,11 +179,13 @@ impl PdfWindow {
 
     /// Runs a viewer task and handles the requests it left.
     pub(in crate::pdf::window) fn viewer_task(&mut self, task: Task<PdfMessage>) -> Task<Message> {
-        let task = task.map(Message::Viewer);
-        Task::batch([
-            task,
-            self.viewer_update(PdfMessage::ScrollBy { dx: 0.0, dy: 0.0 }),
-        ])
+        let requests = self.viewer_mut().map(PdfViewer::take_requests);
+        let mut tasks = vec![task.map(Message::Viewer)];
+        for request in requests.into_iter().flatten() {
+            tasks.push(self.perform_request(request));
+        }
+        tasks.push(self.after_viewer_update(None));
+        Task::batch(tasks)
     }
 
     pub(in crate::pdf::window) fn pages_copied(
@@ -253,177 +260,83 @@ impl PdfWindow {
         })
     }
 
-    pub(in crate::pdf::window) fn insert_sidebar_image(
-        &mut self,
-        image: prev_pdf::engine::Bitmap,
-        gap: usize,
-        source: Option<Box<SidebarStamp>>,
-    ) -> Task<Message> {
-        let before = self.pending_inserts.len();
-        let task = self.insert_images_at(vec![image], Some(gap));
-        if let Some(pending) = self.pending_inserts.get_mut(before) {
-            pending.source = source;
-        }
-        task
-    }
-
-    pub(in crate::pdf::window) fn queue_pending_insert(
-        &mut self,
-        base_map: u64,
-        gap: Option<usize>,
-    ) -> u64 {
-        let id = self.next_insert_id;
-        self.next_insert_id = self.next_insert_id.wrapping_add(1).max(1);
-        self.insert_at = gap;
-        self.pending_inserts.push(PendingInsert {
-            id,
-            base_map,
-            gap,
-            ready: None,
-            source: None,
-        });
-        id
-    }
-
-    pub(in crate::pdf::window) fn insertion_map(&mut self) -> Option<u64> {
-        if self.page_commands_wait() {
-            return None;
-        }
-        self.viewer().map(PdfViewer::page_map)
-    }
-
-    pub fn cancel_pending_insert(&mut self, id: u64) {
-        self.pending_inserts.retain(|pending| pending.id != id);
-        if self.pending_inserts.is_empty() {
-            self.insert_at = None;
-        }
-    }
-
-    pub(in crate::pdf::window) fn insert_read(
-        &mut self,
-        id: u64,
-        result: Result<Vec<Vec<u8>>, String>,
-    ) -> Task<Message> {
-        let Some(pending) = self
-            .pending_inserts
-            .iter_mut()
-            .find(|pending| pending.id == id)
-        else {
-            return Task::none();
+    /// The Pages menu's commands, used by the reading bar's Page tools row.
+    pub(in crate::pdf::window) fn page_entries(
+        &self,
+        viewer: &PdfViewer,
+    ) -> Vec<dropdown::Entry<Message>> {
+        let count = viewer.target_pages().len();
+        let item = |glyph: Icon, label: String, action: PageAction| {
+            Entry::item(label, Message::PageAction(action)).icon(glyph)
         };
-        pending.ready = Some(result);
-        self.drain_pending_inserts()
-    }
-
-    /// Reconciles queued insertion gaps after a worker page change finishes,
-    /// then starts the next ready insertion if any.
-    /// `inserted` is where the document says it has just put one page.
-    pub(in crate::pdf::window) fn after_viewer_update(
-        &mut self,
-        inserted: Option<usize>,
-    ) -> Task<Message> {
-        let Some((pending_change, new_count, new_map)) = self.viewer().map(|viewer| {
-            (
-                viewer.page_change_pending(),
-                viewer.page_count(),
-                viewer.page_map(),
+        let paste_label = match clipboard() {
+            Some((_, pages)) => crate::fl!("pages-paste", count = pages),
+            None => "Paste Pages".into(),
+        };
+        vec![
+            item(
+                Icon::RotateLeft,
+                crate::fl!("menu-rotate-left"),
+                PageAction::RotateLeft,
+            ),
+            item(
+                Icon::RotateRight,
+                crate::fl!("menu-rotate-right"),
+                PageAction::RotateRight,
+            ),
+            item(
+                Icon::NoteAdd,
+                crate::fl!("pages-insert-blank"),
+                PageAction::InsertBlank,
+            ),
+            item(
+                Icon::FileOpen,
+                crate::fl!("pages-insert-file"),
+                PageAction::InsertFile,
+            ),
+            item(
+                Icon::ContentCopy,
+                crate::fl!("pages-copy", count = count),
+                PageAction::Copy,
+            ),
+            item(Icon::ContentPaste, paste_label, PageAction::Paste),
+            item(
+                Icon::SelectAll,
+                crate::fl!("pages-select-all"),
+                PageAction::SelectAll,
+            ),
+            item(
+                Icon::Delete,
+                crate::fl!("pdf-context-delete-pages", count = count),
+                PageAction::Delete,
+            ),
+            item(Icon::Crop, crate::fl!("pages-crop"), PageAction::Crop),
+            Entry::item(
+                crate::ui::reading::sharpen::NAME,
+                Message::ReadingShortcut(crate::shortcuts::Action::Sharpen),
             )
-        }) else {
-            return Task::none();
-        };
-        if pending_change {
-            return Task::none();
-        }
-        let mut moved = None;
-        if let Some(active) = self.active_insert.take() {
-            let delta = new_count.saturating_sub(active.pages_before);
-            for pending in &mut self.pending_inserts {
-                if pending.base_map == active.base_map {
-                    if let Some(gap) = pending.gap.as_mut()
-                        && (*gap > active.gap || (*gap == active.gap && pending.id > active.id))
-                    {
-                        *gap += delta;
-                    }
-                    pending.base_map = new_map;
-                }
-            }
-            if inserted == Some(active.gap)
-                && let Some(mut source) = active.source
-            {
-                source.inserted(active.gap);
-                moved = Some(source);
-            }
-        }
-        // Finishing a move starts the next insertion too, so those waiting
-        // know their new places by now.
-        let moved = moved.map_or_else(Task::none, |source| self.finish_sidebar_move(&source));
-        Task::batch([moved, self.drain_pending_inserts()])
-    }
-
-    fn drain_pending_inserts(&mut self) -> Task<Message> {
-        if self.rename_in_progress()
-            || self.active_insert.is_some()
-            || self.viewer().is_none_or(PdfViewer::page_change_pending)
-        {
-            return Task::none();
-        }
-        let current_map = self.viewer().unwrap().page_map();
-        let before_len = self.pending_inserts.len();
-        self.pending_inserts
-            .retain(|pending| pending.ready.is_none() || pending.base_map == current_map);
-        if self.pending_inserts.len() < before_len {
-            self.notice = Some(crate::fl!("pages-insert-cancelled"));
-        }
-        while let Some(pos) = self
-            .pending_inserts
-            .iter()
-            .position(|pending| pending.ready.is_some())
-        {
-            let pending = self.pending_inserts.remove(pos);
-            if self.pending_inserts.is_empty() {
-                self.insert_at = None;
-            }
-            if pending
-                .source
-                .as_ref()
-                .is_some_and(|source| !source.matches(self.viewer().unwrap()))
-            {
-                self.notice = Some(crate::fl!("pages-insert-cancelled"));
-                continue;
-            }
-            let result = pending.ready.expect("checked ready");
-            let documents = match result {
-                Ok(documents) => {
-                    self.insert_failed = false;
-                    documents
-                }
-                Err(error) => {
-                    self.notice = Some(crate::fl!("pages-read-failed", error = error));
-                    self.insert_failed = true;
-                    continue;
-                }
-            };
-            let commit = self.commit_typing();
-            let (pages_before, at, base_map, task) = {
-                let viewer = self.viewer_mut().unwrap();
-                let pages_before = viewer.page_count();
-                let at = pending
-                    .gap
-                    .map_or_else(|| viewer.insertion_point(), |gap| gap.min(pages_before));
-                let base_map = viewer.page_map();
-                let task = viewer.insert_documents(at, documents);
-                (pages_before, at, base_map, task)
-            };
-            self.active_insert = Some(ActiveInsert {
-                id: pending.id,
-                source: pending.source,
-                gap: at,
-                pages_before,
-                base_map,
-            });
-            return Task::batch([commit, self.viewer_task(task)]);
-        }
-        Task::none()
+            .icon(crate::ui::reading::sharpen::ICON),
+            Entry::item(
+                "Recognize Text",
+                Message::ReadingShortcut(crate::shortcuts::Action::RecognizeText),
+            )
+            .icon(Icon::TextFields),
+            item(
+                Icon::RemoveSelection,
+                crate::fl!("pages-apply-redactions"),
+                PageAction::Redact,
+            ),
+            item(
+                Icon::FileExport,
+                crate::fl!("pages-export-flattened"),
+                PageAction::ExportFlattened,
+            ),
+            item(
+                Icon::FileExport,
+                crate::fl!("pages-export-clean"),
+                PageAction::ExportClean,
+            ),
+        ]
     }
 
     /// Redaction marks waiting to be applied, counted with the notes list.

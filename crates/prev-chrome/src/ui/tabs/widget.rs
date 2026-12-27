@@ -413,6 +413,7 @@ impl Widget<StripMessage, Theme, iced::Renderer> for Row<'_> {
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
                 ..
             }) if self.strip.drag.get().is_some_and(|drag| drag.lifted) => {
+                self.strip.pressed.set(None);
                 if let Some(drag) = self.strip.drag.take().filter(|drag| drag.pulled) {
                     publish = Some(StripMessage::Carry {
                         doc: drag.doc,
@@ -479,7 +480,6 @@ impl Widget<StripMessage, Theme, iced::Renderer> for Row<'_> {
                             if !self.pills[index].closing
                                 && let Some(at) = position
                             {
-                                let pill = self.geometry.pill(index, bounds.position());
                                 self.strip.drag.set(Some(TabDrag {
                                     doc,
                                     from: at,
@@ -669,6 +669,7 @@ impl Widget<StripMessage, Theme, iced::Renderer> for Row<'_> {
                         folder: None,
                         closing: false,
                         badge: Badge::None,
+                        page: None,
                     };
                     Some((pill, drawn))
                 })

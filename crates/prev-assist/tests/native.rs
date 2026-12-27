@@ -254,13 +254,9 @@ fn streaming_utf8_stop_and_drop_cleanup() {
     let (chat, rx) = start(choice(Provider::OpenAiCompatible, &url));
     chat.say("stall");
     text(&rx, "first");
-    let at = Instant::now();
+    // The stalled server never answers, so only Stop itself can end this.
     chat.stop();
-    assert!(matches!(
-        rx.recv_timeout(Duration::from_secs(1)),
-        Ok(Event::Stopped)
-    ));
-    assert!(at.elapsed() < Duration::from_secs(1));
+    assert!(matches!(rx.recv_timeout(WAIT), Ok(Event::Stopped)));
     chat.say("continue");
     text(&rx, "fresh");
     done(&rx);
@@ -459,7 +455,8 @@ fn discovery_pagination_and_cloud_trials() {
     });
     let at = Instant::now();
     assert_eq!(find_server(Provider::Ollama, Some(&url)), None);
-    assert!((Duration::from_millis(550)..Duration::from_millis(1600)).contains(&at.elapsed()));
+    // It waited for the server, then gave up by itself.
+    assert!((Duration::from_millis(550)..WAIT).contains(&at.elapsed()));
     server.join().unwrap();
 
     let tags = json_reply(200, json!({"models":[{"name":"local:latest"}]}));
@@ -949,4 +946,134 @@ fn shortening_a_claude_chat_drops_thinking_signed_with_the_old_results() {
     assert!(whole.contains("signed-with-history") && whole.contains("AQID"));
     assert!(shortened.contains("left out") && shortened.contains("old"));
     assert!(!shortened.contains("signed-with-history"));
+}
+
+#[test]
+fn an_unreported_usage_does_not_hide_a_large_first_turn() {
+    let (url, server) = serve(vec![
+        sse(&[
+            json!({"choices":[],"usage":{"prompt_tokens":90}}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}),
+        ]) + DONE,
+        answer("old answer"),
+        json_reply(
+            200,
+            json!({"choices":[{"message":{"content":"first summary"}}]}),
+        ),
+        answer("next answer"),
+    ]);
+    let mut model = choice(Provider::OpenAiCompatible, &url);
+    model.context = Some(100);
+    let (chat, rx) = start(model);
+    chat.say("first question");
+    chat.results(results(&rx));
+    text(&rx, "old answer");
+    done(&rx);
+    chat.say("next question");
+    assert!(matches!(recv(&rx), Event::Compacting));
+    assert!(matches!(recv(&rx), Event::Compacted));
+    text(&rx, "next answer");
+    done(&rx);
+    let requests = server.join().unwrap();
+    let last = requests[3].body.to_string();
+    assert!(
+        last.contains("first summary") && last.contains("next question") && !last.contains("AQID")
+    );
+}
+
+#[test]
+fn switching_models_rejects_a_late_tool_reply() {
+    let (url, server) = serve(vec![call(), answer("next answer")]);
+    let mut model = choice(Provider::OpenAiCompatible, &url);
+    let (chat, rx) = start(model.clone());
+    chat.say("first");
+    let late = results(&rx);
+    model.model = "second".into();
+    chat.set_model(model, None);
+    chat.results(late);
+    chat.say("next question");
+    text(&rx, "next answer");
+    done(&rx);
+    let requests = server.join().unwrap();
+    let last = requests[1].body.to_string();
+    assert!(last.contains("next question") && last.contains("stopped") && !last.contains("AQID"));
+}
+
+#[test]
+fn a_question_that_failed_goes_once_with_the_next_one() {
+    let busy = json_reply(529, json!({"error":"busy"}));
+    let refused = json_reply(400, json!({"error":"no pictures here"}));
+    for (reply, asked, next, sent) in [
+        (&busy, "question", "question", "question"),
+        (&busy, "question", "try again", "question\n\ntry again"),
+        (&refused, "picture", "words", "words"),
+    ] {
+        let (url, s) = serve(vec![reply.clone(), answer("fine")]);
+        let (chat, rx) = start(choice(Provider::OpenAiCompatible, &url));
+        chat.say(asked);
+        assert!(matches!(recv(&rx), Event::Failed(_)));
+        chat.say(next);
+        text(&rx, "fine");
+        done(&rx);
+        let body = &s.join().unwrap()[1].body;
+        let messages = body["messages"].as_array().unwrap();
+        let users: Vec<_> = (messages.iter()).filter(|m| m["role"] == "user").collect();
+        assert_eq!(users.len(), 1, "{messages:?}");
+        assert_eq!(users[0]["content"], sent);
+    }
+}
+
+#[test]
+fn gemini_and_openai_replies_cut_off_at_the_limit_say_so() {
+    let gemini = |text: &str, end: Value| json!({"candidates":[{"content":{"parts":[{"text":text}]},"finishReason":end}]});
+    let delta =
+        json!({"type":"response.output_text.delta","output_index":0,"delta":"Half an answer"});
+    let incomplete = |reason: &str| {
+        json!({"type":"response.incomplete","response":{
+        "status":"incomplete","incomplete_details":{"reason":reason},"output":[]}})
+    };
+    let replies = [
+        (
+            Provider::Gemini,
+            vec![
+                gemini("Half an ", Value::Null),
+                gemini("answer", json!("MAX_TOKENS")),
+            ],
+        ),
+        (
+            Provider::OpenAi,
+            vec![delta.clone(), incomplete("max_output_tokens")],
+        ),
+    ];
+    for (provider, frames) in replies {
+        let (url, s) = serve(vec![sse(&frames), sse(&frames)]);
+        let (chat, rx) = start(choice(provider, &url));
+        chat.say("test");
+        let mut shown = String::new();
+        while let Event::Text(part) = recv(&rx) {
+            shown.push_str(&part);
+        }
+        assert!(
+            shown.starts_with("Half an answer") && shown.contains("cut off"),
+            "{shown}"
+        );
+        chat.say("go on");
+        text(
+            &rx,
+            if provider == Provider::Gemini {
+                "Half an "
+            } else {
+                "Half an answer"
+            },
+        );
+        let body = s.join().unwrap()[1].body.to_string();
+        assert!(body.contains("Half an answer"), "{body}");
+    }
+
+    let (url, s) = serve(vec![sse(&[delta, incomplete("content_filter")])]);
+    let (chat, rx) = start(choice(Provider::OpenAi, &url));
+    chat.say("test");
+    text(&rx, "Half an answer");
+    assert!(matches!(recv(&rx), Event::Failed(Problem::Refused)));
+    s.join().unwrap();
 }

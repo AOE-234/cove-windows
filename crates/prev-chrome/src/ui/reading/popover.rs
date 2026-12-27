@@ -23,6 +23,8 @@ use std::rc::Rc;
 const POPOVER_BAR_GAP: f32 = 6.;
 const WINDOW_INSET: f32 = 12.;
 const POPOVER_WIDTH: f32 = 320.;
+/// The padding around the name in the Rename box and the words of its button.
+const NAME_ACTIONS: f32 = 68.;
 
 #[derive(Clone, Copy)]
 pub enum Placement {

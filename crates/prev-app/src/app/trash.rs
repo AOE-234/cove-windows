@@ -47,12 +47,7 @@ pub struct Batch {
     stayed: Vec<(PathBuf, String)>,
 }
 
-/// The file's name as the warning and the note show it.
-pub fn name_of(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned())
-}
+pub use super::tools::file_name as name_of;
 
 /// The warning's words for `files`; `open` when a tab shows one of them.
 pub fn warning(files: &[PathBuf], open: bool) -> (String, String) {
@@ -209,7 +204,7 @@ impl Prev {
         if paths.is_empty() {
             return Task::none();
         }
-        let question = Question {
+        let mut question = Question {
             files: paths
                 .iter()
                 .map(|path| (path.clone(), prev_store::trash::identity(path)))
@@ -219,7 +214,7 @@ impl Prev {
         // Use the same snapshot for this check and the eventual move.
         // A password prompt (or a delayed file watcher) can still show the
         // old file after something else has taken its place.
-        for (path, observed) in &question.files {
+        question.files.retain(|(path, observed)| {
             let changed = all_showing(&self.windows, path).into_iter().any(|doc| {
                 let known = self.tab(doc).and_then(|tab| match &tab.content {
                     Content::Document(shown) => shown.known_file(path),
@@ -232,12 +227,25 @@ impl Prev {
                     stayed: vec![(path.clone(), refusal_words(&Refusal::Replaced))],
                     ..Batch::default()
                 });
-                return Task::none();
             }
+            !changed
+        });
+        paths = question
+            .files
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect();
+        if paths.is_empty() {
+            return Task::none();
         }
         if !self.settings.ask_before_trash {
             return self.begin_trash(question);
         }
+        let paths: Vec<_> = question
+            .files
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect();
         let open = photo.is_none()
             && paths
                 .iter()
@@ -340,7 +348,7 @@ impl Prev {
         }
         if dont_ask && self.settings.ask_before_trash {
             self.settings.ask_before_trash = false;
-            self.save_settings();
+            self.save_settings_if_writable();
         }
         self.begin_trash(question)
     }
@@ -412,6 +420,7 @@ impl Prev {
             for file in std::mem::take(&mut batch.waiting) {
                 let docs = all_showing(&self.windows, &file.path);
                 let written = quitting
+                    && !self.system_terminating
                     && docs
                         .iter()
                         .all(|doc| self.save_state(*doc) == SaveState::Saved);
@@ -455,7 +464,7 @@ impl Prev {
             if !batch.moved.is_empty() {
                 tasks.push(self.forget_recents(&batch.moved));
             }
-            if !batch.stayed.is_empty() {
+            if !batch.stayed.is_empty() && !self.system_terminating {
                 let (title, detail) = stayed_note(&batch.stayed);
                 self.tell(&title, &detail);
             }

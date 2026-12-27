@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = 선택
 markup-tool-area = 사각형 선택
 markup-tool-highlight = 하이라이트
 markup-tool-note = 메모
@@ -40,7 +39,6 @@ markup-fill-color = 채우기 색상
 markup-text-style = 텍스트 스타일
 markup-text-bold = 굵게
 markup-text-italic = 기울임꼴
-markup-text-box-color = 상자 색상
 markup-delete = 삭제
 markup-undo = 실행 취소
 markup-redo = 다시 실행
@@ -353,8 +351,6 @@ export-format = 포맷
 export-quality = 품질
 export-size = 크기
 export-choose = 내보내기…
-export-menu-export = 내보내기…
-export-menu-print = 인쇄…
 export-format-webp = WebP(무손실)
 export-format-unknown = 이미지
 export-quality-low = 낮음
@@ -371,7 +367,6 @@ export-stopped = 내보내기가 중단됨
 
 ## Image window
 
-image-marked-no-edit = 마크업이 있는 이미지는 편집할 수 없습니다. 마크업을 보존하려면 내보내거나, 마크업을 삭제하고 마크업 막대를 닫으세요.
 image-loading-stopped = 불러오기가 중단됨
 image-reverting-stopped = 되돌리기가 중단됨
 image-rendering-stopped = 렌더링이 중단됨
@@ -533,7 +528,7 @@ error-exif-malformed = EXIF 데이터 형식이 잘못됨
 error-settings-read = 설정을 읽을 수 없음: { $detail }
 error-settings-invalid = 잘못된 설정: { $detail }
 error-remove-location = 위치를 제거할 수 없음: { $error }
-error-location-unsupported = 위치 정보는 JPEG, PNG, WebP 및 TIFF 파일에서만 제거할 수 있음
+error-location-unsupported = 위치 정보는 JPEG, PNG, HEIC, WebP 및 TIFF 파일에서만 제거할 수 있음
 error-xmp-unsupported = 키워드와 설명은 JPEG, PNG 및 WebP 파일에만 저장할 수 있음
 
 ## Formats
@@ -564,8 +559,6 @@ menu-find-next = 다음 찾기
 menu-find-previous = 이전 찾기
 menu-view = 보기
 menu-hide-sidebar = 사이드바 가리기
-menu-thumbnails = 축소판
-menu-contents = 목차
 menu-notes = 하이라이트 및 메모
 menu-bookmarks = 책갈피
 menu-zoom-in = 확대

@@ -6,10 +6,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use iced::Task;
+use prev_pdf::engine::{Error, WriteStop};
 use prev_pdf::geometry::{Rect, Size};
 use prev_pdf::pages;
 use prev_pdf::worker::{PageEdit, PageOutcome, Restructured};
 
+use super::turning::{rotate_preview_handle, turned};
 use super::{PdfMessage, PdfViewer, Request, TileKey};
 use crate::i18n::Describe;
 use crate::pdf::history::{Change, Entry, Insertion, PageChange, Replay};
@@ -144,6 +146,13 @@ impl PdfViewer {
         let edit = change.forward();
         let entry = self.edit.history.record(Change::Pages(change));
         Task::batch([erase, self.send_pages(edit, Some(entry), select, None)])
+    }
+
+    /// A mark still under the pointer names its page by number, so the
+    /// pages must hold still until it is let go.
+    pub(in crate::pdf) fn dragging_mark(&self) -> bool {
+        use super::editing::Drag;
+        !matches!(self.edit.drag, None | Some(Drag::Out { .. }))
     }
 
     pub fn page_change_pending(&self) -> bool {
@@ -301,12 +310,15 @@ impl PdfViewer {
         } else {
             vec![page]
         };
-        self.edit.area = None;
-        self.change_pages(PageChange::Cropped {
+        let task = self.change_pages(PageChange::Cropped {
             pages,
             rect,
             before: None,
-        })
+        });
+        if self.page_changes_in_flight != 0 {
+            self.edit.area = None;
+        }
+        task
     }
 
     /// Applies every redaction mark for good. Once it is done the history is
@@ -344,14 +356,17 @@ impl PdfViewer {
         select: Option<Vec<usize>>,
         replay: Option<Replay>,
     ) -> Task<PdfMessage> {
-        let block =
-            if self.edit.history.shared() && (self.peer_drafting || self.peer_changing_pages) {
-                Some("Finish the edit in the other tab before changing pages.")
-            } else if self.sharpening.is_some() {
-                Some("Wait for image sharpening to finish before editing pages.")
-            } else {
-                None
-            };
+        let block = if self.edit.text.is_some() || self.edit.field.is_some() {
+            Some("Finish typing before changing pages.")
+        } else if self.dragging_mark() {
+            Some("Finish moving or drawing the mark before changing pages.")
+        } else if self.edit.history.shared() && (self.peer_drafting || self.peer_changing_pages) {
+            Some("Finish the edit in the other tab before changing pages.")
+        } else if self.sharpening.is_some() {
+            Some("Wait for image sharpening to finish before editing pages.")
+        } else {
+            None
+        };
         if let Some(notice) = block {
             if let Some(entry) = entry {
                 self.edit.history.failed(entry, replay);
@@ -364,6 +379,7 @@ impl PdfViewer {
         self.page_changes_in_flight += 1;
         #[cfg(test)]
         crate::pdf::window::tests::trace_step(|| crate::pdf::history::Step::Pages(edit.clone()));
+        let sharpened = !self.enhancements.is_empty();
         let receiver = self.handle.pages(edit.clone());
         let sent = PagesSent {
             edit,
@@ -374,7 +390,13 @@ impl PdfViewer {
         Task::perform(receiver, move |result| {
             let result = match result {
                 Ok(Ok(restructured)) => Ok(restructured),
-                Ok(Err(error)) => Err(error.describe()),
+                Ok(Err(error)) => {
+                    let mut said = error.describe();
+                    if sharpened && matches!(error, Error::WritesStopped(WriteStop::Failed)) {
+                        said += " A recovery copy will leave out image sharpening because the page order is uncertain.";
+                    }
+                    Err(said)
+                }
                 Err(_) => Err(crate::fl!("pdf-document-closed")),
             };
             PdfMessage::Restructured(sent.clone(), result)
@@ -816,12 +838,9 @@ impl PdfViewer {
         moved(&mut self.generations, follow);
         moved(&mut self.geometry_generations, follow);
         for page in changed.iter().filter_map(|old| new_of.get(old)) {
-            let next_gen = {
-                let entry = self.generations.entry(*page).or_insert(0);
-                *entry += 2;
-                *entry
-            };
-            self.geometry_generations.insert(*page, next_gen);
+            let entry = self.generations.entry(*page).or_insert(0);
+            *entry += 2;
+            self.geometry_generations.insert(*page, *entry);
         }
         moved(&mut self.markup, keep);
         self.edit.pending_overlays.clear();
@@ -880,84 +899,6 @@ impl PdfViewer {
             .filter_map(|old| new_of.get(old).copied())
             .collect::<BTreeSet<usize>>();
         new_of
-    }
-
-    pub(in crate::pdf) fn turned_tiles(
-        &self,
-        page: usize,
-    ) -> impl Iterator<Item = (TileKey, &iced::widget::image::Handle, i32)> {
-        let source = match self.last_page_move() {
-            super::PageMove::Turned { tiles }
-                if self.geometry_generations.get(&page) == Some(&self.generation(page)) =>
-            {
-                tiles.get(&page).copied()
-            }
-            _ => None,
-        };
-        source.into_iter().flat_map(move |(generation, turns)| {
-            self.tiles
-                .range(super::page_tiles(page))
-                .filter_map(move |(key, (handle, _, _))| {
-                    (key.generation == generation).then_some((*key, handle, turns))
-                })
-        })
-    }
-}
-
-fn rotate_preview_handle(
-    handle: &iced::widget::image::Handle,
-    quarter_turns: i32,
-) -> Option<iced::widget::image::Handle> {
-    let iced::widget::image::Handle::Rgba {
-        width,
-        height,
-        pixels,
-        ..
-    } = handle
-    else {
-        return None;
-    };
-    let (w, h) = (*width as usize, *height as usize);
-    if w == 0 || h == 0 || pixels.len() < w * h * 4 {
-        return None;
-    }
-    let turns = quarter_turns.rem_euclid(4);
-    if turns == 0 {
-        return Some(handle.clone());
-    }
-    let (out_w, out_h) = if turns % 2 == 1 { (h, w) } else { (w, h) };
-    let src = pixels.as_ref();
-    let mut dst = vec![0u8; out_w * out_h * 4];
-    for y in 0..h {
-        for x in 0..w {
-            let (nx, ny) = match turns {
-                0 => (x, y),
-                1 => (h - 1 - y, x),
-                2 => (w - 1 - x, h - 1 - y),
-                3 => (y, w - 1 - x),
-                _ => unreachable!(),
-            };
-            let s = (y * w + x) * 4;
-            let d = (ny * out_w + nx) * 4;
-            dst[d..d + 4].copy_from_slice(&src[s..s + 4]);
-        }
-    }
-    Some(iced::widget::image::Handle::from_rgba(
-        out_w as u32,
-        out_h as u32,
-        dst,
-    ))
-}
-
-/// Where `rect` on a page of `size` lies after turning the page clockwise
-/// by `quarter_turns`, as the page previews turn.
-fn turned(rect: Rect, size: Size, quarter_turns: i32) -> Rect {
-    let (w, h) = (size.width, size.height);
-    match quarter_turns.rem_euclid(4) {
-        1 => Rect::new(h - rect.y1, rect.x0, h - rect.y0, rect.x1),
-        2 => Rect::new(w - rect.x1, h - rect.y1, w - rect.x0, h - rect.y0),
-        3 => Rect::new(rect.y0, w - rect.x1, rect.y1, w - rect.x0),
-        _ => rect,
     }
 }
 

@@ -123,11 +123,34 @@ pub fn reveal(path: &Path) {
     });
 }
 
-pub fn clear() {
-    if with_mirror(|mirror| mirror.clear()).is_some() {
-        crate::bg::start(|| prev_windows::shell::forget_recent(None));
+/// Whether the list is empty now. When it could not be cleared, the reader
+/// has been told.
+pub fn clear() -> bool {
+    match with_mirror(|mirror| mirror.clear()) {
+        Some(Err(error)) => {
+            clear_failed(&error);
+            return false;
+        }
+        Some(Ok(())) => crate::bg::start(|| prev_windows::shell::forget_recent(None)),
+        None => {}
     }
     LIVE.take();
+    true
+}
+
+pub fn clear_failed(error: &std::io::Error) {
+    if prev_store::paths::ISOLATED_FOR_TESTS {
+        return;
+    }
+    let message = prev_windows::dialog::Question {
+        title: "Cove couldn’t clear all recent files and reading places.".into(),
+        body: error.to_string(),
+        buttons: vec![crate::fl!("common-close")],
+        cancels: true,
+        warning: true,
+        ..Default::default()
+    };
+    let _ = prev_windows::dialog::ask(prev_windows::window::in_use(), &message);
 }
 
 pub fn clear_with_confirmation() -> bool {
@@ -145,11 +168,7 @@ pub fn clear_with_confirmation() -> bool {
         ..Default::default()
     };
     let answer = prev_windows::dialog::ask(prev_windows::window::in_use(), &question);
-    let cleared = answer.is_some_and(|answer| answer.button == 0);
-    if cleared {
-        clear();
-    }
-    cleared
+    answer.is_some_and(|answer| answer.button == 0) && clear()
 }
 
 #[cfg(feature = "test-support")]

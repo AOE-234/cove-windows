@@ -96,6 +96,15 @@ impl Guard {
     }
 }
 
+fn search_web(viewer: Option<&PdfViewer>) -> Task<Message> {
+    viewer
+        .and_then(PdfViewer::selected_text)
+        .and_then(|text| crate::portal::web_search_url(&text))
+        .map_or_else(Task::none, |url| {
+            Task::perform(crate::portal::open_uri(url), Message::OpenUriFinished)
+        })
+}
+
 impl PdfWindow {
     /// Whether a right-click menu is open.
     pub fn context_open(&self) -> bool {
@@ -244,7 +253,7 @@ impl PdfWindow {
         {
             return;
         }
-        let Some((page, point)) = viewer.layout.hit(x, y) else {
+        let Some((page, point)) = viewer.layout.hit_nearest(x, y) else {
             return;
         };
         let link = viewer.link_at(x, y);
@@ -283,7 +292,7 @@ impl PdfWindow {
         self.open_menu(at, entries, Target::Page(Box::new(click)), Some(guard));
     }
 
-    /// The menu over the second pane of a split: its figure and Ask.
+    /// The menu over the second pane of a split: its words, figure and Ask.
     pub(super) fn open_split_menu(
         &mut self,
         (x, y): (f32, f32),
@@ -295,7 +304,8 @@ impl PdfWindow {
             return;
         };
         let label = capture.as_ref().map(|c| c.destination.label());
-        let entries = ImageMenu::split_entries(image.map(|(_, menu)| menu), label);
+        let text = split.selected_text().unwrap_or_default();
+        let entries = ImageMenu::split_entries(image.map(|(_, menu)| menu), label, &text);
         let at = self.window_point(split, true, (x, y));
         let guard = Guard::of(split, true);
         self.open_menu(
@@ -527,6 +537,19 @@ impl PdfWindow {
                         .map_or_else(Task::none, |(id, _)| {
                             self.image_action(page, id, action, true)
                         }),
+                    MenuPick::Page(Command::Copy) => (self.split_viewer.as_deref_mut())
+                        .map_or_else(Task::none, |split| {
+                            split.copy_selection().map(Message::SplitViewer)
+                        }),
+                    MenuPick::Page(Command::LookUp) => {
+                        if let Some(text) =
+                            (self.split_viewer.as_deref()).and_then(PdfViewer::selected_text)
+                        {
+                            crate::lookup::show(&text);
+                        }
+                        Task::none()
+                    }
+                    MenuPick::Page(Command::SearchWeb) => search_web(self.split_viewer.as_deref()),
                     _ => Task::none(),
                 }
             }
@@ -849,18 +872,7 @@ impl PdfWindow {
             Command::ZoomFit => PdfMessage::Zoom(Zoom::FitPage),
             Command::Share => return Task::done(Message::ShowShareMenu),
             Command::Print => return self.update(Message::ReadingShortcut(Action::Print)),
-            Command::SearchWeb => {
-                let query = self
-                    .viewer()
-                    .and_then(|viewer| viewer.selected_text())
-                    .and_then(|text| crate::portal::web_search_url(&text));
-                return match query {
-                    Some(url) => {
-                        Task::perform(crate::portal::open_uri(url), Message::OpenUriFinished)
-                    }
-                    None => Task::none(),
-                };
-            }
+            Command::SearchWeb => return search_web(self.viewer()),
         };
         if matches!(
             message,

@@ -183,6 +183,11 @@ impl Film {
         let started = Instant::now();
         let mut quiet = Instant::now();
         loop {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the renders never finished:\n{}",
+                self.table()
+            );
             self.poll();
             if !self.app.ready.is_empty() {
                 self.about_to_wait(vec![]);
@@ -193,11 +198,6 @@ impl Film {
             if quiet.elapsed() > Duration::from_millis(40) && self.sharp() {
                 return;
             }
-            assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "the renders never finished:\n{}",
-                self.table()
-            );
             std::thread::sleep(Duration::from_millis(3));
         }
     }

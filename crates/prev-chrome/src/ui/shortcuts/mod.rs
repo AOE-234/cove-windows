@@ -100,6 +100,7 @@ pub enum Action {
     RotateRight,
     Crop,
     RecognizeText,
+    Sharpen,
     Undo,
     Redo,
     AdjustColor,
@@ -115,6 +116,7 @@ pub enum Action {
     Back,
     Forward,
     EditMarkdown,
+    Format(Format),
 }
 
 #[derive(Clone, Copy)]
@@ -240,6 +242,9 @@ const TABLE: &[(u8, Chord, Action)] = &[
     (CTRL, Chord::Named(Named::PageDown), Action::NextTab),
     (CTRL, Chord::Named(Named::PageUp), Action::PreviousTab),
     (CTRL, Chord::Named(Named::F4), Action::CloseWindow),
+    (CTRL, Chord::Character("b"), Action::Format(Format::Bold)),
+    (CTRL, Chord::Character("i"), Action::Format(Format::Italic)),
+    (CTRL, Chord::Character("k"), Action::Format(Format::Link)),
 ];
 
 /// The settings file's name for Windows' own table in `[keys]`. A file
@@ -492,9 +497,10 @@ fn build(keys: &toml::Table) -> (Vec<(Binding, Action)>, Vec<String>) {
         None => {}
     }
     let mut map = defaults();
-    let taken: Vec<&Binding> = chosen.iter().flat_map(|(_, bindings)| bindings).collect();
     map.retain(|(binding, action)| {
-        !chosen.iter().any(|(changed, _)| changed == action) && !taken.contains(&binding)
+        !chosen.iter().any(|(changed, taken)| {
+            changed == action || taken.contains(binding) && !shares(*changed, *action)
+        })
     });
     // Changed shortcuts come first, so they are found first.
     let mut changed: Vec<(Binding, Action)> = chosen
@@ -506,7 +512,7 @@ fn build(keys: &toml::Table) -> (Vec<(Binding, Action)>, Vec<String>) {
 }
 
 fn modifier_bits(modifiers: Modifiers) -> u8 {
-    let mut bits = NONE;
+    let mut bits = if modifiers.logo() { 8 } else { NONE };
     if modifiers.command() {
         bits |= CTRL;
     }
@@ -519,11 +525,34 @@ fn modifier_bits(modifiers: Modifiers) -> u8 {
     bits
 }
 
+/// Keys Markdown's formatting shares with commands that wait while its
+/// editor is open: Italic with the Inspector, and Link with Crop.
+pub fn shares(a: Action, b: Action) -> bool {
+    [(a, b), (b, a)].into_iter().any(|pair| {
+        matches!(
+            pair,
+            (Action::Format(Format::Italic), Action::Inspector)
+                | (Action::Format(Format::Link), Action::Crop)
+        )
+    })
+}
+
 pub fn lookup(key: &Key, modifiers: Modifiers) -> Option<Action> {
+    find(key, modifiers, false)
+}
+
+/// The command a key runs in the Markdown editor, where formatting comes first.
+pub fn lookup_editing(key: &Key, modifiers: Modifiers) -> Option<Action> {
+    find(key, modifiers, true).or_else(|| lookup(key, modifiers))
+}
+
+fn find(key: &Key, modifiers: Modifiers, formats: bool) -> Option<Action> {
     let bits = modifier_bits(modifiers);
     keymap()
         .iter()
-        .find(|(binding, _)| binding.matches(key, bits))
+        .find(|(binding, action)| {
+            matches!(action, Action::Format(_)) == formats && binding.matches(key, bits)
+        })
         .map(|(_, action)| *action)
 }
 
@@ -547,6 +576,14 @@ pub fn bindings(action: Action) -> Vec<Binding> {
 impl Action {
     pub fn switches_tabs(self) -> bool {
         matches!(self, Self::NextTab | Self::PreviousTab | Self::SelectTab(_))
+    }
+
+    /// In Split View these go to the page the reader points at.
+    pub fn zooms(self) -> bool {
+        matches!(
+            self,
+            Self::ZoomIn | Self::ZoomOut | Self::ActualSize | Self::ZoomToFit | Self::FitWidth
+        )
     }
 }
 
@@ -634,6 +671,11 @@ mod tests {
 
     #[test]
     fn modifiers_must_match_exactly() {
+        assert_eq!(
+            lookup(&character("o"), Modifiers::CTRL | Modifiers::LOGO),
+            None
+        );
+        assert_eq!(lookup(&Key::Named(Named::Escape), Modifiers::LOGO), None);
         assert_eq!(lookup(&character("o"), Modifiers::empty()), None);
         assert_eq!(
             lookup(&character("o"), Modifiers::COMMAND | Modifiers::ALT),

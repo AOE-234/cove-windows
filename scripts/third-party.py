@@ -83,7 +83,7 @@ def dependencies():
         subprocess.check_output(
             ["cargo", "metadata", "--format-version", "1", "--locked",
              "--filter-platform", "x86_64-pc-windows-gnullvm",
-             "--features", "prev/public-updates,prev/mac-icons"],
+             "--features", "prev/public-updates"],
             cwd=ROOT,
         )
     )

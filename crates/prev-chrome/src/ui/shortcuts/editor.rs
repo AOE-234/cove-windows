@@ -37,11 +37,26 @@ impl ToolKey {
     }
 }
 
+/// What the Markdown editor's formatting bar and its More menu offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Bold,
+    Italic,
+    Heading,
+    List,
+    Code,
+    Quote,
+    Link,
+    Checklist,
+    Divider,
+}
+
 pub const TOOLS: &str = "Markup & Grading Tools";
 pub const READING: &str = "Reading & Navigation";
 pub const VIEW: &str = "View & Split View";
 pub const DOCUMENT: &str = "Document & Window";
-pub const GROUPS: [&str; 4] = [TOOLS, READING, VIEW, DOCUMENT];
+pub const EDITING: &str = "Markdown Editing";
+pub const GROUPS: [&str; 5] = [TOOLS, READING, VIEW, DOCUMENT, EDITING];
 
 /// One catalog for the settings file, shortcut list and collision messages.
 /// Protected actions keep their standard bindings and stay out of the editor.
@@ -160,14 +175,26 @@ catalog! {
         Action::RotateLeft, "rotate-left", "Rotate Left";
         Action::RotateRight, "rotate-right", "Rotate Right";
         Action::AdjustColor, "adjust-color", "Adjust Color";
+        Action::Sharpen, "sharpen", "Sharpen Image";
         Action::ResizeImage, "resize-image", "Resize Image";
         Action::FlipHorizontal, "flip-horizontal", "Flip Horizontal";
         Action::FlipVertical, "flip-vertical", "Flip Vertical";
         Action::InsertPagesFromFile, "insert-file", "Insert Pages from File";
         Action::InsertBlankPage, "insert-blank-page", "Insert Blank Page";
-        Action::EditMarkdown, "edit-markdown", "Edit Markdown";
         Action::CustomizeToolbar, "customize-toolbar", "Customize Toolbar";
         Action::Tips, "tips", "Cove Tips";
+    ]
+    EDITING => [
+        Action::EditMarkdown, "edit-markdown", "Edit Markdown";
+        Action::Format(Format::Bold), "format-bold", "Bold";
+        Action::Format(Format::Italic), "format-italic", "Italic";
+        Action::Format(Format::Heading), "format-heading", "Heading";
+        Action::Format(Format::List), "format-list", "List";
+        Action::Format(Format::Code), "format-code", "Code";
+        Action::Format(Format::Quote), "format-quote", "Quote";
+        Action::Format(Format::Link), "format-link", "Link";
+        Action::Format(Format::Checklist), "format-checklist", "Checklist";
+        Action::Format(Format::Divider), "format-divider", "Divider";
     ]
     "" => [
         Action::CloseWholeWindow, "close-whole-window", "Close Window";
@@ -312,7 +339,10 @@ impl Proposal {
                 return Err(format!("Reserved for {reason}. Try another key."));
             }
             let (map, _) = build(&self.keys);
-            if let Some((_, taken)) = map.iter().find(|(b, _)| *b == binding) {
+            if let Some((_, taken)) = map
+                .iter()
+                .find(|(b, a)| *b == binding && !shares(*a, *action))
+            {
                 return Err(format!(
                     "Already used by {}. Try another key.",
                     title(*taken)
@@ -338,7 +368,10 @@ pub fn validate(keys: &toml::Table) -> Result<(), String> {
     }
     let standard = defaults();
     for (i, (key, action)) in map.iter().enumerate() {
-        if map[..i].iter().any(|(other, _)| other == key) {
+        if map[..i]
+            .iter()
+            .any(|(other, taken)| other == key && !shares(*taken, *action))
+        {
             return Err(format!("{} is assigned twice.", key.label()));
         }
         if !standard.iter().any(|(k, a)| k == key && a == action)
@@ -431,7 +464,7 @@ pub fn propose(
     };
     let mut conflicts = Vec::new();
     for (b, other) in &existing {
-        if *other == action || !desired.contains(b) {
+        if *other == action || !desired.contains(b) || shares(*other, action) {
             continue;
         }
         if protected(*other) {
@@ -480,7 +513,12 @@ mod tests {
             assert_eq!(CATALOG[i].0, *a);
         }
         for (i, (key, a)) in defaults().iter().enumerate() {
-            assert!(defaults()[..i].iter().all(|(k, _)| k != key), "{a:?}");
+            assert!(
+                defaults()[..i]
+                    .iter()
+                    .all(|(k, b)| k != key || shares(*a, *b)),
+                "{a:?}"
+            );
             assert_eq!(Binding::parse(&key.label()).unwrap(), *key);
         }
         assert_eq!(resolve(&toml::Table::new(), "P"), Some(PEN));
@@ -616,6 +654,21 @@ mod tests {
             let key = Binding::record(&Key::Character(letter.into()), modifiers).unwrap();
             assert_eq!(key.label(), shown);
             assert_eq!(Binding::parse(shown).unwrap(), key);
+        }
+    }
+
+    #[test]
+    fn a_displaced_italic_shortcut_can_share_with_inspector() {
+        let italic = Action::Format(Format::Italic);
+        let keys = assign(&toml::Table::new(), italic, "J").keys;
+        let mut draft = assign(&keys, PEN, "J");
+        assert_eq!(draft.conflicts[0].1, italic);
+        let shared = Binding::parse("Cmd+I").unwrap();
+        draft.resolve_next(Some(shared.clone())).unwrap();
+        validate(&draft.keys).unwrap();
+        let map = build(&draft.keys).0;
+        for action in [italic, Action::Inspector] {
+            assert!(map.contains(&(shared.clone(), action)));
         }
     }
 }

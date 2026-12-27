@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Selectează
 markup-tool-area = Selecție dreptunghiulară
 markup-tool-highlight = Evidențiază
 markup-tool-note = Notă
@@ -40,7 +39,6 @@ markup-fill-color = Culoare umplere
 markup-text-style = Stil text
 markup-text-bold = Aldin
 markup-text-italic = Cursiv
-markup-text-box-color = Culoarea casetei
 markup-delete = Șterge
 markup-undo = Anulează
 markup-redo = Refă
@@ -381,8 +379,6 @@ export-format = Format
 export-quality = Calitate
 export-size = Dimensiune
 export-choose = Exportă…
-export-menu-export = Exportă…
-export-menu-print = Tipărește…
 export-format-webp = WebP (fără pierderi)
 export-format-unknown = imagine
 export-quality-low = Scăzută
@@ -399,7 +395,6 @@ export-stopped = exportul s-a oprit
 
 ## Image window
 
-image-marked-no-edit = Imaginile cu marcaje nu pot fi editate. Exportă imaginea ca să păstrezi marcajele sau șterge-le și închide bara de marcaje.
 image-loading-stopped = încărcarea s-a oprit
 image-reverting-stopped = revenirea s-a oprit
 image-rendering-stopped = randarea s-a oprit
@@ -562,7 +557,7 @@ error-exif-malformed = datele EXIF sunt incorecte
 error-settings-read = configurările nu pot fi citite: { $detail }
 error-settings-invalid = configurări nevalide: { $detail }
 error-remove-location = locația nu a putut fi eliminată: { $error }
-error-location-unsupported = informațiile de locație pot fi eliminate din fișiere JPEG, PNG, WebP și TIFF
+error-location-unsupported = informațiile de locație pot fi eliminate din fișiere JPEG, PNG, HEIC, WebP și TIFF
 error-xmp-unsupported = cuvintele cheie și descrierile pot fi salvate doar în fișiere JPEG, PNG și WebP
 
 ## Formats
@@ -593,8 +588,6 @@ menu-find-next = Caută următorul
 menu-find-previous = Caută anteriorul
 menu-view = Vizualizare
 menu-hide-sidebar = Ascunde bara laterală
-menu-thumbnails = Miniaturi
-menu-contents = Cuprins
 menu-notes = Evidențieri și note
 menu-bookmarks = Semne de carte
 menu-zoom-in = Mărește

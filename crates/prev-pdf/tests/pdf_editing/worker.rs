@@ -696,7 +696,7 @@ fn unreadable_short_or_lossy_saves_never_replace_the_original_file() {
         (0, nav.clone())
     );
 
-    // 2. Save that loses a note is refused before replacing the file.
+    // 2. A save that loses a note replaces nothing.
     let path = write_file(&dir, "lost_note.pdf", &nav);
     let (handle, opened) = DocumentHandle::open(Arc::new(StubSaveEngine(None)), path.clone());
     assert!(matches!(
@@ -722,7 +722,7 @@ fn unreadable_short_or_lossy_saves_never_replace_the_original_file() {
             .any(|n| n.contents == "Grade: A-")
     );
 
-    // 3. Readable save missing a new form value never reaches the writer.
+    // 3. A save without a new form value never reaches the writer.
     let path = write_file(&dir, "lost_form.pdf", &form);
     let (handle, opened) =
         DocumentHandle::open(Arc::new(StubSaveEngine(Some(form.clone()))), path.clone());
@@ -745,7 +745,7 @@ fn unreadable_short_or_lossy_saves_never_replace_the_original_file() {
             .any(|f| f.value == "95/100")
     );
 
-    // 4. Short readable save (1 page instead of 3) is refused.
+    // 4. A save short of pages is refused.
     let path = write_file(&dir, "short.pdf", &nav);
     let (handle, opened) =
         DocumentHandle::open(Arc::new(StubSaveEngine(Some(form.clone()))), path.clone());
@@ -796,7 +796,7 @@ fn a_crash_note_does_not_say_which_file_was_open() {
     assert!(!name.is_empty() && !name.contains("Ada"), "{name}");
 }
 
-/// Fails partway through insertion, or while reading the pages after a move.
+/// Fails partway through insertion, or reading the pages after a move.
 struct FailedPages;
 
 impl Engine for FailedPages {
@@ -858,9 +858,8 @@ fn after_a_page_change_that_stopped_halfway_nothing_is_written() {
         ));
         assert!(matches!(save, Err(Error::WritesStopped(WriteStop::Failed))));
 
-        // Page 1 moved to position 2 in both cases. A whole recovery
-        // copy keeps the earlier mark there and excludes the refused one,
-        // whether or not a picture was sharpened.
+        // Page 1 is now second. A whole recovery copy keeps its earlier mark,
+        // not the refused one, even with a sharpened picture.
         handle.set_figures([(0, Vec::new())].into());
         let copy = dir.path().join("recover.pdf");
         flatten(block_on(handle.export(
@@ -873,5 +872,47 @@ fn after_a_page_change_that_stopped_halfway_nothing_is_written() {
         let marks = recovered.annotations(1).unwrap();
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].contents, "Accepted");
+    }
+}
+
+/// A saved copy that has the note but not its words, or has it elsewhere, has
+/// lost what the reader wrote. Rounding of a fraction of a point has not.
+#[test]
+fn a_save_that_changed_a_notes_words_or_place_replaces_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let nav = common::navigation_fixture();
+    let graded = |words: &str, y: f32| {
+        let mut grade = note(words, y);
+        grade.id = "grade".into();
+        Edit::Add(grade, None)
+    };
+    for (name, words, y, kept) in [
+        ("same", "Grade: A-", 10.0, true),
+        ("rounded", "Grade: A-", 10.3, true),
+        ("words", "Grade: B", 10.0, false),
+        ("place", "Grade: A-", 60.0, false),
+    ] {
+        let (other, _, saved) = open_handle(&dir, &format!("{name}-saved.pdf"), &nav);
+        edit_doc(&other, 1, graded(words, y));
+        save_handle(&other, &saved);
+        let written = std::fs::read(&saved).unwrap();
+
+        let path = write_file(&dir, &format!("{name}.pdf"), &nav);
+        let engine = Arc::new(StubSaveEngine(Some(written.clone())));
+        let (handle, opened) = DocumentHandle::open(engine, path.clone());
+        flatten(block_on(opened)).unwrap();
+        edit_doc(&handle, 1, graded("Grade: A-", 10.0));
+        let writes = Arc::new(AtomicUsize::new(0));
+        let result = flatten(block_on(
+            handle.save(counting_writer(&writes, path.clone())),
+        ));
+        let on_disk = std::fs::read(&path).unwrap();
+        if kept {
+            result.unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(on_disk, written, "{name}");
+        } else {
+            assert_eq!(result, Err(Error::SavedLostNotes), "{name}");
+            assert_eq!((writes.load(Ordering::SeqCst), on_disk), (0, nav.clone()));
+        }
     }
 }

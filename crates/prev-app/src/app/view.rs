@@ -20,15 +20,11 @@ impl Prev {
         // Watchers and save timers are tasks owned by the tabs. Their messages
         // carry DocIds even when a tab is outside the active view.
         let now = std::time::Instant::now();
-        let moving = self
-            .windows
-            .values()
-            .any(|window| match &window.active_tab().content {
-                Content::Document(document) => document.wants_frames(now),
-                Content::Start(_) => false,
-            });
+        let moving = self.windows.values().any(|window| {
+            matches!(&window.active_tab().content, Content::Document(d) if d.wants_frames(now))
+        });
         let frames = if moving {
-            window::frames().map(Message::Frame)
+            window::frames().map(|_| Message::Frame)
         } else {
             Subscription::none()
         };
@@ -94,6 +90,16 @@ impl Prev {
             window::close_events().map(Message::WindowClosed),
             window::close_requests().map(Message::CloseRequested),
             event::listen_with(|event, status, id| match (latin(event), status) {
+                // Holding either key must not cycle the window or dismiss a
+                // second layer on the same physical press.
+                (
+                    Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: Key::Named(keyboard::key::Named::F11 | keyboard::key::Named::Escape),
+                        repeat: true,
+                        ..
+                    }),
+                    _,
+                ) => None,
                 (
                     Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
                     event::Status::Ignored,
@@ -185,6 +191,10 @@ impl Prev {
         }
         window.strip.defer_selection.set(
             window.choosing().is_some()
+                || window.fullscreen
+                    && window.tabs.len() > 1
+                    && self.settings.edge_split_delay.duration().is_some()
+                    && window.split_area(false).is_some()
                 || !window.fullscreen
                     && matches!(
                         &window.active_tab().content,
@@ -193,20 +203,21 @@ impl Prev {
                     ),
         );
         let strip = row.then(|| {
-            let mut pills: Vec<_> = window
-                .tabs
-                .iter()
+            let order = window.row_order();
+            let row = || order.iter().map(|&at| &window.tabs[at]);
+            let mut pills: Vec<_> = row()
                 .map(|tab| tabs::Pill {
                     doc: tab.id,
                     name: tab.content.title(),
                     folder: None,
                     closing: self.closing.contains_key(&tab.id),
                     badge: self.tab_badge(tab.id, doc),
+                    page: window.page_mark(tab.id),
                 })
                 .collect();
             tabs::distinguish(
                 &mut pills,
-                window.tabs.iter().map(|tab| match &tab.content {
+                row().map(|tab| match &tab.content {
                     Content::Document(document) => Some(document.shown_path()),
                     _ => None,
                 }),
@@ -225,7 +236,7 @@ impl Prev {
             tabs::view(
                 &window.strip,
                 pills,
-                window.active,
+                window.row_active(),
                 recents,
                 (!window.fullscreen).then_some(window.size),
                 !drop_down,
@@ -271,7 +282,7 @@ impl Prev {
         // shown, so opening one keeps the state underneath, such as the
         // scroll position.
         let full = || Element::from(space().width(Fill).height(Fill));
-        let notice = tab.notice_card();
+        let notice = window.notice();
         let card_layer = |content: Element<'static, Message>| {
             let area = window.card_area();
             container(container(content).width(area.width).height(area.height))

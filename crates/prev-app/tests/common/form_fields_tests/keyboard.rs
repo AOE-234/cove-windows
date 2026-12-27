@@ -156,3 +156,117 @@ fn tab_follows_widget_order_across_pages_and_escape_finishes_the_field() {
     let pdf = qpdf_whole_file(&path);
     assert!(!pdf.contains("(5712) Tj") && pdf.contains("(****) Tj"));
 }
+
+#[test]
+fn an_answer_is_typed_on_the_pages_own_paper() {
+    use prev::ui::reading::paper::PaperMode;
+    use prev_test_kit::rgba::{max_contrast_in_rect, wcag_contrast};
+
+    let mut app = pdf_fixture_with(900., "Review.pdf", |path| {
+        std::fs::write(path, worksheet()).unwrap()
+    });
+    prev_test_kit::load_test_fonts();
+    for (typed, view) in [("87", "score"), ("Show your work.", "comment")] {
+        press_key(&mut app, Named::Tab);
+        type_text_in_app(&mut app, typed);
+        for paper in [PaperMode::Night, PaperMode::Hearth, PaperMode::Original] {
+            app.shortcut(Action::Paper(paper));
+            finish(&mut app);
+            let canvas = app.scroller().0;
+            let viewer = app.viewer();
+            let field = viewer.edit.field.as_ref().expect("still typing").field.rect;
+            let (x, y) = viewer
+                .layout
+                .to_document(0, prev_pdf::geometry::Point::new(field.x0, field.y0))
+                .unwrap();
+            let scale = prev::pdf::layout::points_to_pixels(viewer.layout.zoom);
+            let inside_outline = iced::Rectangle {
+                x: canvas.x + x - viewer.view.x + 3.,
+                y: canvas.y + y - viewer.view.y + 3.,
+                width: field.width() * scale - 6.,
+                height: field.height() * scale - 6.,
+            };
+            let [r, g, b, _] = paper.page();
+            let (w, h, rgba) = render_app_rgba(&mut app, cove_theme(paper == PaperMode::Night));
+            let at = |x: f32, y: f32| {
+                let i = ((y * 2.) as u32 * w + (x * 2.) as u32) as usize * 4;
+                [rgba[i], rgba[i + 1], rgba[i + 2]]
+            };
+            let far = inside_outline.x + inside_outline.width - 2.;
+            assert_eq!(
+                at(far, inside_outline.y + 2.),
+                [r, g, b],
+                "{view} on {paper:?}"
+            );
+            let ink = max_contrast_in_rect(&rgba, w, h, inside_outline, [r, g, b]);
+            assert!(ink >= 7., "{view} on {paper:?}: contrast {ink}");
+            let outline = at(
+                inside_outline.x + inside_outline.width / 2.,
+                inside_outline.y - 2.,
+            );
+            assert!(
+                wcag_contrast(outline, [r, g, b]) >= 1.8,
+                "outline {outline:?} on {paper:?}"
+            );
+        }
+    }
+}
+
+fn type_and_delete_a_word_then_a_line(
+    app: &mut prev_test_kit::AppHarness,
+    words: &str,
+    last: &str,
+) {
+    let press = |named, modifiers| {
+        let mut event = named_key(named);
+        if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            modifiers: held, ..
+        }) = &mut event
+        {
+            *held = modifiers;
+        }
+        vec![event]
+    };
+    type_text_in_app(app, words);
+    app.settle(press(Named::Backspace, Modifiers::CTRL));
+    app.settle(vec![named_key(Named::Enter)]);
+    type_text_in_app(app, "Not this line");
+    app.settle(press(Named::Home, Modifiers::SHIFT));
+    app.settle(press(Named::Backspace, Modifiers::empty()));
+    type_text_in_app(app, last);
+}
+
+#[test]
+fn a_word_and_a_line_deleted_from_an_answer_and_a_note_stay_deleted_in_the_file() {
+    use prev::pdf::{markup::Tool, viewer::editing::EditMessage, window::Message as Pdf};
+    let mut app = pdf_fixture_with(900., "Review.pdf", |path| {
+        std::fs::write(path, worksheet()).unwrap()
+    });
+    let path = app.pdf().path().to_owned();
+    press_key(&mut app, Named::Tab);
+    press_key(&mut app, Named::Tab);
+    type_and_delete_a_word_then_a_line(&mut app, "Good work overall", "Units");
+    app.send_pdf(Pdf::Edit(EditMessage::SetTool(Tool::Note)));
+    let at = page_point(&mut app, 0, 480., 300.);
+    toolbar_click(&mut app, at);
+    assert!(app.viewer().edit.text.is_some());
+    type_and_delete_a_word_then_a_line(&mut app, "Show your units please", "87");
+    let mut driver = Driver::new();
+    driver.prev = app.prev;
+    driver.close_and_wait(app.id, LIMIT);
+    let fields = qpdf_fields(&path);
+    let value = |name: &str| {
+        fields
+            .iter()
+            .find(|(field, ..)| field == name)
+            .unwrap()
+            .2
+            .clone()
+    };
+    assert_eq!(
+        (value("comments").as_str(), value("score").as_str()),
+        ("Good work \nUnits", "")
+    );
+    let notes = crate::app::save_tests::notes_on_disk(&path);
+    assert_eq!(notes, ["Show your units \n87"]);
+}

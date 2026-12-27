@@ -12,7 +12,10 @@ the two and bring over by hand what helps.
 arrow keys and a press are right in Hebrew and Arabic too (`iced_graphics/src/text.rs`,
 `text/paragraph.rs`, `text/editor.rs`, `iced_widget/src/text_input.rs`). A place in a
 paragraph counts from the paragraph's start, not its line's, so words picked after a line
-break are the right ones. Tests in `src/font.rs`. Roboto Flex has no slanted letters, so
+break are the right ones. A selection in a line that mixes directions is one box for each
+run of selected letters, so the letters between them stay unshaded. `highlights` in
+`paragraph.rs` and `text/rich.rs` draws search marks on text already laid out. Tests in
+`src/font.rs`. Roboto Flex has no slanted letters, so
 those are made from the upright ones.
 
 **The one-line text box** (`iced_widget/src/text_input.rs` and `text_input/`) is Cove's
@@ -21,7 +24,9 @@ them, a double press picks one word, a long name stays where it was pressed, and
 `placeholder_align` puts the hint on the interface's side.
 
 **The text editor** (`text_editor.rs`) does the same for accents, follows a selection past
-its edge, and reads a long text back in one copy.
+its edge and scrolls there, and reads a long text back in one copy. Ctrl+Backspace and
+Ctrl+Delete take a word, Shift and a click move the end of the selection, and a drag from a
+double press goes on by whole words.
 
 **Markdown** (`markdown.rs`) is Cove's own reader over `pulldown-cmark`: every word is
 shown, indented passages, text inside HTML and words beside a picture too; simple formulas
@@ -30,14 +35,22 @@ nesting without end stays shallow.
 
 **Scrolling** (`scrollable.rs`, `scrollable/hand.rs`): the reader can lock an axis, set the
 wheel's speed, drag the page by hand, and give a new view its offset before the first
-picture. A change of modifier keys lets the content have the wheel, so that Ctrl and the
-wheel zoom at once.
+picture. A slow frame shortens the glide after a drag by hand and does not end it
+(`tests/hand_glide.rs`). A held page follows the pointer past the window's edge while the
+button is down. A change of modifier keys lets the content have the wheel, so that Ctrl and
+the wheel zoom at once.
 
 **Buttons, sliders, tooltips.** A button works out its hover and press when it is drawn, so
 one built anew on every layout still repaints, and it forgets a press it lost. A slider
-tells the end of a change made with keys or the wheel, not only the mouse. A tooltip closes
+tells the end of a change made with keys or the wheel, not only the mouse, and a press on its handle
+leaves the value as it is. A switch's knob and colors glide across in 0.12 seconds, and are
+there at once with Reduced Motion or when another setting's switch takes the place of this
+one (`tests/switch_glide.rs`). A tooltip closes
 when its control is pressed, gives way to an open menu, and once one has shown the next
 within 400 ms opens at once.
+
+**Tables** (`table.rs`): the header is square at the bottom, where the line under it runs
+the full width, and round only at the top.
 
 **Fading** (`iced_graphics/src/afterimage.rs`, with helpers in `color.rs`, `image.rs`,
 `mesh.rs` and `text.rs`): whatever is drawn can be shown at less than full strength, and

@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = เลือก
 markup-tool-area = การเลือกแบบสี่เหลี่ยม
 markup-tool-highlight = ไฮไลท์
 markup-tool-note = โน้ต
@@ -40,7 +39,6 @@ markup-fill-color = สีเติม
 markup-text-style = ลักษณะข้อความ
 markup-text-bold = ตัวหนา
 markup-text-italic = ตัวเอียง
-markup-text-box-color = สีของกล่อง
 markup-delete = ลบ
 markup-undo = เลิกทำ
 markup-redo = ทำซ้ำ
@@ -359,8 +357,6 @@ export-format = รูปแบบ
 export-quality = คุณภาพ
 export-size = ขนาด
 export-choose = ส่งออก…
-export-menu-export = ส่งออก…
-export-menu-print = พิมพ์…
 export-format-webp = WebP (ไม่สูญเสียคุณภาพ)
 export-format-unknown = รูปภาพ
 export-quality-low = ต่ำ
@@ -377,7 +373,6 @@ export-stopped = การส่งออกหยุดลง
 
 ## Image window
 
-image-marked-no-edit = รูปภาพที่มีมาร์กอัปแก้ไขไม่ได้ ส่งออกเพื่อเก็บมาร์กอัปไว้ หรือลบมาร์กอัปแล้วปิดแถบมาร์กอัป
 image-loading-stopped = การโหลดหยุดลง
 image-reverting-stopped = การย้อนกลับหยุดลง
 image-rendering-stopped = การแสดงผลหยุดลง
@@ -539,7 +534,7 @@ error-exif-malformed = ข้อมูล EXIF มีรูปแบบไม่
 error-settings-read = อ่านการตั้งค่าไม่ได้: { $detail }
 error-settings-invalid = การตั้งค่าไม่ถูกต้อง: { $detail }
 error-remove-location = ลบตำแหน่งที่ตั้งไม่ได้: { $error }
-error-location-unsupported = ลบข้อมูลตำแหน่งที่ตั้งได้จากไฟล์ JPEG, PNG, WebP และ TIFF
+error-location-unsupported = ลบข้อมูลตำแหน่งที่ตั้งได้จากไฟล์ JPEG, PNG, HEIC, WebP และ TIFF
 error-xmp-unsupported = บันทึกคำสำคัญและคำอธิบายได้เฉพาะในไฟล์ JPEG, PNG และ WebP
 
 ## Formats
@@ -570,8 +565,6 @@ menu-find-next = ค้นหาถัดไป
 menu-find-previous = ค้นหาก่อนหน้า
 menu-view = มุมมอง
 menu-hide-sidebar = ซ่อนแถบด้านข้าง
-menu-thumbnails = ภาพย่อ
-menu-contents = สารบัญ
 menu-notes = ไฮไลท์และโน้ต
 menu-bookmarks = บุ๊กมาร์ก
 menu-zoom-in = ซูมเข้า

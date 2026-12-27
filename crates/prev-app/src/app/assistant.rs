@@ -9,6 +9,8 @@ use super::{Message, Prev};
 
 pub mod panel;
 pub use panel::{Heard, Panel, PanelMessage};
+mod problems;
+pub(super) use problems::problem_text;
 
 /// Asking Windows for a key broke off.
 const STORE_STOPPED: &str = "Credential Manager stopped answering.";
@@ -91,6 +93,7 @@ pub struct ModelForm {
     pub(super) failed: Option<(String, String, Option<&'static str>)>,
     pub(super) status: Option<Result<String, String>>,
     search: u64,
+    attempt: Option<iced::widget::Id>,
 }
 
 impl Default for ModelForm {
@@ -109,6 +112,7 @@ impl Default for ModelForm {
             failed: None,
             status: None,
             search: 0,
+            attempt: None,
         }
     }
 }
@@ -150,7 +154,7 @@ pub enum ModelMessage {
     ),
     Typed(String),
     Add(String),
-    Tried(AssistantModel, Result<(), Problem>),
+    Tried(iced::widget::Id, AssistantModel, Result<(), Problem>),
     FormContext(ContextSize),
     Context(String, ContextSize),
     Use(String),
@@ -442,6 +446,8 @@ impl Prev {
                     vision: info.as_ref().and_then(|i| i.vision),
                     other: toml::Table::new(),
                 };
+                let attempt = iced::widget::Id::unique();
+                form.attempt = Some(attempt.clone());
                 form.adding = Some(id);
                 form.failed = None;
                 form.status = None;
@@ -454,10 +460,13 @@ impl Prev {
                         prev_assist::test(&choice, key.as_deref())
                     },
                     || Err(Problem::Other("The test stopped.".to_owned())),
-                    move |result| ModelMessage::Tried(model, result),
+                    move |result| ModelMessage::Tried(attempt, model, result),
                 );
             }
-            ModelMessage::Tried(model, result) => {
+            ModelMessage::Tried(attempt, model, result) => {
+                if form.attempt.as_ref() != Some(&attempt) {
+                    return Task::none();
+                }
                 form.adding = None;
                 if let Err(problem) = result {
                     let provider = form.provider;
@@ -476,11 +485,8 @@ impl Prev {
                     }
                     return Task::none();
                 }
-                form.status = Some(Ok(prev::fl!(
-                    "settings-assistant-added",
-                    model = shown_name(&model)
-                )));
-                form.typed.clear();
+                let name = shown_name(&model);
+                let clear = form.typed.trim() == model.model;
                 let added = self.change_models(|models| {
                     let id = prev::ui::assistant::unused_id(models, &model.id);
                     models.push(AssistantModel {
@@ -489,9 +495,16 @@ impl Prev {
                     });
                     id
                 });
-                if let Some(id) = added
-                    && self.settings.assistant_model.is_none()
-                {
+                let Some(id) = added else {
+                    self.model_form.status = self.settings_error.clone().map(Err);
+                    return Task::none();
+                };
+                self.model_form.status =
+                    Some(Ok(prev::fl!("settings-assistant-added", model = name)));
+                if clear {
+                    self.model_form.typed.clear();
+                }
+                if self.settings.assistant_model.is_none() {
                     self.settings.assistant_model = Some(id);
                     self.save_settings();
                 }
@@ -557,32 +570,5 @@ impl Prev {
     }
 }
 
-pub(super) fn problem_text(problem: &Problem, provider: Provider, model: &str) -> String {
-    let provider = provider_label(provider);
-    match problem {
-        Problem::ContextTooSmall => prev::fl!("assistant-problem-context", model = model),
-        Problem::Key => prev::fl!("assistant-problem-key", provider = provider),
-        Problem::RateLimited(said) if said.trim().is_empty() || said.trim() == "{}" => {
-            prev::fl!("assistant-problem-rate", provider = provider)
-        }
-        Problem::RateLimited(said) => prev::fl!(
-            "assistant-problem-rate-said",
-            provider = provider,
-            message = said.as_str()
-        ),
-        Problem::NoCredit => prev::fl!("assistant-problem-credit", provider = provider),
-        Problem::NoSuchModel => prev::fl!(
-            "assistant-problem-model",
-            provider = provider,
-            model = model
-        ),
-        Problem::Unavailable => prev::fl!("assistant-problem-unavailable", provider = provider),
-        Problem::Unreachable => prev::fl!("assistant-problem-unreachable", provider = provider),
-        Problem::Refused => prev::fl!("assistant-problem-refused", model = model),
-        Problem::Other(message) => prev::fl!(
-            "assistant-problem-other",
-            model = model,
-            message = message.as_str()
-        ),
-    }
-}
+#[cfg(test)]
+mod tests;

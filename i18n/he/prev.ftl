@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = בחירה
 markup-tool-area = בחירה מלבנית
 markup-tool-highlight = הדגשה
 markup-tool-note = פתק
@@ -40,7 +39,6 @@ markup-fill-color = צבע מילוי
 markup-text-style = סגנון טקסט
 markup-text-bold = מודגש
 markup-text-italic = נטוי
-markup-text-box-color = צבע התיבה
 markup-delete = מחיקה
 markup-undo = ביטול פעולה
 markup-redo = ביצוע חוזר
@@ -372,8 +370,6 @@ export-format = פורמט
 export-quality = איכות
 export-size = גודל
 export-choose = ייצוא…
-export-menu-export = ייצוא…
-export-menu-print = הדפסה…
 export-format-webp = WebP (ללא אובדן)
 export-format-unknown = תמונה
 export-quality-low = נמוכה
@@ -390,7 +386,6 @@ export-stopped = הייצוא הופסק
 
 ## Image window
 
-image-marked-no-edit = אי אפשר לערוך תמונות עם סימונים. כדי לשמור את הסימונים יש לייצא את התמונה, או למחוק אותם ולסגור את סרגל הסימון.
 image-loading-stopped = הטעינה הופסקה
 image-reverting-stopped = השחזור הופסק
 image-rendering-stopped = העיבוד הופסק
@@ -553,7 +548,7 @@ error-exif-malformed = נתוני ה-EXIF פגומים
 error-settings-read = לא ניתן לקרוא את ההגדרות: { $detail }
 error-settings-invalid = הגדרות לא תקינות: { $detail }
 error-remove-location = לא ניתן להסיר את המיקום: { $error }
-error-location-unsupported = אפשר להסיר פרטי מיקום רק מקובצי JPEG, PNG, WebP ו-TIFF
+error-location-unsupported = אפשר להסיר פרטי מיקום רק מקובצי JPEG, PNG, HEIC, WebP ו-TIFF
 error-xmp-unsupported = אפשר לשמור מילות מפתח ותיאורים רק בקובצי JPEG, PNG ו-WebP
 
 ## Formats
@@ -584,8 +579,6 @@ menu-find-next = חיפוש הבא
 menu-find-previous = חיפוש הקודם
 menu-view = תצוגה
 menu-hide-sidebar = הסתרת סרגל הצד
-menu-thumbnails = תמונות ממוזערות
-menu-contents = תוכן העניינים
 menu-notes = הדגשות והערות
 menu-bookmarks = סימניות
 menu-zoom-in = הגדלה

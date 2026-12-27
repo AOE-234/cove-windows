@@ -13,6 +13,7 @@ mod tiff_meta;
 pub mod xmp;
 
 pub use format::ImageFormat;
+pub use prev_heif::unpremultiply;
 
 /// Linear light, 0 to 1, as sRGB numbers have it. Anything outside is cut off.
 pub(crate) fn srgb_encode(linear: f32) -> f32 {
@@ -31,4 +32,12 @@ pub(crate) fn threads_for(pixels: usize) -> usize {
         return 1;
     }
     std::thread::available_parallelism().map_or(4, |count| count.get().min(12))
+}
+
+#[cfg(test)]
+#[test]
+fn unpremultiplies_with_rounding() {
+    let mut pixels = vec![64, 32, 0, 128, 10, 20, 30, 255, 5, 5, 5, 0];
+    unpremultiply(&mut pixels);
+    assert_eq!(pixels, vec![128, 64, 0, 128, 10, 20, 30, 255, 5, 5, 5, 0]);
 }

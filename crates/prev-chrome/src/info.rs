@@ -2,11 +2,13 @@
 //! dates, and the labeled sections they are drawn in.
 
 use std::path::Path;
+use std::time::SystemTime;
 
 use crate::{column, row};
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use iced::Element;
-use iced::widget::text;
+use iced::widget::{container, text};
+use prev_windows::system::{self, Part};
 
 use crate::ui::{self, Type, component, style};
 
@@ -33,8 +35,7 @@ pub fn file_facts(path: &Path) -> Vec<Fact> {
     if let Ok(metadata) = std::fs::metadata(path) {
         facts.push((crate::fl!("app-fact-size"), human_size(metadata.len())));
         if let Ok(modified) = metadata.modified() {
-            let modified: DateTime<Local> = modified.into();
-            facts.push((crate::fl!("app-fact-modified"), readable(&modified)));
+            facts.push((crate::fl!("app-fact-modified"), date_and_time(modified)));
         }
     }
     facts
@@ -117,11 +118,13 @@ fn wrapped<'a, Message: 'a>(value: String) -> Element<'a, Message> {
 }
 
 fn fact_row<'a, Message: 'a>(label: String, value: Element<'a, Message>) -> Element<'a, Message> {
+    let to_value_baseline = iced::padding::top(3);
     row![
-        ui::aligned_to(
+        container(ui::aligned_to(
             ui::styled(label, Type::BodySmall).style(style::on_surface_variant),
             FACT_LABEL_WIDTH,
-        ),
+        ))
+        .padding(to_value_baseline),
         value,
     ]
     .spacing(FACT_GAP)
@@ -159,13 +162,72 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-fn readable<Tz: TimeZone>(time: &DateTime<Tz>) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    time.with_timezone(&Local)
-        .format("%-d %B %Y, %H:%M")
-        .to_string()
+pub const TIME: Part = Part::Time;
+pub const WEEKDAY: Part = Part::Weekday;
+pub const DAY: Part = Part::Day;
+pub const DAY_AND_YEAR: Part = Part::DayAndYear;
+/// Some regions set the hour apart from AM and PM with it, and few fonts have it.
+const NARROW_SPACE: char = '\u{202f}';
+
+/// `part` of `time`, as this computer's region writes it.
+pub fn written(time: impl Into<SystemTime>, part: Part) -> String {
+    let at = DateTime::<Local>::from(time.into());
+    let [month, day, hour, minute] =
+        [at.month(), at.day(), at.hour(), at.minute()].map(|number| number as u16);
+    let year = at.year().clamp(0, 9999) as u16;
+    system::written([year, month, day, hour, minute], part).replace(NARROW_SPACE, " ")
+}
+
+/// Short enough for one line of an inspector.
+pub fn date_and_time(time: impl Into<SystemTime>) -> String {
+    let time = time.into();
+    format!("{}, {}", written(time, DAY_AND_YEAR), written(time, TIME))
+}
+
+/// A page's size, given in points, in the units of this computer's region first.
+pub fn page_size(width: f32, height: f32) -> String {
+    size_in(width, height, system::metric())
+}
+
+fn size_in(width: f32, height: f32, metric: bool) -> String {
+    let inches = |points: f32| {
+        let text = format!("{:.2}", points / 72.0);
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    let millimetres = |points: f32| format!("{:.0}", points / 72.0 * 25.4);
+    let (width_in, height_in) = (inches(width), inches(height));
+    let (width_mm, height_mm) = (millimetres(width), millimetres(height));
+    let both = if metric {
+        crate::fl!(
+            "pdf-inspector-page-size-value",
+            width_mm = width_mm,
+            height_mm = height_mm,
+            width_in = width_in,
+            height_in = height_in
+        )
+    } else {
+        crate::fl!(
+            "pdf-inspector-page-size-value-inches",
+            width_mm = width_mm,
+            height_mm = height_mm,
+            width_in = width_in,
+            height_in = height_in
+        )
+    };
+    // The size in brackets wraps as one piece, never in the middle.
+    match both.find('(') {
+        Some(at) => format!("{}{}", &both[..at], both[at..].replace(' ', "\u{a0}")),
+        None => both,
+    }
+}
+
+/// When a photo was taken, `YYYY-MM-DD HH:MM:SS` where it was, as a readable
+/// date and time. Other text is shown as it is.
+pub fn photo_date(raw: &str) -> String {
+    NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S")
+        .ok()
+        .and_then(|taken| Local.from_local_datetime(&taken).earliest())
+        .map_or_else(|| raw.to_owned(), date_and_time)
 }
 
 /// A PDF date, `D:YYYYMMDDHHmmSSOHH'mm'` with everything after the year
@@ -205,11 +267,11 @@ pub fn pdf_date(raw: &str) -> String {
         .and_then(chrono::FixedOffset::east_opt)
         .and_then(|zone| zone.from_local_datetime(&naive).single())
     {
-        Some(time) => Some(readable(&time)),
+        Some(time) => Some(date_and_time(time)),
         None => Local
             .from_local_datetime(&naive)
-            .single()
-            .map(|time| readable(&time)),
+            .earliest()
+            .map(date_and_time),
     };
     when(naive).unwrap_or_else(|| raw.to_owned())
 }
@@ -263,22 +325,35 @@ mod tests {
     }
 
     #[test]
+    fn pdf_dates_in_the_repeated_hour_use_the_earlier_instant() {
+        let raw = "D:20261101013000";
+        let candidates = Local.with_ymd_and_hms(2026, 11, 1, 1, 30, 0);
+        if let chrono::LocalResult::Ambiguous(first, _) = candidates {
+            assert_eq!(pdf_date(raw), date_and_time(first));
+        }
+    }
+
+    #[test]
     fn pdf_dates_become_readable() {
-        let utc = pdf_date("D:20240315143000Z");
-        let expected = readable(
-            &chrono::Utc
-                .with_ymd_and_hms(2024, 3, 15, 14, 30, 0)
-                .unwrap(),
-        );
-        assert_eq!(utc, expected);
-        let zoned = pdf_date("D:20240315143000+02'00'");
-        let expected = readable(
-            &chrono::Utc
-                .with_ymd_and_hms(2024, 3, 15, 12, 30, 0)
-                .unwrap(),
-        );
-        assert_eq!(zoned, expected);
+        let at = |hour| {
+            let time = chrono::Utc.with_ymd_and_hms(2024, 3, 15, hour, 30, 0);
+            date_and_time(time.unwrap())
+        };
+        assert_eq!(pdf_date("D:20240315143000Z"), at(14));
+        assert_eq!(pdf_date("D:20240315143000+02'00'"), at(12));
         assert!(pdf_date("D:2024").contains("2024"));
         assert_eq!(pdf_date("sometime"), "sometime");
+    }
+
+    #[test]
+    fn photo_dates_and_page_sizes_are_readable() {
+        let taken = Local.with_ymd_and_hms(2026, 12, 4, 14, 5, 0).unwrap();
+        assert_eq!(photo_date("2026-12-04 14:05:00"), date_and_time(taken));
+        assert_eq!(photo_date("unknown"), "unknown");
+
+        let direction_marks = ['\u{2068}', '\u{2069}'];
+        let size = |metric| size_in(612., 792., metric).replace(direction_marks, "");
+        assert_eq!(size(false), "8.5 × 11 in (216\u{a0}×\u{a0}279\u{a0}mm)");
+        assert_eq!(size(true), "216 × 279 mm (8.5\u{a0}×\u{a0}11\u{a0}in)");
     }
 }

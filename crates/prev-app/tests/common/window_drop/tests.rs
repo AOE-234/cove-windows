@@ -53,7 +53,7 @@ fn wait_pages(driver: &mut Driver, target: window::Id, expected: usize, msg: &st
 }
 
 fn wait_saved(driver: &mut Driver, doc: DocId) {
-    assert!(driver.run_until(LIMIT, |d| d.prev.save_state(doc) == SaveState::Saved));
+    assert!(driver.run_until_saved(LIMIT, |d| d.prev.save_state(doc) == SaveState::Saved));
 }
 
 fn wait_gone(driver: &mut Driver, win: window::Id, msg: &str) {
@@ -77,7 +77,7 @@ fn carry_tab(driver: &mut Driver, win: window::Id, doc: DocId, at: Option<Point>
     driver.send(Message::Strip(win, StripMessage::Carry { doc, at, grab }));
 }
 
-fn surface_drag(
+pub(super) fn surface_drag(
     driver: &mut Driver,
     surface: usize,
     event: prev::dnd::DragEvent,
@@ -454,6 +454,20 @@ fn svg_tab_can_join_a_pdf_by_card_or_tab_bar() {
         assert_eq!(s.driver.prev.active(s.target), Some(s.source_doc));
         assert_eq!(s.driver.tabs(s.target).len(), 2);
     }
+}
+
+#[test]
+fn a_photo_replaced_while_hovering_cannot_be_inserted_on_release() {
+    let mut s = setup("Grade.png", Some(ImageFixture::png(320, 240, [255; 4])));
+    s.move_on(s.card(true));
+    s.settle();
+    let before = std::fs::read(&s.target_path).unwrap();
+    ImageFixture::rgba(&s.source_path, 160, 120, [0, 0, 0, 255]);
+    s.let_go();
+    assert!(s.driver.prev.drop_offer(s.source_doc).is_none());
+    assert_eq!(s.pages(s.target), 1);
+    assert_eq!(std::fs::read(&s.target_path).unwrap(), before);
+    TEST_POINTER.set(None);
 }
 
 #[test]

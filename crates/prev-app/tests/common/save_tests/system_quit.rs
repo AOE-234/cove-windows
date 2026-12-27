@@ -39,6 +39,28 @@ fn clean_pdf_replies_yes_on_settle() {
     assert_eq!(std::fs::read(&path).unwrap(), old);
 }
 
+/// Return in one window's Rename must not move that file while Windows waits
+/// for another window's grade.
+#[test]
+fn a_rename_does_not_begin_while_the_mac_is_quitting_cove() {
+    let (_dir, graded) = form_in_folder();
+    let (_other, path) = form_in_folder();
+    let new = path.with_file_name("Renamed.pdf");
+    let (mut d, busy) = Driver::new().with_file(&graded);
+    let id = d.open(&path);
+    click_field(&mut d, busy, "name");
+    let release = d.block_pdf_worker(busy, LIMIT);
+    type_text(&mut d, busy, "Grade 94");
+    system_quit(&mut d);
+    assert!(d.prev.system_terminating);
+    submit_rename(&mut d, id, "Renamed");
+    d.run_for(Duration::from_millis(200));
+    assert!(path.exists() && !new.exists());
+    release();
+    expect_reply(&mut d, true);
+    assert_eq!(field_on_disk(&graded, "name").value, "Grade 94");
+}
+
 fn type_grade(d: &mut Driver, id: window::Id) {
     use iced::widget::text_editor::{Action as TextAction, Edit};
     use prev::pdf::{markup::Tool, viewer::PdfMessage};
@@ -895,13 +917,12 @@ mod update_311 {
             doc,
             M::EditAction(text_editor::Action::Edit(text_editor::Edit::Insert('!'))),
         );
-        d.send_markdown(doc, M::SaveEdit);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "exam");
         restart(&mut d, dir.path());
-        assert!(d.prev.updates.handoffs.is_empty());
-        wait_for(&mut d, "markdown saved", |_| {
-            settled(|| std::fs::read_to_string(&file)).contains('!')
-        });
-        assert_eq!(std::fs::read_to_string(&file).unwrap().len(), 5);
+        assert!(d.prev.updates.handoffs.is_empty() && !d.exited);
+        wait_for(&mut d, "note and exit", |d| d.exited);
+        assert_eq!(d.prev.updates.handoffs, [true]);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "!exam");
     }
 }
 
@@ -981,6 +1002,8 @@ mod review_319 {
         d.prev.updates.fixture(dir.path());
         ask(&mut d);
         answer(&mut d, false);
+        answer(&mut d, true); // A late second click has no question to answer.
+        assert!(!d.prev.updates.restart && !d.prev.quit_in_progress() && !d.exited);
         assert!(matches!(d.prev.updates.state, State::Ready(..)));
         d.quit_and_wait(w, LIMIT);
         assert_eq!(d.prev.updates.handoffs, [false]);
@@ -1118,10 +1141,12 @@ mod review_321 {
         let doc = d.prev.doc(id);
         let markup = |m| Image::Markup(0, m);
         d.send_image(doc, Image::ToggleMarkup);
+        // Without the photo's own page, a magnifier is not added.
         wait_for(d, "photo markup", |d| {
-            d.images(id).unwrap().markup_ready_shown()
+            let photo = d.images(id).unwrap();
+            let viewer = photo.agent_markup().and_then(|markup| markup.1);
+            photo.markup_ready_shown() && viewer.is_some_and(|v| v.markup.contains_key(&0))
         });
-        d.run_for(Duration::from_millis(400));
         d.send_image(
             doc,
             markup(pdf_window::Message::Edit(EditMessage::SetTool(tool))),
@@ -1141,7 +1166,17 @@ mod review_321 {
         ] {
             d.send_image(doc, markup(pdf_window::Message::Viewer(event)));
         }
-        d.run_for(Duration::from_millis(1500));
+        // A magnifier is added only once its picture has been drawn.
+        wait_for(d, "the mark on the photo", |d| {
+            let photo = d.images(id).unwrap();
+            photo.has_unexported_markup()
+                && !photo
+                    .agent_markup()
+                    .unwrap()
+                    .1
+                    .unwrap()
+                    .has_edits_in_flight()
+        });
     }
 
     fn export_over(d: &mut Driver, id: iced::window::Id, out: &std::path::Path) {
@@ -1170,16 +1205,17 @@ mod review_321 {
         let (mut d, id) = Driver::new().with_file(&a);
         let second = d.open(&b);
         let doc = d.prev.doc(id);
-        d.run_for(Duration::from_millis(800));
+        wait_for(&mut d, "photo", |d| d.images(id).unwrap().can_mark_up());
         d.send_image(doc, Image::StartCrop);
         d.send_image(
             doc,
             Image::Canvas(CanvasEvent::Selection(Some((100., 100., 700., 500.)))),
         );
         d.send_image(doc, Image::ApplyCrop);
-        wait_for(&mut d, "crop on disk", |_| {
-            ::image::open(&a).is_ok_and(|i| (i.width(), i.height()) == (600, 400))
-        });
+        assert!(
+            d.run_until_saved(LIMIT, |_| image_size(&a) == (600, 400)),
+            "crop on disk"
+        );
         assert_eq!(
             icc(&a).as_deref(),
             Some(DISPLAY_P3),
@@ -1212,7 +1248,7 @@ mod review_321 {
     fn review_321_magnifier_on_a_wide_photo_saves_the_photos_own_colour() {
         let (_a, a) = photo();
         let (mut d, id) = Driver::new().with_file(&a);
-        d.run_for(Duration::from_millis(800));
+        wait_for(&mut d, "photo", |d| d.images(id).unwrap().can_mark_up());
         draw(
             &mut d,
             id,

@@ -31,7 +31,8 @@ impl PdfWindow {
         {
             return Task::none();
         }
-        let Some((page, point)) = viewer.layout.hit(x, y) else {
+        // Beside a page, the menu is that page's.
+        let Some((page, point)) = viewer.layout.hit_nearest(x, y) else {
             return Task::none();
         };
         if viewer.selection().is_none()

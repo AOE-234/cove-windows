@@ -27,7 +27,6 @@ settings-version = Cove { $version }（{ $build }）
 
 ## Markup toolbar
 
-markup-tool-select = 選取
 markup-tool-area = 矩形選取
 markup-tool-highlight = 標示重點
 markup-tool-note = 附註
@@ -40,7 +39,6 @@ markup-fill-color = 填滿顏色
 markup-text-style = 文字樣式
 markup-text-bold = 粗體
 markup-text-italic = 斜體
-markup-text-box-color = 文字方塊顏色
 markup-delete = 刪除
 markup-undo = 還原
 markup-redo = 重做
@@ -343,8 +341,6 @@ export-format = 格式
 export-quality = 品質
 export-size = 大小
 export-choose = 輸出…
-export-menu-export = 輸出…
-export-menu-print = 列印…
 export-format-webp = WebP（無損）
 export-format-unknown = 影像
 export-quality-low = 低
@@ -361,7 +357,6 @@ export-stopped = 輸出已中斷
 
 ## Image window
 
-image-marked-no-edit = 含有標示的影像無法編輯。請輸出以保留標示，或刪除標示並關閉標示列。
 image-loading-stopped = 載入已中斷
 image-reverting-stopped = 回復已中斷
 image-rendering-stopped = 繪製已中斷
@@ -521,7 +516,7 @@ error-exif-malformed = EXIF 資料格式錯誤
 error-settings-read = 無法讀取設定：{ $detail }
 error-settings-invalid = 設定無效：{ $detail }
 error-remove-location = 無法移除位置：{ $error }
-error-location-unsupported = 只能從 JPEG、PNG、WebP 和 TIFF 檔案移除位置資訊
+error-location-unsupported = 只能從 JPEG、PNG、HEIC、WebP 和 TIFF 檔案移除位置資訊
 error-xmp-unsupported = 關鍵字和描述只能儲存在 JPEG、PNG 和 WebP 檔案中
 
 ## Formats
@@ -552,8 +547,6 @@ menu-find-next = 尋找下一個
 menu-find-previous = 尋找上一個
 menu-view = 檢視
 menu-hide-sidebar = 隱藏側邊欄
-menu-thumbnails = 縮覽圖
-menu-contents = 目錄
 menu-notes = 重點標示與附註
 menu-bookmarks = 書籤
 menu-zoom-in = 放大

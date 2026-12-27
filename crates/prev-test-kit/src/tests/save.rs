@@ -127,6 +127,15 @@ impl SaveDriver {
         self.drive_until(limit, &mut done)
     }
 
+    /// `run_until`, but an edit first heard about during the wait is autosaved
+    /// almost at once. One heard about before keeps the app's real pause.
+    pub fn run_until_saved(&mut self, limit: Duration, done: impl FnMut(&Self) -> bool) -> bool {
+        let usual = self.autosave.replace(Duration::from_millis(15));
+        let saved = self.run_until(limit, done);
+        self.autosave = usual;
+        saved
+    }
+
     fn drive_until(&mut self, limit: Duration, done: &mut dyn FnMut(&Self) -> bool) -> bool {
         let started = Instant::now();
         loop {

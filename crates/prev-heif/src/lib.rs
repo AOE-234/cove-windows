@@ -67,6 +67,16 @@ unsafe extern "C" {
     ) -> Status;
     fn heif_context_set_max_decoding_threads(context: *mut c_void, count: c_int);
     fn heif_context_get_number_of_top_level_images(context: *mut c_void) -> c_int;
+    fn heif_context_get_list_of_top_level_image_IDs(
+        context: *mut c_void,
+        ids: *mut u32,
+        count: c_int,
+    ) -> c_int;
+    fn heif_context_get_image_handle(
+        context: *mut c_void,
+        id: u32,
+        out: *mut *mut c_void,
+    ) -> Status;
     fn heif_context_get_primary_image_handle(context: *mut c_void, out: *mut *mut c_void)
     -> Status;
     fn heif_image_handle_release(handle: *mut c_void);
@@ -359,39 +369,84 @@ impl<'a> Picture<'a> {
     /// The camera's notes (EXIF, from its TIFF header on) and XMP, if any.
     pub fn notes(&self) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
         let (mut exif, mut xmp) = (None, None);
-        // SAFETY: the list has room for the count asked for, each buffer
-        // the size libheif gives, and the names are zero-ended.
-        unsafe {
-            let count = heif_image_handle_get_number_of_metadata_blocks(self.handle.0, null());
-            let mut ids = vec![0u32; count.max(0) as usize];
-            heif_image_handle_get_list_of_metadata_block_IDs(
-                self.handle.0,
-                null(),
-                ids.as_mut_ptr(),
-                count.max(0),
-            );
-            for id in ids {
-                let size = heif_image_handle_get_metadata_size(self.handle.0, id);
-                let mut data = vec![0u8; size];
-                let read =
-                    heif_image_handle_get_metadata(self.handle.0, id, data.as_mut_ptr().cast());
-                if size == 0 || check(read).is_err() {
-                    continue;
-                }
-                let is = |name: *const c_char, wanted: &CStr| {
-                    !name.is_null() && CStr::from_ptr(name) == wanted
-                };
-                let kind = heif_image_handle_get_metadata_type(self.handle.0, id);
-                let content = heif_image_handle_get_metadata_content_type(self.handle.0, id);
-                if is(kind, c"Exif") && exif.is_none() {
-                    exif = from_header(&data).map(<[u8]>::to_vec);
-                } else if is(content, c"application/rdf+xml") && xmp.is_none() {
-                    xmp = Some(data);
-                }
+        for note in notes(&self.handle).into_iter().flatten() {
+            match note {
+                Note::Exif(data) => _ = exif.get_or_insert(data),
+                Note::Xmp(data) => _ = xmp.get_or_insert(data),
             }
         }
         (exif, xmp)
     }
+
+    /// The notes of every picture in the file. One that cannot be read is an
+    /// error.
+    pub fn every_note(&self) -> Result<Vec<Note>, String> {
+        let mut ids = vec![0u32; self.count()];
+        let room = c_int::try_from(ids.len()).map_err(|error| error.to_string())?;
+        let mut found = Vec::new();
+        // SAFETY: the context is open and the list has the room given. Each
+        // handle is checked and freed through Owned.
+        unsafe {
+            heif_context_get_list_of_top_level_image_IDs(self.context.0, ids.as_mut_ptr(), room);
+            for id in ids {
+                let mut handle = null_mut();
+                check(heif_context_get_image_handle(
+                    self.context.0,
+                    id,
+                    &raw mut handle,
+                ))?;
+                let handle = Owned::new(handle, heif_image_handle_release)?;
+                for note in notes(&handle) {
+                    found.push(note?);
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// What a camera or program wrote about a picture.
+pub enum Note {
+    /// From its TIFF header on.
+    Exif(Vec<u8>),
+    Xmp(Vec<u8>),
+}
+
+fn notes(handle: &Owned) -> Vec<Result<Note, String>> {
+    let mut found = Vec::new();
+    // SAFETY: the handle is open, the list has room for the count asked for,
+    // each buffer the size libheif gives, and the names are zero-ended.
+    unsafe {
+        let count = heif_image_handle_get_number_of_metadata_blocks(handle.0, null());
+        let mut ids = vec![0u32; count.max(0) as usize];
+        heif_image_handle_get_list_of_metadata_block_IDs(
+            handle.0,
+            null(),
+            ids.as_mut_ptr(),
+            count.max(0),
+        );
+        for id in ids {
+            let is = |name: *const c_char, wanted: &CStr| {
+                !name.is_null() && CStr::from_ptr(name) == wanted
+            };
+            let exif = is(heif_image_handle_get_metadata_type(handle.0, id), c"Exif");
+            let content = heif_image_handle_get_metadata_content_type(handle.0, id);
+            let size = heif_image_handle_get_metadata_size(handle.0, id);
+            if size == 0 || !exif && !is(content, c"application/rdf+xml") {
+                continue;
+            }
+            let mut data = vec![0u8; size];
+            let read = heif_image_handle_get_metadata(handle.0, id, data.as_mut_ptr().cast());
+            found.push(check(read).and_then(|()| {
+                if !exif {
+                    return Ok(Note::Xmp(data));
+                }
+                let from = from_header(&data).ok_or("the camera's notes have no beginning")?;
+                Ok(Note::Exif(from.to_vec()))
+            }));
+        }
+    }
+    found
 }
 
 /// The EXIF from its TIFF header on. The distance to it comes first, but
@@ -402,7 +457,9 @@ fn from_header(data: &[u8]) -> Option<&[u8]> {
     Some(&data[at..])
 }
 
-fn unpremultiply(pixels: &mut [u8]) {
+/// tiny-skia and libheif can both supply premultiplied RGBA. Leaves
+/// transparent pixels alone (one with zero alpha is black).
+pub fn unpremultiply(pixels: &mut [u8]) {
     for pixel in pixels.as_chunks_mut::<4>().0 {
         let alpha = u16::from(pixel[3]);
         if alpha != 0 && alpha != 255 {

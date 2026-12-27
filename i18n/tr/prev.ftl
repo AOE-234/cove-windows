@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Seç
 markup-tool-area = Dikdörtgen seçim
 markup-tool-highlight = Vurgula
 markup-tool-note = Not
@@ -40,7 +39,6 @@ markup-fill-color = Dolgu rengi
 markup-text-style = Metin stili
 markup-text-bold = Kalın
 markup-text-italic = İtalik
-markup-text-box-color = Kutu rengi
 markup-delete = Sil
 markup-undo = Geri al
 markup-redo = Yinele
@@ -367,8 +365,6 @@ export-format = Biçim
 export-quality = Kalite
 export-size = Boyut
 export-choose = Dışa Aktar…
-export-menu-export = Dışa Aktar…
-export-menu-print = Yazdır…
 export-format-webp = WebP (kayıpsız)
 export-format-unknown = resim
 export-quality-low = Düşük
@@ -385,7 +381,6 @@ export-stopped = dışa aktarma durdu
 
 ## Image window
 
-image-marked-no-edit = İşaretleme içeren resimler düzenlenemez. İşaretlemeyi korumak için dışa aktarın ya da işaretlemeyi silip işaretleme çubuğunu kapatın.
 image-loading-stopped = yükleme durdu
 image-reverting-stopped = geri döndürme durdu
 image-rendering-stopped = işleme durdu
@@ -548,7 +543,7 @@ error-exif-malformed = EXIF verileri hatalı biçimlendirilmiş
 error-settings-read = ayarlar okunamıyor: { $detail }
 error-settings-invalid = geçersiz ayarlar: { $detail }
 error-remove-location = konum kaldırılamadı: { $error }
-error-location-unsupported = konum bilgisi JPEG, PNG, WebP ve TIFF dosyalarından kaldırılabilir
+error-location-unsupported = konum bilgisi JPEG, PNG, HEIC, WebP ve TIFF dosyalarından kaldırılabilir
 error-xmp-unsupported = anahtar sözcükler ve açıklamalar yalnızca JPEG, PNG ve WebP dosyalarına kaydedilebilir
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Sonrakini Bul
 menu-find-previous = Öncekini Bul
 menu-view = Görünüm
 menu-hide-sidebar = Kenar Çubuğunu Gizle
-menu-thumbnails = Küçük Resimler
-menu-contents = İçindekiler
 menu-notes = Vurgular ve Notlar
 menu-bookmarks = Yer İşaretleri
 menu-zoom-in = Yakınlaştır

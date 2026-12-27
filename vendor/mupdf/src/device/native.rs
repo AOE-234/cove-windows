@@ -234,8 +234,7 @@ struct CDevice<D> {
 
 // MuPDF invokes these callbacks with pointers borrowed for the duration of each callback. The
 // temporary Rust wrappers created here must not take ownership of those pointers, so callbacks use
-// `ManuallyDrop` to prevent Drop impls from releasing borrowed MuPDF objects. Color slices are
-// formed from `color` with the component count reported by the corresponding MuPDF colorspace.
+// `ManuallyDrop` to prevent Drop impls from releasing borrowed MuPDF objects.
 unsafe fn with_rust_device<D: NativeDevice>(dev: *mut fz_device, f: impl FnOnce(&mut D)) {
     // SAFETY: `dev` is the `base` field of a `CDevice<D>` made by `create`, and MuPDF calls these
     // callbacks one at a time, only while that device is alive.
@@ -245,6 +244,16 @@ unsafe fn with_rust_device<D: NativeDevice>(dev: *mut fz_device, f: impl FnOnce(
     // whole program. Stop it here; `replay` then fails.
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(device)));
     c_device.missed |= done.is_err();
+}
+
+/// The numbers of a color. None when MuPDF gave no color, as for a mask that
+/// says nothing about what is behind it.
+unsafe fn color_slice<'a>(color: *const f32, cs: &Colorspace) -> &'a [f32] {
+    if color.is_null() {
+        return &[];
+    }
+    // SAFETY: MuPDF passes as many numbers as the colorspace has, for the callback's duration.
+    unsafe { slice::from_raw_parts(color, cs.n() as usize) }
 }
 
 /// A C string from MuPDF as text, with any bytes that are not UTF-8
@@ -274,7 +283,6 @@ unsafe extern "C" fn fill_path<D: NativeDevice>(
     unsafe {
         with_rust_device::<D>(dev, |dev| {
             let cs = Colorspace::from_raw(color_space);
-            let cs_n = cs.n() as usize;
 
             let path = ManuallyDrop::new(Path::from_raw(path.cast_mut()));
 
@@ -283,7 +291,7 @@ unsafe extern "C" fn fill_path<D: NativeDevice>(
                 even_odd != 0,
                 ctm.into(),
                 &cs,
-                slice::from_raw_parts(color, cs_n),
+                color_slice(color, &cs),
                 alpha,
                 color_params.into(),
             );
@@ -305,7 +313,6 @@ unsafe extern "C" fn stroke_path<D: NativeDevice>(
     unsafe {
         with_rust_device::<D>(dev, |dev| {
             let cs = Colorspace::from_raw(color_space);
-            let cs_n = cs.n() as usize;
 
             let path = ManuallyDrop::new(Path::from_raw(path.cast_mut()));
             let stroke_state = StrokeState {
@@ -317,7 +324,7 @@ unsafe extern "C" fn stroke_path<D: NativeDevice>(
                 &stroke_state,
                 ctm.into(),
                 &cs,
-                slice::from_raw_parts(color, cs_n),
+                color_slice(color, &cs),
                 alpha,
                 color_params.into(),
             );
@@ -375,7 +382,6 @@ unsafe extern "C" fn fill_text<D: NativeDevice>(
     unsafe {
         with_rust_device::<D>(dev, |dev| {
             let cs = Colorspace::from_raw(color_space);
-            let cs_n = cs.n() as usize;
 
             let text = Text {
                 inner: text.cast_mut(),
@@ -385,7 +391,7 @@ unsafe extern "C" fn fill_text<D: NativeDevice>(
                 &text,
                 ctm.into(),
                 &cs,
-                slice::from_raw_parts(color, cs_n),
+                color_slice(color, &cs),
                 alpha,
                 color_params.into(),
             );
@@ -407,7 +413,6 @@ unsafe extern "C" fn stroke_text<D: NativeDevice>(
     unsafe {
         with_rust_device::<D>(dev, |dev| {
             let cs = Colorspace::from_raw(color_space);
-            let cs_n = cs.n() as usize;
 
             let text = Text {
                 inner: text.cast_mut(),
@@ -421,7 +426,7 @@ unsafe extern "C" fn stroke_text<D: NativeDevice>(
                 &stroke_state,
                 ctm.into(),
                 &cs,
-                slice::from_raw_parts(color, cs_n),
+                color_slice(color, &cs),
                 alpha,
                 color_params.into(),
             );
@@ -531,7 +536,6 @@ unsafe extern "C" fn fill_image_mask<D: NativeDevice>(
     unsafe {
         with_rust_device::<D>(dev, |dev| {
             let cs = Colorspace::from_raw(color_space);
-            let cs_n = cs.n() as usize;
 
             let img = ManuallyDrop::new(Image::from_raw(img));
 
@@ -539,7 +543,7 @@ unsafe extern "C" fn fill_image_mask<D: NativeDevice>(
                 &img,
                 ctm.into(),
                 &cs,
-                slice::from_raw_parts(color, cs_n),
+                color_slice(color, &cs),
                 alpha,
                 color_params.into(),
             );
@@ -583,13 +587,12 @@ unsafe extern "C" fn begin_mask<D: NativeDevice>(
     unsafe {
         with_rust_device::<D>(dev, |dev| {
             let cs = Colorspace::from_raw(color_space);
-            let cs_n = cs.n() as usize;
 
             dev.begin_mask(
                 area.into(),
                 luminosity != 0,
                 &cs,
-                slice::from_raw_parts(color, cs_n),
+                color_slice(color, &cs),
                 color_params.into(),
             );
         });
@@ -761,5 +764,21 @@ unsafe extern "C" fn end_metatext<D: NativeDevice>(_ctx: *mut fz_context, dev: *
         with_rust_device::<D>(dev, |dev| {
             dev.end_metatext();
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_color_is_an_empty_slice() {
+        let rgb = Colorspace::device_rgb();
+        let color = [0.25, 0.5, 0.75, 9.0];
+        // SAFETY: the second pointer has the three numbers of its colorspace.
+        unsafe {
+            assert!(color_slice(std::ptr::null(), &rgb).is_empty());
+            assert_eq!(color_slice(color.as_ptr(), &rgb), &color[..3]);
+        }
     }
 }

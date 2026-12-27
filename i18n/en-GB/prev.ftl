@@ -7,6 +7,7 @@ markup-fill-color = Fill colour
 markup-text-box-color = Back to the box’s colour
 markup-menu-color = Colour
 pdf-file-dialog-failed = Could not show the file dialogue: { $error }
+pages-insert-cancelled = Page insertion was cancelled because the document's pages changed.
 app-file-dialog-failed = Could not show the file dialogue: { $error }
 print-no-window = Could not print: no window to show the print dialogue over
 print-dialog-failed = Could not show the print dialogue: { $error }

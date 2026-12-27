@@ -336,32 +336,37 @@ impl Prev {
             && self
                 .pdf_shown_in(id)
                 .is_some_and(|p| p.drops_on_pages(at.x, at.y))
-            && matches!(self.drop_offer(doc), Some(Offer::Pdf))
+            && self
+                .tab(doc)
+                .and_then(Tab::reading_pdf)
+                .is_some_and(|pdf| pdf.viewer().is_some())
     }
 
     /// Only a single, up-to-date source can also offer page insertion.
     pub(super) fn cards_for(&self, drop: &WindowDrop) -> WindowCards {
         if drop.docs.len() == 1 {
-            if self.drop_offer(drop.doc).is_some() {
-                return WindowCards::BOTH;
-            }
             if let Some(Content::Document(Document {
                 images: Some(images),
                 ..
             })) = self.tab(drop.doc).map(|t| &t.content)
             {
+                // This runs on every move and animation frame. Only check
+                // the disk revision at release, in drop_offer.
+                let status = images.held_share_status();
+                if !status.stale
+                    && !status.draft
+                    && status.saved == status.edited
+                    && images.save_state() == SaveState::Saved
+                {
+                    return WindowCards::BOTH;
+                }
                 return WindowCards {
-                    blocked: Some(if images.share_status().stale {
-                        "File changed"
-                    } else if images.has_unexported_markup() {
-                        "Save a copy first"
-                    } else if images.is_marking_up() {
-                        "Use the saved copy"
-                    } else {
-                        "Save edits first"
-                    }),
+                    blocked: images.file_gap().map(image_window::Gap::card),
                     ..WindowCards::opens(1)
                 };
+            }
+            if matches!(self.drop_offer(drop.doc), Some(Offer::Pdf)) {
+                return WindowCards::BOTH;
             }
         }
         WindowCards::opens(drop.docs.len())
@@ -451,14 +456,10 @@ impl Prev {
         }
         let images = document.images.as_ref()?;
         // Only a file that holds everything the window shows.
-        if images.save_state() != SaveState::Saved {
-            return None;
-        }
-        let status = images.share_status();
-        if status.edited != status.saved || status.draft || status.stale {
-            return None;
-        }
-        Some(Offer::File(images.current_path().to_path_buf()))
+        images
+            .file_gap()
+            .is_none()
+            .then(|| Offer::File(images.current_path().to_path_buf()))
     }
 
     /// The PDF window `id` shows, if it shows one.

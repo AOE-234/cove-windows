@@ -5,8 +5,10 @@
 mod actions;
 mod drop_indicator;
 mod export_dialog;
+mod inserting;
 
 pub(super) use drop_indicator::drop_indicator_overlay;
+pub(super) use inserting::{ActiveInsert, PendingInsert};
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,7 +17,7 @@ use crate::{column, row};
 use iced::keyboard::Modifiers;
 use iced::widget::container;
 use iced::{Element, Fill, Point, Task};
-use prev_pdf::engine::{ExportOptions, PageDisplay, Reduce};
+use prev_pdf::engine::{ExportOptions, Marks, PageDisplay, Reduce};
 use prev_pdf::worker::flatten;
 
 use super::drag_ui::{PageOrder, PagesDragFile, SidebarStamp};
@@ -27,6 +29,7 @@ use crate::pdf::export::{self, Format};
 use crate::pdf::viewer::{PdfMessage, PdfViewer, Pick};
 use crate::ui::button::Kind as ButtonKind;
 use crate::ui::component::{self, Backdrop};
+use crate::ui::dropdown::{self, Entry};
 use crate::ui::reading::actions::PageAction;
 use crate::ui::reading::switch::{self, choice};
 use crate::ui::{self, Icon, Type, style};
@@ -96,12 +99,11 @@ pub struct ExportDialog {
     /// Only the pages selected in the sidebar.
     pub(super) selected_only: bool,
     reduce: bool,
-    /// Annotations and form fields drawn into the pages for good.
-    flatten: bool,
+    marks: Marks,
     encrypt: bool,
     password: String,
     confirm: String,
-    error: Option<String>,
+    pub(super) error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +114,7 @@ pub enum ExportMessage {
     SelectedOnly(bool),
     Reduce(bool),
     Flatten(bool),
+    Clean(bool),
     Encrypt(bool),
     Password(String),
     Confirm(String),
@@ -165,24 +168,6 @@ impl ThumbnailRows {
         }
         gap
     }
-}
-
-/// A single accepted file/image page-insertion request with its own target gap.
-pub(super) struct PendingInsert {
-    source: Option<Box<SidebarStamp>>,
-    id: u64,
-    base_map: u64,
-    gap: Option<usize>,
-    ready: Option<Result<Vec<Vec<u8>>, String>>,
-}
-
-/// An insertion currently running on the PDF worker thread.
-pub(super) struct ActiveInsert {
-    source: Option<Box<SidebarStamp>>,
-    id: u64,
-    gap: usize,
-    pages_before: usize,
-    base_map: u64,
 }
 
 impl crate::memory_budget::Cache for PdfWindow {

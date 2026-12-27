@@ -2,7 +2,7 @@ use super::*;
 
 impl Prev {
     pub(super) fn submit_rename(&mut self, id: DocId) -> Task<Message> {
-        let closing = self.closing.contains_key(&id) || self.quitting;
+        let closing = self.closing.contains_key(&id) || self.quit_in_progress();
         let share_waiting = self
             .share_wait
             .as_ref()
@@ -91,7 +91,7 @@ impl Prev {
         }
         let mut tasks = Vec::new();
         for (id, target) in waiting {
-            if self.closing.contains_key(&id) || self.quitting {
+            if self.closing.contains_key(&id) || self.quit_in_progress() {
                 tasks.push(self.with_pdf(id, pdf_window::PdfWindow::close_name_popover));
                 continue;
             }
@@ -197,10 +197,15 @@ impl Prev {
                     ));
                 }
                 if let Some(store_path) = prev_store::bookmarks::default_path() {
-                    let mut store = prev_store::bookmarks::BookmarkStore::load_from(&store_path);
-                    if store.relocate(&old_path, &new_path)
-                        && let Err(error) = store.save_to(&store_path)
-                    {
+                    let moved = prev_store::catalog_lock(&store_path).and_then(|_lock| {
+                        let mut store =
+                            prev_store::bookmarks::BookmarkStore::read_for_update(&store_path)?;
+                        if store.relocate(&old_path, &new_path) {
+                            store.save_to(&store_path)?;
+                        }
+                        Ok(())
+                    });
+                    if let Err(error) = moved {
                         notices.push(prev::fl!(
                             "rename-bookmarks-failed",
                             error = error.to_string()
@@ -208,13 +213,14 @@ impl Prev {
                     }
                 }
                 if let Some(path) = prev_store::note_folders::default_path() {
-                    let moved = prev_store::note_folders::NoteFolderStore::load_from(&path)
-                        .and_then(|mut store| {
-                            if store.relocate(&old_path, &new_path) {
-                                store.save_to(&path)?;
-                            }
-                            Ok(())
-                        });
+                    let moved = prev_store::catalog_lock(&path).and_then(|_lock| {
+                        let mut store =
+                            prev_store::note_folders::NoteFolderStore::load_from(&path)?;
+                        if store.relocate(&old_path, &new_path) {
+                            store.save_to(&path)?;
+                        }
+                        Ok(())
+                    });
                     match moved {
                         Ok(()) => pdf.reload_note_folders(),
                         Err(error) => notices.push(prev::fl!(

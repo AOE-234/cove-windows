@@ -84,25 +84,13 @@ const MAX_SIDE_PX: f32 = 3200.0;
 const MAX_AREA_PX: f64 = 8_000_000.0;
 
 fn is_effectively_blank(rgba: &[u8]) -> bool {
-    if rgba.len() < 4 {
+    let (pixels, _) = rgba.as_chunks::<4>();
+    let Some(first) = pixels.first() else {
         return true;
-    }
-    let first = &rgba[0..4];
-    // Stride by 31 pixels to catch even thin lines quickly without full-frame scan.
-    let stride = 31 * 4;
-    let mut i = 0;
-    while i + 4 <= rgba.len() {
-        let p = &rgba[i..i + 4];
-        if p[0].abs_diff(first[0]) > 14
-            || p[1].abs_diff(first[1]) > 14
-            || p[2].abs_diff(first[2]) > 14
-            || p[3].abs_diff(first[3]) > 14
-        {
-            return false;
-        }
-        i += stride;
-    }
-    true
+    };
+    let inked = |pixel: &[u8; 4]| pixel.iter().zip(first).any(|(a, b)| a.abs_diff(*b) > 14);
+    // Every 31st pixel finds most ink at once, but misses a narrow column.
+    !pixels.iter().step_by(31).any(inked) && !pixels.iter().any(inked)
 }
 
 /// The words on the page `display` draws, in page points; none on a blank
@@ -251,11 +239,9 @@ pub(super) mod tests {
         if rotate_deg == 0 {
             return pdf_bytes;
         }
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("scan.pdf");
-        std::fs::write(&path, &pdf_bytes).unwrap();
-        let engine = prev_pdf::mupdf_engine::MupdfEngine;
-        let mut doc = engine.open(&path).unwrap();
+        let mut doc = prev_pdf::mupdf_engine::MupdfEngine
+            .open_bytes(&pdf_bytes)
+            .unwrap();
         let steps = (rotate_deg.rem_euclid(360)) / 90;
         if steps > 0 {
             doc.rotate_page(0, steps).unwrap();
@@ -450,3 +436,6 @@ mod unreadable_tests {
         assert!(unreadable_patch(&native, &recognised).is_empty());
     }
 }
+
+#[cfg(test)]
+mod blank_tests;

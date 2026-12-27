@@ -1,4 +1,4 @@
-use super::item::{item, standard, stepper, tool_label};
+use super::item::*;
 use super::*;
 
 /// Builds the menu in the interface's language and puts it up. Called at
@@ -107,6 +107,7 @@ fn build() -> muda::Result<Menu> {
             &separator(),
             &item("export", fl!("menu-export"), &mut items),
             &item("export-flattened", fl!("menu-export-flattened"), &mut items),
+            &item("export-clean", fl!("menu-export-clean"), &mut items),
             &separator(),
             &item("print", fl!("menu-print"), &mut items),
         ],
@@ -396,6 +397,11 @@ fn build() -> muda::Result<Menu> {
     let left = item("rotate-left", fl!("menu-rotate-left"), &mut items);
     let right = item("rotate-right", fl!("menu-rotate-right"), &mut items);
     let crop = item("crop", fl!("menu-crop"), &mut items);
+    let sharpen = item(
+        "sharpen",
+        crate::ui::reading::sharpen::NAME.into(),
+        &mut items,
+    );
     let page_tools = Submenu::with_items(
         PAGE_TOOLS,
         true,
@@ -411,6 +417,7 @@ fn build() -> muda::Result<Menu> {
             &item("delete-pages", "Delete Pages".into(), &mut items),
             &separator(),
             &crop,
+            &sharpen,
             &item("recognize-text", "Recognize Text".into(), &mut items),
             &item("redact", fl!("pages-apply-redactions"), &mut items),
         ],
@@ -420,6 +427,7 @@ fn build() -> muda::Result<Menu> {
         true,
         &[
             &crop,
+            &sharpen,
             &item("adjust-color", fl!("menu-adjust-color"), &mut items),
             &item("resize-image", fl!("reading-resize"), &mut items),
             &separator(),
@@ -433,6 +441,7 @@ fn build() -> muda::Result<Menu> {
             &item("flip-vertical", fl!("reading-flip-vertical"), &mut items),
         ],
     )?;
+    let format = format_menu(&mut items)?;
     let markup = Submenu::new("Markup Tools", true);
     let mut entries: Vec<_> = crate::pdf::viewer::PdfViewer::markup_menu().collect();
     // Show shortcuts given to single shapes and other variants too.
@@ -491,8 +500,9 @@ fn build() -> muda::Result<Menu> {
                 modes,
                 rates,
             },
-            actions: [page_tools.clone(), page_tools, image_tools],
+            actions: [page_tools, format, image_tools],
             zoom: [zoom_in, zoom_out],
+            inspector,
             current: 0,
         })
     });

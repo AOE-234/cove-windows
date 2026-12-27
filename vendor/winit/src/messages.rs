@@ -565,15 +565,28 @@ fn onto_screen(screen: HMONITOR, area: &mut RECT) {
     if (x, y) == (0, 0) {
         return;
     }
-    for _ in 0..(to.right - to.left) + (to.bottom - to.top) {
-        area.left += x;
-        area.right += x;
-        area.top += y;
-        area.bottom += y;
-        if on(area) == screen {
-            break;
-        }
+    // Search up to the target centre, then find the first step that
+    // changes monitor. Never keep walking across the far edge.
+    let distance = |a: i32, b: i32, c: i32, d: i32| {
+        ((i64::from(a) + i64::from(b) - i64::from(c) - i64::from(d)).abs() / 2)
+            .min(i64::from(i32::MAX)) as i32
+    };
+    let dx = distance(to.left, to.right, area.left, area.right);
+    let dy = distance(to.top, to.bottom, area.top, area.bottom);
+    let moved = |step: i32| {
+        let sx = x * step.min(dx);
+        let sy = y * step.min(dy);
+        RECT { left: area.left.saturating_add(sx), right: area.right.saturating_add(sx),
+               top: area.top.saturating_add(sy), bottom: area.bottom.saturating_add(sy) }
+    };
+    let mut low = 0;
+    let mut high = (x.abs() * dx).max(y.abs() * dy);
+    if on(&moved(high)) != screen { return; }
+    while high - low > 1 {
+        let mid = low + (high - low) / 2;
+        if on(&moved(mid)) == screen { high = mid; } else { low = mid; }
     }
+    *area = moved(high);
 }
 
 fn update_modifiers(data: &WindowData, send: &impl Fn(WindowEvent)) {
@@ -716,13 +729,23 @@ fn touched(window: HWND, id: u32, pen: bool, send: &impl Fn(WindowEvent)) {
         if GetPointerFrameInfoHistory(id, &mut times, &mut fingers, ptr::null_mut()) == 0 {
             return;
         }
-        let mut list = vec![mem::zeroed::<POINTER_INFO>(); times as usize * fingers as usize];
+        let length = |rows: u32, columns: u32| (rows as usize).checked_mul(columns as usize)
+            .filter(|n| (1..=65536).contains(n));
+        let Some(capacity) = length(times, fingers) else { return; };
+        let mut list = vec![mem::zeroed::<POINTER_INFO>(); capacity];
         if GetPointerFrameInfoHistory(id, &mut times, &mut fingers, list.as_mut_ptr()) == 0 {
             return;
         }
-        let (mut count, mut second) = (0, 0);
+        let Some(used) = length(times, fingers).filter(|&n| n <= capacity) else { return; };
+        list.truncate(used);
+        static FREQUENCY: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+        let second = *FREQUENCY.get_or_init(|| {
+            let mut frequency = 0;
+            QueryPerformanceFrequency(&mut frequency);
+            frequency
+        });
+        let mut count = 0;
         QueryPerformanceCounter(&mut count);
-        QueryPerformanceFrequency(&mut second);
         let now = Instant::now();
         // The latest comes first.
         for about in list.iter().rev() {
@@ -771,9 +794,9 @@ fn touched(window: HWND, id: u32, pen: bool, send: &impl Fn(WindowEvent)) {
                 ),
                 // A driver can leave the time out.
                 at: Some(about.PerformanceCount as i64)
-                    .filter(|at| *at != 0)
+                    .filter(|at| *at > 0 && second > 0)
                     .and_then(|at| {
-                        let ago = (count - at).max(0) as f64 / second as f64;
+                        let ago = count.saturating_sub(at).max(0) as f64 / second as f64;
                         now.checked_sub(Duration::from_secs_f64(ago))
                     })
                     .unwrap_or(now),

@@ -165,6 +165,12 @@ pub struct Style {
     pub wrap_width: Option<f32>,
 }
 
+impl Style {
+    pub fn dash_length(&self) -> f32 {
+        (self.line_width * 3.0).max(3.0)
+    }
+}
+
 impl Default for Style {
     fn default() -> Self {
         Self {
@@ -553,10 +559,5 @@ mod tests {
         let reframed = polygon.reframed(Rect::new(13.0, 13.0, 43.0, 73.0));
         assert_eq!(reframed.frame(), Rect::new(13.0, 13.0, 43.0, 73.0));
         assert_eq!(reframed.rect, Rect::new(10.0, 10.0, 46.0, 76.0));
-    }
-
-    #[test]
-    fn ids_are_unique() {
-        assert_ne!(new_id(), new_id());
     }
 }

@@ -4,6 +4,7 @@ use crate::clipboard::{Format, bytes_of, memory_of};
 use std::cell::RefCell;
 use std::mem::ManuallyDrop;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::{
     COLORREF, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC,
     E_NOTIMPL, HWND, OLE_E_ADVISENOTSUPPORTED, POINT, POINTL, S_OK, SIZE,
@@ -138,6 +139,21 @@ pub enum Phase {
 /// what letting go there would do, which the pointer then shows.
 pub type Handler = fn(usize, Phase, (f64, f64), Option<(&Offer<'_>, Allowed)>) -> Effect;
 
+/// Whether only this program's own windows may take what it is dragging.
+/// Others are shown nothing in it. It can change while the drag is under way.
+static OURS_ALONE: AtomicBool = AtomicBool::new(false);
+/// Whether one of this program's own windows is looking at a drag. Other
+/// programs look only while the pointer is over them, so never at once.
+static LOOKING: AtomicBool = AtomicBool::new(false);
+
+pub fn set_ours_alone(only: bool) {
+    OURS_ALONE.store(only, Ordering::SeqCst);
+}
+
+pub fn ours_alone() -> bool {
+    OURS_ALONE.load(Ordering::SeqCst)
+}
+
 #[implement(IDropTarget)]
 struct Target {
     window: HWND,
@@ -163,6 +179,7 @@ impl Target {
             )
         };
         let data = self.data.borrow().clone();
+        LOOKING.store(true, Ordering::SeqCst);
         let does = (self.handler)(
             self.window.0 as usize,
             phase,
@@ -172,6 +189,7 @@ impl Target {
                 .as_ref()
                 .map(|offer| (offer, allowed)),
         );
+        LOOKING.store(false, Ordering::SeqCst);
         // SAFETY: as above.
         unsafe { *effect = does.code() };
         does
@@ -282,12 +300,21 @@ struct Data {
 }
 
 impl Data {
+    /// What whoever is asking may have.
+    fn shown(&self) -> &[(Format, Vec<u8>)] {
+        if ours_alone() && !LOOKING.load(Ordering::SeqCst) {
+            &[]
+        } else {
+            &self.ours
+        }
+    }
+
     fn ours(&self, wanted: &FORMATETC) -> Option<&[u8]> {
         if wanted.tymed & MEMORY == 0 {
             return None;
         }
         let found = self
-            .ours
+            .shown()
             .iter()
             .find(|(format, _)| *format == wanted.cfFormat)?;
         Some(&found.1)
@@ -296,7 +323,7 @@ impl Data {
 
 impl Drop for Data {
     fn drop(&mut self) {
-        for (_, medium) in self.theirs.get_mut().unwrap() {
+        for (_, medium) in self.theirs.get_mut().unwrap_or_else(|e| e.into_inner()) {
             // SAFETY: taken over in SetData and given back once.
             unsafe { ReleaseStgMedium(medium) };
         }
@@ -311,9 +338,18 @@ fn copy_of(medium: &STGMEDIUM) -> windows::core::Result<STGMEDIUM> {
     // SAFETY: this is the function's documented form. Both media are valid
     // for the call, which gives a medium of its own.
     unsafe {
-        let library = crate::system_library(w!("urlmon.dll"))?;
-        let copy = GetProcAddress(library, s!("CopyStgMedium")).ok_or_else(Error::from_thread)?;
-        let copy: Copy = std::mem::transmute(copy);
+        static COPY: std::sync::OnceLock<windows::core::Result<Copy>> = std::sync::OnceLock::new();
+        let copy = COPY
+            .get_or_init(|| {
+                let library = crate::system_library(w!("urlmon.dll"))?;
+                let address =
+                    GetProcAddress(library, s!("CopyStgMedium")).ok_or_else(Error::from_thread)?;
+                Ok(std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    Copy,
+                >(address))
+            })
+            .clone()?;
         let mut copied = std::mem::zeroed();
         copy(medium, &mut copied).ok()?;
         Ok(copied)
@@ -335,7 +371,7 @@ impl IDataObject_Impl for Data_Impl {
                 pUnkForRelease: ManuallyDrop::new(None),
             });
         }
-        let theirs = self.theirs.lock().unwrap();
+        let theirs = self.theirs.lock().unwrap_or_else(|e| e.into_inner());
         theirs
             .iter()
             .find(|(format, _)| {
@@ -354,9 +390,13 @@ impl IDataObject_Impl for Data_Impl {
             return DV_E_FORMATETC;
         };
         let theirs = || {
-            self.theirs.lock().unwrap().iter().any(|(format, _)| {
-                format.cfFormat == wanted.cfFormat && format.tymed & wanted.tymed != 0
-            })
+            self.theirs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|(format, _)| {
+                    format.cfFormat == wanted.cfFormat && format.tymed & wanted.tymed != 0
+                })
         };
         if self.ours(wanted).is_some() || theirs() {
             S_OK
@@ -386,7 +426,7 @@ impl IDataObject_Impl for Data_Impl {
             } else {
                 copy_of(lent)?
             };
-            let mut theirs = self.theirs.lock().unwrap();
+            let mut theirs = self.theirs.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(at) = theirs
                 .iter()
                 .position(|(known, _)| known.cfFormat == format.cfFormat)
@@ -403,14 +443,14 @@ impl IDataObject_Impl for Data_Impl {
             return Err(E_NOTIMPL.into());
         }
         let mut formats: Vec<_> = self
-            .ours
+            .shown()
             .iter()
             .map(|(format, _)| request(*format, -1, MEMORY))
             .collect();
         formats.extend(
             self.theirs
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .map(|(format, _)| *format),
         );
@@ -558,5 +598,48 @@ fn show(data: &IDataObject, picture: &Picture) -> windows::core::Result<()> {
             let _ = windows::Win32::Graphics::Gdi::DeleteObject(bitmap.into());
         }
         shown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clipboard::{FILES, TEXT};
+
+    /// Another program's window asks the same object, but never while one of
+    /// ours is looking.
+    #[test]
+    fn a_file_kept_to_ourselves_is_shown_only_to_our_own_windows() {
+        let data: IDataObject = Data {
+            ours: vec![(FILES, vec![1; 8])],
+            theirs: Mutex::default(),
+        }
+        .into();
+        let wanted = request(FILES, -1, MEMORY);
+        // SAFETY: a live object and requests, all of this thread.
+        let sees = || unsafe {
+            let listed = data.EnumFormatEtc(DATADIR_GET.0 as u32).unwrap();
+            let mut one = [FORMATETC::default()];
+            let mut count = 0;
+            let _ = listed.Next(&mut one, Some(&mut count));
+            (
+                data.QueryGetData(&wanted) == S_OK,
+                data.GetData(&wanted).is_ok(),
+                count == 1,
+            )
+        };
+        assert_eq!(sees(), (true, true, true));
+        set_ours_alone(true);
+        assert_eq!(sees(), (false, false, false));
+        LOOKING.store(true, Ordering::SeqCst);
+        assert_eq!(sees(), (true, true, true));
+        LOOKING.store(false, Ordering::SeqCst);
+        set_ours_alone(false);
+        assert_eq!(sees(), (true, true, true));
+        // SAFETY: as above.
+        assert_ne!(
+            unsafe { data.QueryGetData(&request(TEXT, -1, MEMORY)) },
+            S_OK
+        );
     }
 }

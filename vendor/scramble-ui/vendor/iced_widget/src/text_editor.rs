@@ -7,7 +7,7 @@ use crate::core::keyboard::key;
 use crate::core::layout::{self, Layout};
 use crate::core::mouse;
 use crate::core::renderer;
-use crate::core::text::editor::Editor as _;
+use crate::core::text::editor::{Direction, Editor as _};
 use crate::core::text::highlighter::{self, Highlighter};
 use crate::core::text::{self, LineHeight, Text, Wrapping};
 use crate::core::theme;
@@ -19,6 +19,7 @@ use crate::core::{
     Background, Border, Color, Element, Event, InputMethod, Length, Padding,
     Pixels, Point, Rectangle, Shell, Size, SmolStr, Theme, Vector,
 };
+use crate::text_input::value::right_to_left;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -377,6 +378,23 @@ where
         self.0.borrow().editor.copy()
     }
 
+    /// The editor steps over words by side. In a line that reads right to
+    /// left, the word before the cursor is the one on its right.
+    fn by_reading(&self, motion: Motion) -> Motion {
+        let mirrored = match motion {
+            Motion::WordLeft => Motion::WordRight,
+            Motion::WordRight => Motion::WordLeft,
+            _ => return motion,
+        };
+        let line = self.line(self.cursor().position.line);
+
+        if line.is_some_and(|line| right_to_left(&line.text)) {
+            mirrored
+        } else {
+            motion
+        }
+    }
+
     /// Returns the kind of [`LineEnding`] used for separating lines in the [`Content`].
     pub fn line_ending(&self) -> Option<LineEnding> {
         Some(self.line(0)?.ending)
@@ -415,13 +433,18 @@ where
     }
 }
 
+/// How often a drag held above or below the text scrolls it by a line.
+const DRAG_SCROLL: Duration = Duration::from_millis(50);
+
 /// The state of a [`TextEditor`].
 #[derive(Debug)]
 pub struct State<Highlighter: text::Highlighter> {
     focus: Option<Focus>,
     preedit: Option<input_method::Preedit>,
     last_click: Option<mouse::Click>,
-    drag_click: Option<mouse::click::Kind>,
+    is_dragging: bool,
+    drag_scroll_at: Option<Instant>,
+    modifiers: keyboard::Modifiers,
     partial_scroll: f32,
     last_theme: RefCell<Option<String>>,
     highlighter: RefCell<Highlighter>,
@@ -489,7 +512,9 @@ where
             focus: None,
             preedit: None,
             last_click: None,
-            drag_click: None,
+            is_dragging: false,
+            drag_scroll_at: None,
+            modifiers: keyboard::Modifiers::default(),
             partial_scroll: 0.0,
             last_theme: RefCell::default(),
             highlighter: RefCell::new(Highlighter::new(
@@ -586,6 +611,8 @@ where
 
         match event {
             Event::Window(window::Event::Unfocused) => {
+                state.is_dragging = false;
+
                 if let Some(focus) = &mut state.focus {
                     focus.is_window_focused = false;
                 }
@@ -619,6 +646,31 @@ where
                         );
                     }
                 }
+
+                let text = layout.bounds().shrink(self.padding);
+                if state.is_dragging
+                    && self.content.0.borrow().editor.bounds().height
+                        < i32::MAX as f32
+                    && let Some(position) = cursor.land().position()
+                    && !(text.y..=text.y + text.height).contains(&position.y)
+                {
+                    let next = match state.drag_scroll_at {
+                        Some(at) if *now < at => at,
+                        _ => {
+                            let lines = if position.y < text.y { -1 } else { 1 };
+                            shell.publish(on_edit(Action::Scroll { lines }));
+                            shell.publish(on_edit(Action::Drag(
+                                position - (text.position() - Point::ORIGIN),
+                            )));
+                            *now + DRAG_SCROLL
+                        }
+                    };
+                    state.drag_scroll_at = Some(next);
+                    shell.request_redraw_at(next);
+                }
+            }
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.modifiers = *modifiers;
             }
             _ => {}
         }
@@ -634,6 +686,12 @@ where
             match update {
                 Update::Click(click) => {
                     let action = match click.kind() {
+                        // Shift moves the end of the selection there is.
+                        _ if state.focus.is_some()
+                            && state.modifiers.shift() =>
+                        {
+                            Action::Drag(click.position())
+                        }
                         mouse::click::Kind::Single => {
                             Action::Click(click.position())
                         }
@@ -643,7 +701,7 @@ where
 
                     state.focus = Some(Focus::now());
                     state.last_click = Some(click);
-                    state.drag_click = Some(click.kind());
+                    state.is_dragging = true;
 
                     shell.publish(on_edit(action));
                     shell.capture_event();
@@ -652,7 +710,8 @@ where
                     shell.publish(on_edit(Action::Drag(position)));
                 }
                 Update::Release => {
-                    state.drag_click = None;
+                    state.is_dragging = false;
+                    state.drag_scroll_at = None;
                 }
                 Update::Scroll(lines) => {
                     let bounds = self.content.0.borrow().editor.bounds();
@@ -714,7 +773,7 @@ where
                         match binding {
                             Binding::Unfocus => {
                                 state.focus = None;
-                                state.drag_click = None;
+                                state.is_dragging = false;
                             }
                             Binding::Copy => {
                                 if let Some(selection) = content.selection() {
@@ -769,6 +828,25 @@ where
                             }
                             Binding::Delete => {
                                 publish(Action::Edit(Edit::Delete));
+                            }
+                            Binding::DeleteTo(motion) => {
+                                if content
+                                    .selection()
+                                    .is_none_or(|text| text.is_empty())
+                                {
+                                    publish(Action::Select(
+                                        content.by_reading(motion),
+                                    ));
+                                }
+
+                                // At an end of the text there is nothing to
+                                // select, and nothing on that side to delete.
+                                publish(Action::Edit(
+                                    match motion.direction() {
+                                        Direction::Left => Edit::Backspace,
+                                        Direction::Right => Edit::Delete,
+                                    },
+                                ));
                             }
                             Binding::Sequence(sequence) => {
                                 for binding in sequence {
@@ -880,7 +958,8 @@ where
 
         let text_bounds = bounds.shrink(self.padding);
 
-        if internal.editor.is_empty() {
+        let is_composing = state.preedit.as_ref().is_some_and(|p| !p.content.is_empty());
+        if internal.editor.is_empty() && !is_composing {
             if let Some(placeholder) = self.placeholder.clone() {
                 renderer.fill_text(
                     Text {
@@ -1037,6 +1116,8 @@ pub enum Binding<Message> {
     Backspace,
     /// Delete the next character.
     Delete,
+    /// Delete the selection or, without one, as far as the given [`Motion`].
+    DeleteTo(Motion),
     /// A sequence of bindings to execute.
     Sequence(Vec<Self>),
     /// Produce the given message.
@@ -1092,15 +1173,24 @@ impl<Message> Binding<Message> {
             }
         }
 
+        // Ctrl deletes a word.
+        let delete = |one, word| {
+            Some(if modifiers.jump() {
+                Self::DeleteTo(word)
+            } else {
+                one
+            })
+        };
+
         match modified_key.as_ref() {
             keyboard::Key::Named(key::Named::Enter) => Some(Self::Enter),
             keyboard::Key::Named(key::Named::Backspace) => {
-                Some(Self::Backspace)
+                delete(Self::Backspace, Motion::WordLeft)
             }
             keyboard::Key::Named(key::Named::Delete)
                 if text.is_none() || text.as_deref() == Some("\u{7f}") =>
             {
-                Some(Self::Delete)
+                delete(Self::Delete, Motion::WordRight)
             }
             keyboard::Key::Named(key::Named::Escape) => Some(Self::Unfocus),
             _ => {
@@ -1193,20 +1283,14 @@ impl<Message> Update<Message> {
                 mouse::Event::ButtonReleased(mouse::Button::Left) => {
                     Some(Update::Release)
                 }
-                mouse::Event::CursorMoved { .. } => match state.drag_click {
-                    Some(mouse::click::Kind::Single) => {
-                        // Also outside, or a quick move past the start of a
-                        // line would leave out its first letters.
-                        let position = cursor.land().position()?
-                            - Vector::new(
-                                bounds.x + padding.left,
-                                bounds.y + padding.top,
-                            );
+                // A drag goes on past the edges, to the line beside it.
+                mouse::Event::CursorMoved { .. } if state.is_dragging => {
+                    let text = bounds.shrink(padding).position();
 
-                        Some(Update::Drag(position))
-                    }
-                    _ => None,
-                },
+                    Some(Update::Drag(
+                        cursor.land().position()? - (text - Point::ORIGIN),
+                    ))
+                }
                 mouse::Event::WheelScrolled { delta }
                     if cursor.is_over(bounds) =>
                 {

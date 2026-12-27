@@ -207,8 +207,7 @@ pub enum RenameMove {
     },
     /// The rename was refused or failed safely; the file stays at its old path.
     Refused(String),
-    /// The file changed before or during the move: stop further writes so prev never
-    /// writes over the wrong file.
+    /// The file changed before or during the move, so nothing more is written.
     Stopped(String),
 }
 

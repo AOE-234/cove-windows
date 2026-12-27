@@ -363,7 +363,6 @@ impl<Message> PageCanvas<'_, Message> {
         // Quads draw before images within a layer, so highlights need their own.
         let mut slanted_selections: Vec<(usize, prev_pdf::geometry::Quad)> = Vec::new();
         let highlights = viewer.selection().is_some()
-            || viewer.pointed.is_some()
             || pages.iter().any(|&(page, _, _)| {
                 viewer.page_matches(page).next().is_some()
                     || (viewer.edit.tool == Tool::Select
@@ -435,32 +434,6 @@ impl<Message> PageCanvas<'_, Message> {
                                 ..Quad::default()
                             },
                             Background::Color(Color::TRANSPARENT),
-                        );
-                    }
-                    // An area an agent points at, outlined in the accent.
-                    if let Some((pointed_page, rect, _)) = viewer.pointed
-                        && pointed_page == page
-                    {
-                        let accent = theme.palette().primary;
-                        // Room around the area, and a shadow that sets the
-                        // outline off on light and dark pages alike.
-                        let bounds = to_screen(rect).expand(6.0);
-                        renderer.fill_quad(
-                            Quad {
-                                bounds,
-                                border: Border {
-                                    color: accent,
-                                    width: 4.0,
-                                    radius: 8.0.into(),
-                                },
-                                shadow: Shadow {
-                                    color: Color::from_rgba8(0, 0, 0, 0.45),
-                                    offset: iced::Vector::ZERO,
-                                    blur_radius: 10.0,
-                                },
-                                ..Quad::default()
-                            },
-                            Background::Color(Color { a: 0.15, ..accent }),
                         );
                     }
                     // Fillable form fields get a light blue tint.
@@ -537,6 +510,7 @@ impl<Message> PageCanvas<'_, Message> {
             });
         if overlays {
             let mut frame = iced::widget::canvas::Frame::new(renderer, viewport.size());
+            let mut note_words = None;
             for &(page, _, _) in &pages {
                 if let Some((_, _, Some(survivor))) = viewer.circle_lift(page)
                     && let Some(mapping) = mapping_for(page)
@@ -749,36 +723,39 @@ impl<Message> PageCanvas<'_, Message> {
                         });
                         // Once shown, the hover stays while the pointer is
                         // within the note's keep area.
-                        let shown = under.or_else(|| {
-                            let (page, id) = state.hovered_note.as_ref()?;
-                            let note = viewer
-                                .markup
-                                .get(page)?
-                                .annotations
-                                .iter()
-                                .find(|note| note.kind == Kind::Note && note.id == *id)?;
-                            let mapping = mapping_for(*page)?;
-                            NoteKeep::new(note, &mapping, viewport.size(), previews)
-                                .contains(at)
-                                .then_some((*page, note, mapping))
-                        });
-                        *state.note_keep.borrow_mut() =
-                            shown.as_ref().map(|(page, note, mapping)| {
-                                (
-                                    (*page, note.id.clone()),
-                                    NoteKeep::new(note, mapping, viewport.size(), previews),
-                                )
-                            });
-                        if let Some((page, note, mapping)) = shown {
+                        let shown =
+                            under
+                                .or_else(|| {
+                                    let (page, id) = state.hovered_note.as_ref()?;
+                                    let note =
+                                        viewer.markup.get(page)?.annotations.iter().find(
+                                            |note| note.kind == Kind::Note && note.id == *id,
+                                        )?;
+                                    let mapping = mapping_for(*page)?;
+                                    Some((*page, note, mapping))
+                                })
+                                .and_then(|(page, note, mapping)| {
+                                    let preview = previews
+                                        .then(|| note_preview(note, &mapping, viewport.size()))
+                                        .flatten();
+                                    let keep = NoteKeep::new(
+                                        note,
+                                        &mapping,
+                                        preview.as_ref().map(|(_, rect)| *rect),
+                                    );
+                                    keep.contains(at)
+                                        .then_some((page, note, mapping, preview, keep))
+                                });
+                        *state.note_keep.borrow_mut() = shown
+                            .as_ref()
+                            .map(|(page, note, _, _, keep)| ((*page, note.id.clone()), *keep));
+                        if let Some((page, note, mapping, preview, _)) = shown {
                             if !selected.is_some_and(|(at, annotation)| {
                                 at == page && annotation.id == note.id
                             }) {
                                 overlay::note_focus(&mut frame, note, &mapping, pin_color(note));
                             }
-                            if previews
-                                && let Some((snippet, pill)) =
-                                    note_preview(note, &mapping, viewport.size())
-                            {
+                            if let Some((words, pill)) = preview {
                                 let scheme = crate::ui::Scheme::of(theme);
                                 let pill_path = iced::widget::canvas::Path::rounded_rectangle(
                                     pill.position(),
@@ -792,18 +769,7 @@ impl<Message> PageCanvas<'_, Message> {
                                         .with_color(scheme.outline_variant)
                                         .with_width(1.0),
                                 );
-                                frame.fill_text(iced::widget::canvas::Text {
-                                    content: snippet,
-                                    position: iced::Point::new(pill.x + 8.0, pill.y + 6.0),
-                                    max_width: (pill.width - 16.0).max(40.0),
-                                    color: scheme.on_surface,
-                                    size: iced::Pixels(11.5),
-                                    line_height: iced::widget::text::LineHeight::Absolute(
-                                        iced::Pixels(15.0),
-                                    ),
-                                    font: crate::ui::font::TEXT,
-                                    ..Default::default()
-                                });
+                                note_words = Some((words, pill.position() + PREVIEW_PAD));
                             }
                         }
                     }
@@ -823,6 +789,14 @@ impl<Message> PageCanvas<'_, Message> {
                 );
             }
             draw_viewport_geometry(renderer, *viewport, frame.into_geometry());
+            if let Some((words, at)) = note_words {
+                let ink = crate::ui::Scheme::of(theme).on_surface;
+                let at = at + (viewport.position() - iced::Point::ORIGIN);
+                renderer.with_layer(*viewport, |renderer| {
+                    use iced::advanced::text::Renderer as _;
+                    renderer.fill_text(words, at, ink, *viewport);
+                });
+            }
         } else {
             *tree.state.downcast_ref::<State>().ink.borrow_mut() = None;
         }

@@ -18,6 +18,14 @@ pub fn rename_file(old_path: &Path, new_path: &Path, expected: Option<FileStamp>
     rename(old_path, new_path, expected, |_, _| {})
 }
 
+/// What to tell the reader about a rename that did not go through.
+pub fn rename_problem(result: RenameMove) -> Option<String> {
+    match result {
+        RenameMove::Moved { .. } => None,
+        RenameMove::Stopped(error) | RenameMove::Refused(error) => Some(error),
+    }
+}
+
 fn stamp(facts: &Facts) -> FileStamp {
     FileStamp {
         dev: facts.volume,

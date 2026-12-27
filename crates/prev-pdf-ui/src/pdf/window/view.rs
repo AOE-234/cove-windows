@@ -189,20 +189,16 @@ impl PdfWindow {
                     ];
                     let (top, floating): (Element<'_, Message>, Element<'_, Message>) =
                         if floating_top {
-                            let floating = if self.bars_shown() {
-                                ui::enter::enter(top, ui::enter::From::Offset(0.0, -1.0)).into()
-                            } else {
-                                space().into()
-                            };
-                            (space().into(), floating)
+                            let top = self.bars_shown().then(|| top.into());
+                            (space().into(), ui::reading::frame::top_strip(top))
                         } else {
                             (top.into(), space().into())
                         };
                     let secondary_strip = ui::reading::frame::top_strip(markup);
-                    let peer = comparison.as_ref().map(|c| c.peer);
+                    let beside = comparison.as_ref().map(|c| (c.peer, c.pointed));
                     let panels = self.panels_around(has_side);
                     let primary_pane = iced::widget::stack![
-                        self.canvas_beside(viewer, None, peer, self.laser_on_page(), panels),
+                        self.canvas_beside(viewer, None, self.laser_on_page(), panels),
                         if has_tabs {
                             space().into()
                         } else {
@@ -219,19 +215,19 @@ impl PdfWindow {
                             .pane
                             .order(primary_pane.into(), self.split_canvas_pane(split, panels));
                         ui::reading::split::panes(
-                            first,
-                            second,
+                            [first, second],
                             self.split_orientation,
                             self.split_ratio,
                             panels,
                             None,
+                            &self.split_controls.pointed,
                             Message::SplitResized,
                         )
                     } else {
                         primary_pane.into()
                     };
                     let reading_viewport: Element<'_, Message> =
-                        iced::widget::stack![split_area, self.page_laser_overlay(peer),]
+                        iced::widget::stack![split_area, self.page_laser_overlay(beside),]
                             .width(Fill)
                             .height(Fill)
                             .into();
@@ -240,7 +236,7 @@ impl PdfWindow {
                     let reading_viewport = laser::veil(
                         reading_viewport,
                         false,
-                        self.laser_bars(peer),
+                        self.laser_bars(beside.is_some()),
                         &self.laser,
                         None,
                     );
@@ -370,7 +366,6 @@ impl PdfWindow {
             .height(Fill);
         let (scroll, input) = track_pdf_scroll(scroll, Message::SplitViewer);
         let scroll = observe_scroll_input(scroll.into(), input);
-        let scroll = laser::note_bars(scroll, laser::READING, &self.split_bars);
         ui::probe::probe(scroll, &self.split_canvas_bounds)
     }
 
@@ -379,7 +374,7 @@ impl PdfWindow {
         viewer: &'a PdfViewer,
         backdrop: Option<Color>,
     ) -> Element<'a, Message> {
-        self.canvas_beside(viewer, backdrop, None, self.laser_on_page(), 0)
+        self.canvas_beside(viewer, backdrop, self.laser_on_page(), 0)
     }
 
     /// Which panels and rows stand around the pages. When one comes or goes
@@ -396,7 +391,6 @@ impl PdfWindow {
         &'a self,
         viewer: &'a PdfViewer,
         backdrop: Option<Color>,
-        peer: Option<&'a PdfWindow>,
         laser_active: bool,
         panels: u8,
     ) -> Element<'a, Message> {
@@ -405,7 +399,6 @@ impl PdfWindow {
             .laser_active(laser_active);
         if !self.image_mode {
             canvas.on_context = Some(|x, y| Message::ContextMenu { x, y });
-            canvas.pinch_peer = peer.map(|p| &p.canvas_bounds);
         }
         canvas.wheel_speed = self.reading.wheel_speed();
         if let Some(color) = backdrop {
@@ -503,10 +496,8 @@ impl PdfWindow {
         if let Some(overlay) = self.drop_overlay() {
             return iced::widget::stack![scroll, editors, overlay].into();
         }
-        if let Some(pill) = pill.map(|geom| self.selection_pill_overlay(geom)) {
-            return iced::widget::stack![scroll, editors, pill].into();
-        }
-        iced::widget::stack![scroll, editors].into()
+        let pill = pill.map(|geom| self.selection_pill_overlay(geom));
+        iced::widget::stack![scroll, editors, ui::selection_pill::place_for(pill)].into()
     }
 }
 

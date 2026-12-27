@@ -39,6 +39,7 @@ toml = "1"
 unicode-segmentation = "1"
 prev-image.workspace = true
 prev-pdf.workspace = true
+prev-sharpen = { path = "../prev-sharpen" }
 prev-store.workspace = true
 futures-timer = "3"
 winit = { version = "0.30", default-features = false }

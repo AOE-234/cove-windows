@@ -12,6 +12,7 @@ pub struct FolderSwitches {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MenuState {
     pub has_window: bool,
+    pub fullscreen: bool,
     pub folder_bar: Option<FolderMode>,
     pub folder_edge: Option<FolderEdge>,
     /// Folder Options' switches while a folder is open.
@@ -46,6 +47,7 @@ pub struct MenuState {
     pub notes: bool,
     pub bookmarks: bool,
     pub zoom: bool,
+    pub peer_zoom: Option<bool>,
     pub reading: Reading,
     pub horizontal: bool,
     pub inspector: bool,
@@ -60,6 +62,7 @@ pub struct MenuState {
     /// A picture is in front, so Tools ▸ Page Tools reads Image Tools.
     pub backdrop: Option<CanvasBackdrop>,
     pub markdown_width: Option<bool>,
+    pub formatting: bool,
     pub hand: bool,
     pub active_tool: Option<shortcuts::ToolKey>,
     pub split_active: Option<SplitOrientation>,
@@ -181,7 +184,7 @@ impl MenuState {
             "revert-to" => self.revert_to,
             "move-to-trash" => self.trash,
             "export" => self.export,
-            "export-flattened" => self.export && self.two_pages.is_some(),
+            "export-flattened" | "export-clean" => self.export && self.two_pages.is_some(),
             "print" => self.print,
             "undo" => self.edits.undo.is_some(),
             "redo" => self.edits.redo.is_some(),
@@ -201,7 +204,7 @@ impl MenuState {
             "notes" => self.notes,
             "bookmarks" => self.bookmarks,
             "zoom-in" | "zoom-out" | "larger-text" | "smaller-text" | "actual-size"
-            | "image-fit" | "zoom-to-fit" | "fit-width" => self.zoom && !self.reading.locks.zoom,
+            | "image-fit" | "zoom-to-fit" | "fit-width" => self.peer_zoom.unwrap_or(self.zoom),
             "inspector" => self.inspector,
             "slideshow" => self.slideshow,
             "laser-pointer" => self.laser_pointer,
@@ -243,7 +246,9 @@ impl MenuState {
             "insert-file" | "insert-blank-page" => self.insert_pages,
             "recognize-text" => self.recognize_text,
             "adjust-color" => self.adjust_color,
+            "sharpen" => self.recognize_text || self.adjust_color,
             "tips" => self.tips,
+            _ if id.starts_with("format-") => self.formatting,
             _ => self.has_window,
         }
     }
@@ -305,6 +310,7 @@ pub fn sync_menu_state(state: MenuState) {
             && let Err(error) = groups
                 .select(state.format())
                 .and_then(|()| groups.split.refresh(state))
+                .and_then(|()| groups.show_inspector_key(state.formatting))
         {
             eprintln!("Could not update the reading menus: {error}");
         }
@@ -345,6 +351,8 @@ pub fn sync_menu_state(state: MenuState) {
                 "bookmark" if state.bookmarked => Some(crate::fl!("menu-remove-bookmark")),
                 "bookmark" => Some(crate::fl!("menu-bookmark")),
                 "export" => Some(state.export_title()),
+                "full-screen" if state.fullscreen => Some(crate::fl!("menu-exit-full-screen")),
+                "full-screen" => Some(crate::fl!("menu-full-screen")),
                 "thumbnails" => Some(state.thumbnails_title()),
                 _ => None,
             };

@@ -209,7 +209,7 @@ impl Prev {
                 }
                 let edited = matches!(
                     &window.active_tab().content,
-                    Content::Document(Document { markdown: Some(md), .. }) if md.has_unsaved_edits()
+                    Content::Document(document) if document.has_unsaved_edits()
                 );
                 if window.last_edited != Some((surface, edited)) {
                     prev::menu::set_document_edited(surface, edited);
@@ -265,6 +265,7 @@ impl Prev {
                     .notice
                     .as_deref()
                     .into_iter()
+                    .chain(doc.and_then(Document::zoom_notice))
                     .chain(doc.and_then(|d| d.pdf.as_ref()?.notice()))
                     .chain(doc.and_then(|d| d.markdown.as_ref()?.notice()))
                     .chain(
@@ -321,6 +322,11 @@ impl Prev {
             tab.notice = None;
         }
         if let Content::Document(document) = &mut tab.content {
+            if document.zoom_notice() == Some(notice)
+                && let Some(reading) = document.reading_mut()
+            {
+                reading.zoom_notice = false;
+            }
             document.dismiss_notice(notice);
         }
     }

@@ -1,9 +1,11 @@
 //! One single-line Rename card for every reader. The PDF document worker
-//! supplies its own file identity after saving; direct moves use the stamp from open.
+//! supplies its own file identity after saving; the other readers give theirs
+//! when the name is submitted.
 use super::{self as bar, document as doc};
 use iced::widget::{Id, column, container, row, text, text_input};
 use iced::{Color, Element, Fill, Task, Theme};
 use prev_pdf::worker::{FileStamp, RenameMove};
+use prev_store::atomic::FileIdentity;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,13 +15,8 @@ pub enum RenamePhase {
     Renaming { target: PathBuf },
 }
 
-pub struct StampedName {
+pub struct RenameController {
     draft: String,
-    stamp: Option<FileStamp>,
-}
-
-pub struct RenameController<T = StampedName> {
-    pub content: T,
     pub phase: RenamePhase,
     pub error: Option<String>,
 }
@@ -64,21 +61,14 @@ impl RenameController {
             *slot = None;
             return Task::none();
         }
-        let path = path();
-        let name = filename(path);
-        let controller = Self::editing(StampedName {
-            draft: name.to_owned(),
-            stamp: FileStamp::of_path(path).ok(),
-        });
-        *slot = Some(controller);
+        let name = filename(path());
+        *slot = Some(Self::named(name));
         doc::focus_name_stem(id, name)
     }
-}
 
-impl<T> RenameController<T> {
-    fn editing(content: T) -> Self {
+    pub fn named(text: &str) -> Self {
         Self {
-            content,
+            draft: text.to_owned(),
             phase: RenamePhase::Editing,
             error: None,
         }
@@ -182,20 +172,12 @@ fn field_style(t: &Theme, read_only: bool) -> text_input::Style {
 }
 
 impl RenameController {
-    /// A name the PDF worker renames, so it carries no stamp from open.
-    pub fn named(text: &str) -> Self {
-        Self::editing(StampedName {
-            draft: text.to_owned(),
-            stamp: None,
-        })
-    }
-
     pub fn draft(&self) -> &str {
-        &self.content.draft
+        &self.draft
     }
 
     pub fn target(&self, path: &Path) -> Result<Option<PathBuf>, String> {
-        destination(path, &self.content.draft, filename(path))
+        destination(path, &self.draft, filename(path))
     }
 
     /// File names are one line: a pasted line break is dropped.
@@ -203,7 +185,7 @@ impl RenameController {
         if let Some(name) = slot
             && name.phase == RenamePhase::Editing
         {
-            name.content.draft = value
+            name.draft = value
                 .chars()
                 .filter(|c| !matches!(c, '\r' | '\n'))
                 .collect();
@@ -213,22 +195,31 @@ impl RenameController {
 
     /// Called only after the owning window has checked sharing and pending edits.
     /// Only a started move reserves a target or increments a window's task count.
+    /// `opened` is the file as this window read or last wrote it: whatever else
+    /// has its name by now is not renamed.
     pub fn submit<M: Send + 'static>(
         slot: &mut Option<Self>,
         path: &Path,
+        opened: Option<FileIdentity>,
         done: impl FnOnce(PathBuf, RenameMove) -> M + Send + 'static,
     ) -> Result<Option<Task<M>>, String> {
         let Some(name) = slot.as_mut().filter(|n| n.phase == RenamePhase::Editing) else {
             return Ok(None);
         };
-        let Some(target) = destination(path, &name.content.draft, filename(path))? else {
+        let Some(target) = destination(path, &name.draft, filename(path))? else {
             *slot = None;
             return Ok(None);
         };
         name.transition(RenamePhase::Renaming {
             target: target.clone(),
         });
-        let stamp = name.content.stamp;
+        let stamp = opened.map(|file| FileStamp {
+            len: file.len,
+            dev: file.dev,
+            ino: file.ino,
+            mtime_sec: file.mtime_sec,
+            mtime_nsec: file.mtime_nsec,
+        });
         let from = path.to_owned();
         let requested = from.clone();
         Ok(Some(Task::perform(
@@ -251,7 +242,7 @@ impl RenameController {
         on_reveal: M,
     ) -> Element<'a, M> {
         let saving = self.phase != RenamePhase::Editing;
-        let draft = &self.content.draft;
+        let draft = &self.draft;
         let mut input = text_input(&crate::fl!("reading-rename-file"), draft)
             .id(input_id)
             .size(13)

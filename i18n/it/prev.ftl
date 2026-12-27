@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Seleziona
 markup-tool-area = Selezione rettangolare
 markup-tool-highlight = Evidenzia
 markup-tool-note = Nota
@@ -40,7 +39,6 @@ markup-fill-color = Colore riempimento
 markup-text-style = Stile testo
 markup-text-bold = Grassetto
 markup-text-italic = Corsivo
-markup-text-box-color = Colore del riquadro
 markup-delete = Elimina
 markup-undo = Annulla
 markup-redo = Ripeti
@@ -367,8 +365,6 @@ export-format = Formato
 export-quality = Qualità
 export-size = Dimensioni
 export-choose = Esporta…
-export-menu-export = Esporta…
-export-menu-print = Stampa…
 export-format-webp = WebP (senza perdita)
 export-format-unknown = immagine
 export-quality-low = Bassa
@@ -385,7 +381,6 @@ export-stopped = l'esportazione si è interrotta
 
 ## Image window
 
-image-marked-no-edit = Le immagini con markup non si possono modificare. Esporta per conservare il markup, oppure eliminalo e chiudi la barra Markup.
 image-loading-stopped = il caricamento si è interrotto
 image-reverting-stopped = il ripristino si è interrotto
 image-rendering-stopped = l'elaborazione si è interrotta
@@ -548,7 +543,7 @@ error-exif-malformed = i dati EXIF non sono validi
 error-settings-read = impossibile leggere le impostazioni: { $detail }
 error-settings-invalid = impostazioni non valide: { $detail }
 error-remove-location = impossibile rimuovere la posizione: { $error }
-error-location-unsupported = le informazioni sulla posizione si possono rimuovere dai file JPEG, PNG, WebP e TIFF
+error-location-unsupported = le informazioni sulla posizione si possono rimuovere dai file JPEG, PNG, HEIC, WebP e TIFF
 error-xmp-unsupported = parole chiave e descrizioni si possono salvare solo nei file JPEG, PNG e WebP
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Trova successivo
 menu-find-previous = Trova precedente
 menu-view = Visualizza
 menu-hide-sidebar = Nascondi barra laterale
-menu-thumbnails = Miniature
-menu-contents = Indice
 menu-notes = Evidenziazioni e note
 menu-bookmarks = Segnalibri
 menu-zoom-in = Ingrandisci

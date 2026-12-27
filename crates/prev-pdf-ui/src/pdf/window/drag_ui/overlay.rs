@@ -288,6 +288,7 @@ impl DropCard {
                 .into()
         };
         let card = container(content)
+            .clip(true)
             .width(card_w)
             .height(card_h)
             .center_y(card_h)
@@ -346,6 +347,7 @@ fn drop_hint_pill<'a, M: 'a>(hint: String, room: f32, fade: Fade) -> iced::Eleme
             }),
     )
     .height(DROP_FOOTER_HEIGHT)
+    .clip(true)
     .max_width(room)
     .padding([0.0, DROP_HINT_PADDING])
     .align_y(Center)
@@ -576,7 +578,7 @@ impl PdfWindow {
         let both = if hover.page_count.is_some() {
             WindowCards::ADD_ONLY
         } else {
-            cards.unwrap_or(WindowCards::files(hover.file_count))
+            cards.unwrap_or_else(|| self.file_cards(hover.file_count))
         };
         use crate::ui::{self, reading as bar};
         use iced::Center;
@@ -677,7 +679,16 @@ impl PdfWindow {
             card.view(
                 "doc.badge.plus",
                 title(["Add to This PDF", "Add to PDF"]),
-                both.blocked.map(str::to_owned).unwrap_or(files_label),
+                both.blocked
+                    .map(|reason| {
+                        fitting_line(
+                            &[reason.to_owned(), "Can't add".to_owned()],
+                            card.line_size,
+                            ui::font::TEXT,
+                            card.line_room(),
+                        )
+                    })
+                    .unwrap_or(files_label),
                 look(CanvasDropCard::AddToThisPdf),
                 both.blocked.is_some(),
             ),

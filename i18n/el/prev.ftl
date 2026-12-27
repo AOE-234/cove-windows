@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Επιλογή
 markup-tool-area = Ορθογώνια επιλογή
 markup-tool-highlight = Επισήμανση
 markup-tool-note = Σημείωση
@@ -40,7 +39,6 @@ markup-fill-color = Χρώμα γεμίσματος
 markup-text-style = Στιλ κειμένου
 markup-text-bold = Έντονα
 markup-text-italic = Πλάγια
-markup-text-box-color = Χρώμα πλαισίου
 markup-delete = Διαγραφή
 markup-undo = Αναίρεση
 markup-redo = Επανάληψη
@@ -367,8 +365,6 @@ export-format = Μορφή
 export-quality = Ποιότητα
 export-size = Μέγεθος
 export-choose = Εξαγωγή…
-export-menu-export = Εξαγωγή…
-export-menu-print = Εκτύπωση…
 export-format-webp = WebP (χωρίς απώλειες)
 export-format-unknown = εικόνα
 export-quality-low = Χαμηλή
@@ -385,7 +381,6 @@ export-stopped = η εξαγωγή διακόπηκε
 
 ## Image window
 
-image-marked-no-edit = Δεν είναι δυνατή η επεξεργασία εικόνων με σήμανση. Εξαγάγετε την εικόνα για να κρατήσετε τη σήμανση ή διαγράψτε τη σήμανση και κλείστε τη γραμμή σήμανσης.
 image-loading-stopped = η φόρτωση διακόπηκε
 image-reverting-stopped = η επαναφορά διακόπηκε
 image-rendering-stopped = η απόδοση διακόπηκε
@@ -548,7 +543,7 @@ error-exif-malformed = τα δεδομένα EXIF είναι κατεστραμ�
 error-settings-read = δεν είναι δυνατή η ανάγνωση των ρυθμίσεων: { $detail }
 error-settings-invalid = μη έγκυρες ρυθμίσεις: { $detail }
 error-remove-location = δεν ήταν δυνατή η αφαίρεση της τοποθεσίας: { $error }
-error-location-unsupported = οι πληροφορίες τοποθεσίας μπορούν να αφαιρεθούν από αρχεία JPEG, PNG, WebP και TIFF
+error-location-unsupported = οι πληροφορίες τοποθεσίας μπορούν να αφαιρεθούν από αρχεία JPEG, PNG, HEIC, WebP και TIFF
 error-xmp-unsupported = οι λέξεις-κλειδιά και οι περιγραφές μπορούν να αποθηκευτούν μόνο σε αρχεία JPEG, PNG και WebP
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Εύρεση επόμενου
 menu-find-previous = Εύρεση προηγούμενου
 menu-view = Προβολή
 menu-hide-sidebar = Απόκρυψη πλαϊνής στήλης
-menu-thumbnails = Μικρογραφίες
-menu-contents = Πίνακας περιεχομένων
 menu-notes = Επισημάνσεις και σημειώσεις
 menu-bookmarks = Σελιδοδείκτες
 menu-zoom-in = Μεγέθυνση

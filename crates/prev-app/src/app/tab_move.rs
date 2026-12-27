@@ -71,15 +71,25 @@ impl Prev {
         from: iced::Point,
         to: iced::Point,
     ) -> Task<Message> {
-        // A full-screen window may fill its own vacant side. No tab may
-        // detach or move across windows in full screen.
-        if let Some(win) = self.windows.get(&id).filter(|w| w.fullscreen) {
-            return match win.vacant_at(to) {
-                Some(ticket) if self.locate(doc).is_some_and(|(owner, _)| owner == id) => {
-                    self.fill_pane(ticket, doc)
+        // A full-screen window can split its own tabs but never detach one.
+        if let Some(win) = self.windows.get_mut(&id).filter(|w| w.fullscreen) {
+            let indicated = win.file_split.take();
+            win.drag_rails = false;
+            let vacant = win.vacant_at(to);
+            if self.locate(doc).is_none_or(|(owner, _)| owner != id) || self.window_busy(id) {
+                return Task::none();
+            }
+            if let Some(hold) = indicated {
+                let edge = self.own_split_edge(id, doc, to);
+                if let Some(edge) = edge
+                    && hold.ready(Some(edge), Some(doc), paired::edge_now())
+                {
+                    return self.split_carried_tab(id, doc, edge);
                 }
-                _ => Task::none(),
-            };
+            } else if let Some(ticket) = vacant {
+                return self.fill_pane(ticket, doc);
+            }
+            return Task::none();
         }
         // Let go on a card another PDF window shows for it: it
         // does what the card says.
@@ -185,8 +195,9 @@ impl Prev {
                     .or_else(|| {
                         window
                             .strip
-                            .drop_index(local, window.tabs.len(), window.active)
-                    });
+                            .drop_index(local, window.tabs.len(), window.row_active())
+                    })
+                    .map(|slot| window.row_place(slot));
                 self.move_tab(doc, Destination::Window(target, index))
             }
             // Only the centre card or a release out on the
@@ -194,7 +205,8 @@ impl Prev {
             Under::Own | Under::Nothing => {
                 // The new window's top bar is under the pointer, as far in
                 // from its left as the tab was in from the old window's.
-                let grab = iced::Vector::new(from.x.clamp(0.0, source.size.width), GRAB_TOP);
+                let grab = iced::Vector::new(from.x.clamp(0.0, source.size.width), GRAB_TOP)
+                    * source.screen_scale();
                 let corner = screen.map(|at| {
                     // Not above the main screen's top, unless it was let go
                     // on a screen that stands above it.
@@ -222,7 +234,15 @@ impl Prev {
         grab: iced::Vector,
     ) -> Task<Message> {
         if self.windows.get(&id).is_some_and(|w| w.fullscreen) {
-            return Task::none();
+            let show = at.is_some()
+                && !self.window_busy(id)
+                && self.windows[&id].edge_companion(doc).is_some();
+            let edge = at
+                .filter(|_| show)
+                .and_then(|point| self.own_split_edge(id, doc, point));
+            let win = self.windows.get_mut(&id).unwrap();
+            win.drag_rails = show;
+            return win.track_edge(id, edge, Some(doc), self.settings.edge_split_delay);
         }
         let screen = at.and_then(|at| self.windows.get(&id)?.on_screen(at));
         // One hit test for the row, page cards and split rails on this
@@ -233,7 +253,12 @@ impl Prev {
                 if self.locate(doc).is_some_and(|(owner, _)| owner == id)
                     && self.can_move_tab(doc) =>
             {
-                Some((target, local.x - grab.x))
+                Some((
+                    target,
+                    local.x
+                        - grab.x * self.windows[&id].screen_scale()
+                            / self.windows[&target].screen_scale(),
+                ))
             }
             _ => None,
         };
@@ -720,6 +745,7 @@ impl Prev {
         if self.focused == Some(id) {
             self.focused = self.focus_order.last().copied();
         }
+        self.window_alphas.remove(&id);
         prev_frame_timing::remove(id);
         if let Some(surface) = window.surface {
             prev::dnd::clear_file_badge(surface);

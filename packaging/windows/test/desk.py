@@ -5,6 +5,7 @@ import ctypes
 import statistics
 import subprocess
 import time
+from contextlib import ExitStack
 from ctypes import wintypes as w
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from PIL import Image, ImageChops, ImageGrab
 user = ctypes.WinDLL("user32", use_last_error=True)
 dwm = ctypes.WinDLL("dwmapi")
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel.CloseHandle.argtypes = [w.HANDLE]
+kernel.LocalFree.argtypes = [ctypes.c_void_p]
 user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 
 
@@ -81,9 +84,11 @@ def wheel(units: int, count: int = 1, gap: float = 0.05) -> None:
 
 
 class PointerInfo(ctypes.Structure):
-    _fields_ = [("kind", w.DWORD), ("id", w.DWORD), ("frame", w.DWORD), ("flags", w.DWORD), ("device", w.HANDLE), ("window", w.HWND)]
-    _fields_ += [("at", w.POINT), ("fine", w.POINT), ("raw", w.POINT), ("fine_raw", w.POINT), ("time", w.DWORD), ("history", w.DWORD)]
-    _fields_ += [("data", w.INT), ("keys", w.DWORD), ("count", ctypes.c_uint64), ("change", ctypes.c_int)]
+    _fields_ = [
+        ("kind", w.DWORD), ("id", w.DWORD), ("frame", w.DWORD), ("flags", w.DWORD), ("device", w.HANDLE), ("window", w.HWND),
+        ("at", w.POINT), ("fine", w.POINT), ("raw", w.POINT), ("fine_raw", w.POINT), ("time", w.DWORD), ("history", w.DWORD),
+        ("data", w.INT), ("keys", w.DWORD), ("count", ctypes.c_uint64), ("change", ctypes.c_int),
+    ]
 
 
 class FingerInfo(ctypes.Structure):
@@ -154,17 +159,17 @@ VK |= {"down": 0x28, "up": 0x26, "left": 0x25, "right": 0x27, "pgdn": 0x22, "pgu
 
 def keys(chord: str) -> None:
     codes = [VK.get(part) or ord(part.upper()) for part in chord.split("+")]
-    for code in codes:
-        send(Input(1, Union(key=KeyInput(code, 0, 0, 0, 0))))
-    for code in reversed(codes):
-        send(Input(1, Union(key=KeyInput(code, 0, 2, 0, 0))))
+    with ExitStack() as release:
+        for code in codes:
+            send(Input(1, Union(key=KeyInput(code, 0, 0, 0, 0))))
+            release.callback(send, Input(1, Union(key=KeyInput(code, 0, 2, 0, 0))))
     time.sleep(0.1)
 
 
 def write(text: str) -> None:
-    for letter in text:
+    for unit in memoryview(text.encode("utf-16-le")).cast("H"):
         for up in (0, 2):
-            send(Input(1, Union(key=KeyInput(0, ord(letter), 4 | up, 0, 0))))
+            send(Input(1, Union(key=KeyInput(0, unit, 4 | up, 0, 0))))
         time.sleep(0.02)
 
 
@@ -243,10 +248,17 @@ def process(pid: int) -> ctypes.c_void_p:
 def elevated(pid: int) -> bool:
     """Whether a process runs as administrator."""
     advapi, token, said, size = ctypes.WinDLL("advapi32"), ctypes.c_void_p(), ctypes.c_uint32(), ctypes.c_uint32()
-    advapi.OpenProcessToken(process(pid), 8, ctypes.byref(token))
-    known = advapi.GetTokenInformation(token, 20, ctypes.byref(said), 4, ctypes.byref(size))
-    assert known, f"nothing is known of process {pid}"
-    return bool(said.value)
+    with ExitStack() as close:
+        handle = process(pid)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        close.callback(kernel.CloseHandle, handle)
+        if not advapi.OpenProcessToken(handle, 8, ctypes.byref(token)):
+            raise OSError(f"Cannot open token for {pid}")
+        close.callback(kernel.CloseHandle, token)
+        known = advapi.GetTokenInformation(token, 20, ctypes.byref(said), 4, ctypes.byref(size))
+        assert known, f"nothing is known of process {pid}"
+        return bool(said.value)
 
 
 def as_person(words: list[str]) -> int:
@@ -269,14 +281,20 @@ def as_person(words: list[str]) -> int:
         assert answer, f"{what}: {ctypes.WinError(ctypes.get_last_error())}"
 
     kernel.GetCurrentProcess.restype = w.HANDLE
-    did(advapi.OpenProcessToken(w.HANDLE(kernel.GetCurrentProcess()), 0xF01FF, ctypes.byref(own)), "own rights")
-    did(advapi.CreateRestrictedToken(own, 4, 0, None, 0, None, 0, None, ctypes.byref(less)), "fewer rights")
-    did(advapi.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)), "the usual level")
-    label = Label(sid, 0x20)
-    did(advapi.SetTokenInformation(less, 25, ctypes.byref(label), ctypes.sizeof(label) + advapi.GetLengthSid(sid)), "level")
-    startup, made = Startup(size=ctypes.sizeof(Startup)), Made()
-    line = ctypes.create_unicode_buffer(subprocess.list2cmdline(words))
-    did(advapi.CreateProcessAsUserW(less, None, line, None, None, False, 0, None, None, ctypes.byref(startup), ctypes.byref(made)), "start")
+    with ExitStack() as close:
+        did(advapi.OpenProcessToken(w.HANDLE(kernel.GetCurrentProcess()), 0xF01FF, ctypes.byref(own)), "own rights")
+        close.callback(kernel.CloseHandle, own)
+        did(advapi.CreateRestrictedToken(own, 4, 0, None, 0, None, 0, None, ctypes.byref(less)), "fewer rights")
+        close.callback(kernel.CloseHandle, less)
+        did(advapi.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)), "the usual level")
+        close.callback(kernel.LocalFree, sid)
+        label = Label(sid, 0x20)
+        did(advapi.SetTokenInformation(less, 25, ctypes.byref(label), ctypes.sizeof(label) + advapi.GetLengthSid(sid)), "level")
+        startup, made = Startup(size=ctypes.sizeof(Startup)), Made()
+        line = ctypes.create_unicode_buffer(subprocess.list2cmdline(words))
+        did(advapi.CreateProcessAsUserW(less, None, line, None, None, False, 0, None, None, ctypes.byref(startup), ctypes.byref(made)), "start")
+        close.callback(kernel.CloseHandle, made.process)
+        close.callback(kernel.CloseHandle, made.thread)
     return made.pid
 
 
@@ -296,9 +314,15 @@ def threads(pid: int) -> dict[tuple[int, str], float]:
     found = {}
     for thread in psutil.Process(pid).threads():
         handle, name = ctypes.c_void_p(kernel.OpenThread(0x0800, False, thread.id)), ctypes.c_wchar_p()
-        kernel.GetThreadDescription(handle, ctypes.byref(name))
-        found[thread.id, name.value or ""] = thread.user_time + thread.system_time
-        kernel.CloseHandle(handle)
+        if not handle:
+            continue
+        try:
+            kernel.GetThreadDescription(handle, ctypes.byref(name))
+            found[thread.id, name.value or ""] = thread.user_time + thread.system_time
+        finally:
+            if name:
+                kernel.LocalFree(name)
+            kernel.CloseHandle(handle)
     return found
 
 

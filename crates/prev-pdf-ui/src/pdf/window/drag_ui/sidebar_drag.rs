@@ -106,6 +106,7 @@ impl PdfWindow {
         page_count: Option<usize>,
     ) -> Task<Message> {
         let Some((x, y)) = at else {
+            self.drop_refused = None;
             self.clear_thumbnail_hover();
             self.canvas_drop_hover = None;
             self.add_drop_card_bounds.set(iced::Rectangle::default());
@@ -123,11 +124,12 @@ impl PdfWindow {
         // With split targets up, reserve only the corner above Split Left
         // for revealing Pages. An open sidebar keeps its own gap targets.
         let left_edge_min_y = self.canvas_bounds.get().y.max(54.0);
+        let adds = self.drop_refused.is_none() && self.drop_cards.is_none_or(|cards| cards.add);
         if self.sidebar != Some(super::super::Sidebar::Thumbnails)
             && (0.0..=PAGES_REVEAL_WIDTH).contains(&x)
             && y >= left_edge_min_y
             && split_left.is_none_or(|rail| y < rail.y)
-            && self.drop_cards.is_none_or(|cards| cards.add)
+            && adds
             && !(self.markup_bar && info.is_single_image)
         {
             self.drag_prev_sidebar.get_or_insert(self.sidebar);
@@ -137,7 +139,7 @@ impl PdfWindow {
             self.thumbnails_view = (0., 0.);
             self.sidebar = Some(super::super::Sidebar::Thumbnails);
         }
-        if self.drops_on_pages(x, y) && self.drop_cards.is_none_or(|cards| cards.add) {
+        if self.drops_on_pages(x, y) && adds {
             self.index_drag_rows();
             self.drop_hover = self.thumbnail_gap_for(y);
             self.canvas_drop_hover = None;
@@ -304,19 +306,22 @@ impl PdfWindow {
     pub(in crate::pdf::window) fn dropped_image(
         &mut self,
         image: Option<Bitmap>,
-        landing: Option<Landing>,
+        target: ImageDrop,
     ) -> Task<Message> {
-        let at = landing
-            .as_ref()
-            .and_then(|landing| landing.now_in(self.viewer()?));
+        // Map back through today's layout so normal image placement still
+        // keeps the whole stamp on the sheet, including near an edge.
+        let Some(at) = self
+            .viewer()
+            .filter(|v| target.order.viewer.is(&v.alive) && target.order.still_in(v))
+            .and_then(|v| v.layout.to_document(target.page, target.point))
+        else {
+            self.notice = Some(crate::fl!("pages-insert-cancelled"));
+            return Task::none();
+        };
         match image {
-            Some(_) if landing.is_some() && at.is_none() => {
-                self.notice = Some(crate::fl!("pages-insert-cancelled"));
-                Task::none()
-            }
             Some(image) => self.viewer_update(PdfMessage::Editing(EditMessage::PasteImage(
                 Arc::new(image),
-                at,
+                Some(at),
             ))),
             None => {
                 self.notice = Some(crate::fl!("drag-image-unsupported"));
@@ -388,7 +393,7 @@ impl PdfWindow {
             [] => stem,
         };
         let name = name.replace(['\u{2068}', '\u{2069}'], "");
-        format!("{name}.pdf")
+        page_filename(&name)
     }
 
     /// The pages dragged out of the window are ready to go, as a PDF.
@@ -444,7 +449,10 @@ impl PdfWindow {
         icon: Option<drag::Icon>,
         allow_move: bool,
     ) -> bool {
-        let started = drag::start(data, icon, allow_move);
+        self.note_drag_started(drag::start(data, icon, allow_move))
+    }
+
+    pub(in crate::pdf::window) fn note_drag_started(&mut self, started: bool) -> bool {
         if started {
             self.drag_started = true;
         } else {
@@ -507,4 +515,47 @@ impl PdfWindow {
         let task = viewer.remove_pages();
         Task::batch([commit, self.viewer_task(task)])
     }
+}
+
+fn page_filename(name: &str) -> String {
+    // The shell's FILEDESCRIPTORW counts UTF-16 units, including the suffix.
+    let mut stem = String::new();
+    let mut units = 0;
+    for ch in name.chars() {
+        units += ch.len_utf16();
+        if units > 250 {
+            break;
+        }
+        stem.push(if ch.is_control() || r#"<>:"/\|?*"#.contains(ch) {
+            '_'
+        } else {
+            ch
+        });
+    }
+    let stem = stem.trim_end_matches([' ', '.']);
+    let base = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let reserved = matches!(
+        base.as_str(),
+        "" | "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || base
+        .strip_prefix("COM")
+        .or_else(|| base.strip_prefix("LPT"))
+        .is_some_and(|digit| digit.chars().count() == 1 && "123456789¹²³".contains(digit));
+    if reserved {
+        format!("_{stem}.pdf")
+    } else {
+        format!("{stem}.pdf")
+    }
+}
+
+#[test]
+fn dragged_names_are_windows_components() {
+    assert_eq!(page_filename("a:b? . "), "a_b_.pdf");
+    assert_eq!(page_filename("con.test"), "_con.test.pdf");
+    assert!(page_filename(&"📄".repeat(200)).encode_utf16().count() <= 255);
 }

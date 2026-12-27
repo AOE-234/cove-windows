@@ -174,7 +174,7 @@ pub(super) fn type_and_step(app: &mut App, width: f32) {
 
 pub(super) fn tab_row(app: &mut App) -> Option<Rectangle> {
     let theme = ui::scheme::theme("Reading".into(), Color::from_rgb8(184, 87, 59), false, true);
-    let _ = render_app_rgba(app, theme);
+    draw_only(app, &theme);
     app.window().strip.bounds.get()
 }
 
@@ -241,7 +241,8 @@ fn check_search_word(field: Field) {
                         dark,
                         true,
                     );
-                    let (w, h, rgba) = render_app_rgba(&mut app, theme);
+                    let rows = (b.y + b.height + 2.).min(app.size.height);
+                    let (w, h, rgba) = render_top_rgba(&mut app, theme, rows);
                     for (letter, from, to) in [
                         ("first", b.x, b.x + first),
                         ("last", b.x + whole - first, b.x + whole),
@@ -380,9 +381,11 @@ fn ui_invariant_to_202_search_focus_counts_dropdown_and_tab_switch() {
         for width in (740..=800).map(|w| w as f32) {
             app.frame(TITLE_BAR, Size::new(width, 700.), false);
             app.settle(vec![]);
-            if let Some(b) = search_box(&mut app)
-                && b.width + 0.01 < needed_md
-            {
+            let Some(b) = search_box(&mut app) else {
+                failures.push(format!("194 {width} tabs={tabs}: missing search box"));
+                continue;
+            };
+            if b.width + 0.01 < needed_md {
                 failures.push(format!(
                     "194 {width} tabs={tabs}: box {:.1} < {needed_md:.1}",
                     b.width
@@ -412,7 +415,10 @@ fn ui_invariant_to_202_search_focus_counts_dropdown_and_tab_switch() {
         }
         let labels = laid_out_labels(&mut app);
         let beside = |(t, r): &(String, Rectangle)| {
-            is_match_count(t) && (r.center_y() - b.center_y()).abs() <= 4.
+            is_match_count(t)
+                && (r.center_y() - b.center_y()).abs() <= 4.
+                && r.x >= b.x + b.width
+                && r.x + r.width <= width + 0.01
         };
         if !labels.iter().any(beside) {
             failures.push(format!(

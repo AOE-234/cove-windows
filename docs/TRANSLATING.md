@@ -14,9 +14,13 @@ sentence that is no longer true.
    translate what is after each `=`. Never copy English text as it is: it would
    stay when the English changes. `language-name` is the language's name in
    itself, such as Deutsch.
-3. Choose the language in Settings.
+3. Start Cove with the environment variable `PREV_LANG` set to the tag, such as
+   `he`. Settings lists the language then, and you can choose it.
 4. The `i18n` tests in `prev-chrome` check that the file loads and fits the
    English one.
+5. Once every message is translated, add the tag to `FINISHED` in
+   `crates/prev-chrome/src/i18n.rs`. Until then Settings does not list the
+   language, and Cove does not pick it for a PC that uses it.
 
 `i18n/en-GB` holds only what British English spells differently.
 

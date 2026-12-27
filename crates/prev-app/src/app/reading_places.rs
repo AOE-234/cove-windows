@@ -137,8 +137,7 @@ impl Prev {
             }
         }
         if let Err(error) = self.places.clear() {
-            let error = error.to_string();
-            self.settings_error = Some(prev::fl!("settings-save-failed", error = error));
+            prev::recents::clear_failed(&error);
         }
     }
 }

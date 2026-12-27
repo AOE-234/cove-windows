@@ -71,16 +71,9 @@ impl PdfWindow {
             crate::fl!("pdf-inspector-page-count", count = count),
         )];
         if let Some(size) = viewer.info.page_sizes.get(viewer.current) {
-            let millimetres = |points: f32| points / 72.0 * 25.4;
             pages.push(fact(
                 crate::fl!("pdf-inspector-page-size"),
-                crate::fl!(
-                    "pdf-inspector-page-size-value",
-                    width_mm = format!("{:.0}", millimetres(size.width)),
-                    height_mm = format!("{:.0}", millimetres(size.height)),
-                    width_in = format!("{:.2}", size.width / 72.0),
-                    height_in = format!("{:.2}", size.height / 72.0)
-                ),
+                info::page_size(size.width, size.height),
             ));
         }
         let width = self.inspector_width.value;

@@ -95,20 +95,21 @@ impl Value {
             })
     }
 
-    /// Whether it reads right to left, by its first letter.
     pub fn is_right_to_left(&self) -> bool {
-        self.text
-            .chars()
-            .find(|c| c.is_alphabetic())
-            .is_some_and(|c| {
-                matches!(
-                    c as u32,
-                    0x0590..=0x08FF
-                        | 0xFB1D..=0xFDFF
-                        | 0xFE70..=0xFEFF
-                        | 0x10800..=0x10FFF
-                        | 0x1E800..=0x1EFFF
-                )
-            })
+        right_to_left(&self.text)
     }
+}
+
+/// Whether a text reads right to left, by its first letter.
+pub(crate) fn right_to_left(text: &str) -> bool {
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| {
+        matches!(
+            c as u32,
+            0x0590..=0x08FF
+                | 0xFB1D..=0xFDFF
+                | 0xFE70..=0xFEFF
+                | 0x10800..=0x10FFF
+                | 0x1E800..=0x1EFFF
+        )
+    })
 }

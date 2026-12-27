@@ -27,7 +27,6 @@ settings-version = Cove { $version } ({ $build })
 
 ## Markup toolbar
 
-markup-tool-select = Selecionar
 markup-tool-area = Seleção retangular
 markup-tool-highlight = Realçar
 markup-tool-note = Nota
@@ -40,7 +39,6 @@ markup-fill-color = Cor de preenchimento
 markup-text-style = Estilo do texto
 markup-text-bold = Negrito
 markup-text-italic = Itálico
-markup-text-box-color = Cor da caixa
 markup-delete = Apagar
 markup-undo = Desfazer
 markup-redo = Refazer
@@ -367,8 +365,6 @@ export-format = Formato
 export-quality = Qualidade
 export-size = Tamanho
 export-choose = Exportar…
-export-menu-export = Exportar…
-export-menu-print = Imprimir…
 export-format-webp = WebP (sem perdas)
 export-format-unknown = imagem
 export-quality-low = Baixa
@@ -385,7 +381,6 @@ export-stopped = a exportação foi interrompida
 
 ## Image window
 
-image-marked-no-edit = Imagens com marcações não podem ser editadas. Exporte para manter as marcações, ou apague-as e feche a barra de marcação.
 image-loading-stopped = o carregamento foi interrompido
 image-reverting-stopped = a reversão foi interrompida
 image-rendering-stopped = a renderização foi interrompida
@@ -548,7 +543,7 @@ error-exif-malformed = os dados EXIF estão malformados
 error-settings-read = não é possível ler os ajustes: { $detail }
 error-settings-invalid = ajustes inválidos: { $detail }
 error-remove-location = não foi possível remover a localização: { $error }
-error-location-unsupported = as informações de localização podem ser removidas de arquivos JPEG, PNG, WebP e TIFF
+error-location-unsupported = as informações de localização podem ser removidas de arquivos JPEG, PNG, HEIC, WebP e TIFF
 error-xmp-unsupported = palavras-chave e descrições só podem ser salvas em arquivos JPEG, PNG e WebP
 
 ## Formats
@@ -579,8 +574,6 @@ menu-find-next = Buscar Seguinte
 menu-find-previous = Buscar Anterior
 menu-view = Visualizar
 menu-hide-sidebar = Ocultar Barra Lateral
-menu-thumbnails = Miniaturas
-menu-contents = Índice
 menu-notes = Realces e Notas
 menu-bookmarks = Marcadores
 menu-zoom-in = Ampliar

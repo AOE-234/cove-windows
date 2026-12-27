@@ -110,7 +110,13 @@ impl Prev {
         key: Key,
         modifiers: keyboard::Modifiers,
     ) -> Task<Message> {
-        let action = shortcuts::lookup(&key, modifiers);
+        let editing = self.markdown_mut(id).is_some_and(|md| md.formatting());
+        let lookup = if editing {
+            shortcuts::lookup_editing
+        } else {
+            shortcuts::lookup
+        };
+        let action = lookup(&key, modifiers);
         if let Some(action) = action.filter(|action| action.switches_tabs()) {
             return self.perform(id, action);
         }
@@ -317,6 +323,10 @@ impl Prev {
             return self.update_inner(Message::WidthMargins(choice));
         }
         if let Action::Reading(control) = action {
+            // Lock Zoom, like zooming, means the page pointed at.
+            let peer = self.windows[&window].zoom_peer(id);
+            let peer = peer.filter(|_| control == ReadingControl::Zoom);
+            let id = peer.map_or(id, |tab| tab.id);
             if self.pdf_mut(id).is_some() {
                 return self.update_inner(Message::Pdf(id, pdf_window::Message::Reading(control)));
             }
@@ -330,28 +340,34 @@ impl Prev {
             }
             return Task::none();
         }
+        match (self.zoom_beside(id, action)).or_else(|| self.reader_shortcut(id, action)) {
+            Some(task) => task,
+            None => self.perform(id, action),
+        }
+    }
+
+    pub(super) fn reader_shortcut(&mut self, id: DocId, action: Action) -> Option<Task<Message>> {
         if let Some(task) = self.pdf_mut(id).and_then(|pdf| pdf.shortcut(action)) {
             let task = task.map(move |message| Message::Pdf(id, message));
-            return Task::batch([task, self.with_pdf(id, |_| Task::none())]);
+            return Some(Task::batch([task, self.with_pdf(id, |_| Task::none())]));
         }
         if let Some(document) = self.markdown_mut(id) {
             let before = document.reading_preferences();
             if let Some(task) = document.shortcut(action) {
                 self.save_markdown_preferences(id, before);
-                return task.map(move |message| Message::Markdown(id, message));
+                return Some(task.map(move |message| Message::Markdown(id, message)));
             }
         }
         if action == Action::Escape
             && self.close_prompts.contains_key(&id)
             && self.images_mut(id).is_some()
         {
-            return self.on_image_message(
+            return Some(self.on_image_message(
                 id,
                 image_window::Message::Close(image_window::CloseChoice::Cancel),
-            );
+            ));
         }
         self.image_input(id, |images| images.shortcut(action))
-            .unwrap_or_else(|| self.perform(id, action))
     }
 
     fn image_input(
@@ -436,7 +452,9 @@ impl Prev {
                 let index = match action {
                     Action::NextTab => (window.active + 1) % count,
                     Action::PreviousTab => (window.active + count - 1) % count,
-                    Action::SelectTab(number) => usize::from(number).wrapping_sub(1),
+                    Action::SelectTab(number) => {
+                        window.row_place(usize::from(number).wrapping_sub(1))
+                    }
                     _ => unreachable!(),
                 };
                 window
@@ -475,7 +493,20 @@ impl Prev {
                     .unwrap_or_else(Task::none)
             }
             Action::ToggleFullscreen => self.set_fullscreen(window_id, None),
-            Action::Escape => self.set_fullscreen(window_id, Some(false)),
+            Action::Escape => {
+                let window = &self.windows[&window_id];
+                if window.fullscreen {
+                    return self.set_fullscreen(window_id, Some(false));
+                }
+                // Maximize (the square in the caption) is separate from F11
+                // on Windows. Restore it only after the reader declines Esc.
+                if let Some(surface) = window.surface
+                    && !self.window_busy(window_id)
+                {
+                    prev_windows::window::restore_maximized(surface);
+                }
+                Task::none()
+            }
             _ => Task::none(),
         }
     }

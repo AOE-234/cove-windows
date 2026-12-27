@@ -353,6 +353,7 @@ struct LaserOverlay<'a> {
 pub struct SplitCanvases<'a> {
     pub first: &'a std::cell::Cell<Rectangle>,
     pub second: &'a std::cell::Cell<Rectangle>,
+    pub pointed: &'a ui::reading::split::Pointed,
 }
 
 impl<'a> From<&'a ui::reading::split::Bounds> for SplitCanvases<'a> {
@@ -360,6 +361,7 @@ impl<'a> From<&'a ui::reading::split::Bounds> for SplitCanvases<'a> {
         Self {
             first: &c.first,
             second: &c.second,
+            pointed: &c.pointed,
         }
     }
 }

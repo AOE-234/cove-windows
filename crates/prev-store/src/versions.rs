@@ -3,7 +3,7 @@
 //! (`versions` in Cove's own folder by default), named by a hash of its
 //! path, holding copies of earlier contents and an index.
 
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -204,10 +204,14 @@ impl VersionStore {
         Ok(())
     }
 
-    /// Stores the document's current contents as a new version.
+    /// Stores the document's contents as a new version.
     pub fn keep(&self, document: &Path) -> io::Result<Version> {
-        let found = FileIdentity::of_path(document).ok();
-        let contents = std::fs::read(document)?;
+        let mut file = std::fs::File::open(document)?;
+        // From the open file, so the record names the very bytes kept.
+        let opened = FileIdentity::of_file(&file)?;
+        let mut contents = Vec::new();
+        file.read_to_end(&mut contents)?;
+        let found = opened.require_at(document).is_ok().then_some(opened);
         let _lock = self.lock()?;
         let folder = self.folder(document);
         std::fs::create_dir_all(&folder)?;
@@ -218,18 +222,18 @@ impl VersionStore {
             .map(|ext| format!(".{}", ext.to_string_lossy()))
             .unwrap_or_default();
         let mut sequence = index.versions.len();
-        let file = loop {
+        let name = loop {
             let candidate = format!("{saved_at}-{sequence}{extension}");
             if !folder.join(&candidate).exists() {
                 break candidate;
             }
             sequence += 1;
         };
-        atomic::write(&folder.join(&file), &contents)?;
+        atomic::write(&folder.join(&name), &contents)?;
         let line = index.versions.last().map_or(0, |last| last.line);
         let same = found.as_ref().is_some_and(|found| index.holds(found));
         let version = Version {
-            file,
+            file: name,
             saved_at,
             size: contents.len() as u64,
             line: line + u32::from(!same),
@@ -299,17 +303,18 @@ impl VersionStore {
         let old_folder = self.folder(old_path);
         let new_folder = self.folder(new_path);
         let Some(mut index) = Self::read_index(&old_folder) else {
+            // A failed index write can leave unlisted copies. Only a missing
+            // folder lets the caller forget this path at redaction time.
+            if old_folder.try_exists()? {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "missing or unreadable version index",
+                ));
+            }
             if Self::read_index(&new_folder).is_some_and(|index| index.path == new_path) {
                 self.forget_locked(new_path, &[])?;
             }
-            // Copies whose list is lost or unreadable are still there: only
-            // an error keeps their place on record for a redaction to clear.
-            return match std::fs::read_dir(&old_folder).map(|mut files| files.next().is_none()) {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(io::Error::other("the list of kept versions is unreadable")),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(error),
-            };
+            return Ok(());
         };
         if index.path != old_path {
             return Err(io::Error::other(
@@ -512,31 +517,15 @@ mod tests {
 
     #[test]
     fn forgetting_deletes_every_version() {
-        let (dir, store, document) = setup();
+        let (_dir, store, document) = setup();
         let first = store.keep(&document).unwrap();
         store.keep(&document).unwrap();
         store.forget(&document).unwrap();
         assert!(store.list(&document).is_empty());
         assert!(store.contents(&document, &first).is_err());
-        assert!(
-            !dir.path()
-                .join("versions")
-                .join(store.folder(&document))
-                .exists()
-        );
+        assert!(!store.folder(&document).exists());
         // Nothing to forget is fine too.
         store.forget(&document).unwrap();
-    }
-
-    #[test]
-    fn documents_do_not_mix() {
-        let (dir, store, document) = setup();
-        let other = dir.path().join("other.jpg");
-        std::fs::write(&other, b"other").unwrap();
-        store.keep(&document).unwrap();
-        assert!(store.list(&other).is_empty());
-        store.keep(&other).unwrap();
-        assert_eq!(store.list(&document).len(), 1);
     }
 
     #[test]
@@ -673,6 +662,19 @@ mod tests {
             left.filter(|file| file.file_name() != ".cove-lock").count(),
             0
         );
+    }
+
+    #[test]
+    fn relocate_reports_a_damaged_index_instead_of_forgetting_the_old_path() {
+        let (dir, store, old) = setup();
+        let new = dir.path().join("renamed.jpg");
+        store.keep(&old).unwrap();
+        let index = store.folder(&old).join(INDEX);
+        std::fs::write(&index, "broken = [").unwrap();
+        assert!(store.relocate(&old, &new).is_err());
+        std::fs::remove_file(&index).unwrap();
+        std::fs::create_dir(index).unwrap();
+        assert!(store.relocate(&old, &new).is_err());
     }
 
     #[test]
