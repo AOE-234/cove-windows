@@ -14,11 +14,9 @@ mod harness;
 use common::{assemble_pdf, stream_object};
 use harness::{open_doc, page_text, render_pixel};
 use mupdf_sys::{
-    fz_context, fz_drop_buffer, fz_drop_context, fz_drop_stream, fz_open_memory, fz_stream,
-    fz_unpack_stream, mupdf_new_base_context, pdf_document, pdf_drop_document,
-    pdf_load_stream_number, pdf_open_document_with_stream, pdf_subset_fonts,
+    fz_context, fz_drop_context, fz_drop_stream, fz_open_memory, fz_stream, fz_unpack_stream,
+    mupdf_new_base_context,
 };
-use std::ptr::null;
 
 fn with_context<T>(work: impl FnOnce(*mut fz_context) -> T) -> T {
     // SAFETY: one context on this thread, dropped after its last use.
@@ -86,93 +84,6 @@ BT /F1 14 Tf 72 600 Td (after) Tj ET\n"
     let (_dir, document) = open_doc(&bytes);
     let shown = page_text(&*document.display(0).unwrap());
     assert!(shown.contains("before"), "{shown}");
-}
-
-/// A font with one letter shape in each of two glyphs. The last table, the
-/// glyphs, says it goes on for `missing` bytes more than the file has.
-fn compact_font(missing: u8) -> Vec<u8> {
-    let table = |parts: &[&[u8]]| {
-        let mut out = vec![0, parts.len() as u8, 1, 1];
-        let mut end = 1;
-        for part in parts {
-            end += part.len() as u8;
-            out.push(end);
-        }
-        out.extend(parts.concat());
-        out
-    };
-    let whole = |number: usize| [28, 0, number as u8];
-    let private = [139, 20]; // defaultWidthX 0
-    let top = |private_at: usize, glyphs_at: usize| {
-        let mut top = Vec::new();
-        top.extend(whole(glyphs_at));
-        top.push(17);
-        top.extend(whole(private.len()));
-        top.extend(whole(private_at));
-        top.push(18);
-        top
-    };
-    let head = |private_at, glyphs_at| {
-        let mut out = vec![1, 0, 4, 1];
-        out.extend(table(&[b"Cut"]));
-        out.extend(table(&[&top(private_at, glyphs_at)]));
-        out.extend([0, 0, 0, 0]); // no strings, no shared outlines
-        out
-    };
-    let private_at = head(0, 0).len();
-    let mut font = head(private_at, private_at + private.len());
-    font.extend(private);
-    // 100 100 rmoveto 100 hlineto endchar
-    let glyph: &[u8] = &[239, 239, 21, 239, 6, 14];
-    let mut glyphs = table(&[glyph, glyph]);
-    glyphs[5] += missing;
-    font.extend(glyphs);
-    font
-}
-
-/// The page's font once unused letters have been left out.
-fn font_after_leaving_letters_out(font: &[u8]) -> Vec<u8> {
-    const FONT: i32 = 8;
-    let bytes = assemble_pdf(&[
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
-/Resources << /Font << /F1 5 0 R >> >> >>"
-            .to_vec(),
-        stream_object("", b"BT /F1 14 Tf 72 700 Td <0001> Tj ET"),
-        b"<< /Type /Font /Subtype /Type0 /BaseFont /Cut /Encoding /Identity-H \
-/DescendantFonts [6 0 R] >>"
-            .to_vec(),
-        b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Cut /FontDescriptor 7 0 R \
-/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>"
-            .to_vec(),
-        b"<< /Type /FontDescriptor /FontName /Cut /Flags 4 /FontBBox [0 0 500 500] \
-/ItalicAngle 0 /Ascent 500 /Descent 0 /CapHeight 500 /StemV 80 /FontFile3 8 0 R >>"
-            .to_vec(),
-        stream_object("/Subtype /CIDFontType0C", font),
-    ]);
-    // SAFETY: the document reads `bytes`, which outlive it. Leaving letters
-    // out keeps its own errors, and the font's stream is always there.
-    with_context(|ctx| unsafe {
-        let file = fz_open_memory(ctx, bytes.as_ptr(), bytes.len());
-        let document: *mut pdf_document = pdf_open_document_with_stream(ctx, file);
-        pdf_subset_fonts(ctx, document, 0, null());
-        let data = pdf_load_stream_number(ctx, document, FONT);
-        let after = std::slice::from_raw_parts((*data).data, (*data).len).to_vec();
-        fz_drop_buffer(ctx, data);
-        pdf_drop_document(ctx, document);
-        fz_drop_stream(ctx, file);
-        after
-    })
-}
-
-#[test]
-fn a_font_cut_off_inside_its_last_table_is_left_alone() {
-    let whole = compact_font(0);
-    assert_ne!(font_after_leaving_letters_out(&whole), whole);
-    // Four bytes short: the table still ends before the length of the file.
-    let cut = compact_font(4);
-    assert_eq!(font_after_leaving_letters_out(&cut), cut);
 }
 
 /// A JPEG header with two samples a pixel, and a color profile for one.

@@ -158,6 +158,13 @@ fn a_cloudy_border_of_no_size_ends() {
         let length = drawing_length(&cloudy(intensity, width, side), false);
         assert!(length < 40_000_000, "{intensity} {side}: {length}");
     }
+    // The end of a very long side goes over to the short one after it.
+    let sides = mark(
+        "/Subtype /Polygon /Rect [72 100 472 700] /BS << /W 0 >> \
+/Vertices [72 100 34000000000.0 100 34000000000.0 200] /BE << /S /C /I 0.00001 >>",
+    );
+    let length = drawing_length(&sides, false);
+    assert!(length < 40_000_000, "{length}");
 }
 
 /// A field said to hold up to two billion letters, one to a box.

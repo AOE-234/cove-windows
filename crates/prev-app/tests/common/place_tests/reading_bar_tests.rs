@@ -1287,8 +1287,9 @@ fn more_menu_scrolling_row_pitch_hover_press_seams_and_hidden_tools() {
         delta: mouse::ScrollDelta::Pixels { x: 0., y: -1500. },
     });
     assert!(menu_scroll(&mut app).2.y > before.y && app.offset() == doc_off);
+    let settings = label_bounds(&mut app, "Settings…").unwrap().center_x();
     assert!(
-        click_at(&mut app, bounds.center_x(), bounds.y + bounds.height - 12.)
+        click_at(&mut app, settings, bounds.y + bounds.height - 12.)
             .iter()
             .any(|m| matches!(m, P::OpenSettings))
     );

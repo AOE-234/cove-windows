@@ -180,7 +180,10 @@ brackets are upstream's.
 - The inline picture limit in the first item above covers the length that
   `pdf_open_inline_stream` takes as an `int`.
 
-`crates/prev-pdf/tests/mupdf_damaged_sizes.rs` checks all of these.
+`crates/prev-pdf/tests/mupdf_damaged_sizes.rs` checks all of these but the one in
+`fitz/subset-cff.c`. MuPDF's own way there, `pdf_subset_fonts`, is not in this copy: Cove
+cuts only two of Windows' own fonts to size (`grading_font` in `fitz/font.c`), never a
+font out of a PDF.
 
 ### Files made to hang or crash the reader
 
@@ -194,7 +197,9 @@ Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
   read once.
 - `pdf/pdf-appearance.c`: a squiggly line with no height, a cloudy border with
   no size and a comb field for two billion letters each drew for ever or until
-  memory ran out. Each now has a smallest step or a largest count.
+  memory ran out. Each now has a smallest step or a largest count. A cloudy
+  side also starts afresh when a longer one before it left more than one step
+  over; without that a short side after a very long one drew almost for ever.
 - `pdf/pdf-function.c`: `interpolate_sample` works out one side, not two equal
   ones, when a value is on a sample. The work doubled with every input.
 - `pdf/pdf-form.c`: walks up and down a form's fields end when a field is its

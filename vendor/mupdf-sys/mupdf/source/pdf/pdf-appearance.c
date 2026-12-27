@@ -647,6 +647,9 @@ static void add_cloud_line(fz_context *ctx, struct cloud_list *list, fz_buffer *
 	float used = 0;
 	float t;
 
+	/* Cove: a longer side before this one may have left more than one step. */
+	if (list->phase >= spacing)
+		list->phase = 0;
 	if (list->phase == 0)
 		add_cloud(ctx, list, buf, x0, y0);
 

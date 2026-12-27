@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use crate::ImageFormat;
 use crate::decode::{DecodeError, Decoded, Frame, check_image_size};
 use crate::encode::EncodeError;
+use crate::xmp::is_heif;
 
 /// The formats that also get a quick preview while the full photo loads. A
 /// HEIC is not one: its reader has to decode the whole photo either way.
@@ -36,12 +37,6 @@ pub struct Copy {
     pub frame: Frame,
     /// The whole photo's size, upright.
     pub size: (u32, u32),
-}
-
-/// Whether the file is of HEIC's and AVIF's kind. Canon's CR3 is built the
-/// same way, but holds camera RAW.
-fn is_heif(bytes: &[u8]) -> bool {
-    bytes.get(4..8) == Some(b"ftyp") && bytes.get(8..12) != Some(b"crx ")
 }
 
 /// Whether libheif finds a place in the notes of any of a photo's pictures;

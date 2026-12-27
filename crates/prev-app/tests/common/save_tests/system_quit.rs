@@ -917,11 +917,15 @@ mod update_311 {
             doc,
             M::EditAction(text_editor::Action::Edit(text_editor::Edit::Insert('!'))),
         );
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "exam");
         restart(&mut d, dir.path());
-        assert!(d.prev.updates.handoffs.is_empty() && !d.exited);
+        d.run_for(Duration::from_millis(30));
+        // Cove asks about the edit, and does nothing until it is answered.
+        assert!(!d.prev.updates.restart && d.prev.updates.handoffs.is_empty() && !d.exited);
+        assert_eq!(d.prev.save_state(doc), SaveState::Owed);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "exam");
+        d.send_markdown(doc, M::LeaveDecision(markdown::LeaveChoice::Save));
         wait_for(&mut d, "note and exit", |d| d.exited);
-        assert_eq!(d.prev.updates.handoffs, [true]);
+        assert_eq!(d.prev.updates.handoffs, [false]);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "!exam");
     }
 }

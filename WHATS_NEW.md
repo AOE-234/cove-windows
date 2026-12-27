@@ -69,5 +69,5 @@
 - **Safer files.** If another program replaces a file at the moment Cove saves, exports or renames it, Cove leaves that file alone and keeps yours. This covers USB sticks too.
 - **A tidier Folder Bar.** A thin coral line under “File 13 of 15” shows how far you are. Click the count to open the file list, and point at an arrow to see which file is next.
 - **Bad files don’t stop you.** A damaged, empty or locked file says what is wrong and offers Next File.
-- **Fit Width for photos and SVGs.** Choose Fit Width from the zoom menu, the right-click menu or View in the menu bar.
+- **Fit Width for photos and SVGs.** Choose Fit Width from the zoom menu, the right-click menu or View in the ≡ menu.
 - **A grab hand on Ctrl.** Hold Ctrl and drag to move the page.

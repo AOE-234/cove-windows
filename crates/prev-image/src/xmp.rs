@@ -65,9 +65,10 @@ pub fn extract(file: &[u8]) -> Option<Vec<u8>> {
     packet(&open(Bytes::copy_from_slice(file))?)
 }
 
-/// Whether the file is a HEIC or AVIF photo.
+/// Whether the file is a HEIC or AVIF photo. Canon's CR3 is built the same
+/// way, but holds camera RAW.
 pub(crate) fn is_heif(file: &[u8]) -> bool {
-    file.get(4..8) == Some(b"ftyp")
+    file.get(4..8) == Some(b"ftyp") && file.get(8..12) != Some(b"crx ")
 }
 
 /// Where the XMP packets of a HEIC or AVIF photo are.
@@ -360,6 +361,16 @@ mod tests {
             .write_to(&mut Cursor::new(&mut bytes), format)
             .unwrap();
         bytes
+    }
+
+    #[test]
+    fn a_canon_raw_photo_is_not_taken_for_heic() {
+        let file = b"\0\0\0\x18ftypcrx \0\0\0\x01crx isom".to_vec();
+        assert!(!is_heif(&file));
+        assert_eq!(
+            crate::metadata::remove_location(file),
+            Err(crate::metadata::MetadataError::LocationUnsupported)
+        );
     }
 
     #[test]
