@@ -230,14 +230,7 @@ impl ImageWindow {
             | u8::from(bottom) << 3
             | u8::from(self.folder.sidebar_shown()) << 4;
         let canvas = if self.filmstrip_shown() && filmstrip.is_none() {
-            iced::widget::stack![
-                mouse_area(canvas).on_press(Message::ToggleSidebar),
-                container(self.sidebar_view())
-                    .width(132)
-                    .height(Fill)
-                    .style(ui::reading::menu_surface),
-            ]
-            .into()
+            self.filmstrip_over(canvas)
         } else {
             canvas
         };

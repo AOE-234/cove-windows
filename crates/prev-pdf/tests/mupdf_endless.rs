@@ -13,8 +13,8 @@ mod harness;
 
 use common::{assemble_pdf, stream_object};
 use harness::{
-    cove_fields, export_handle, open_doc, open_handle, page_text, render_pixel, save_handle,
-    set_field,
+    cove_fields, export_handle, in_time, open_doc, open_handle, page_text, render_page,
+    render_pixel, save_handle, set_field,
 };
 use mupdf_sys::{
     fz_drop_buffer, fz_drop_context, fz_drop_stream, fz_open_memory, mupdf_new_base_context,
@@ -333,4 +333,51 @@ fn flattened_marks_without_numbers_keep_their_own_pictures() {
     assert_eq!(page_text(&*display), "found");
     let shown = [125, 225, 325].map(|x| render_pixel(&*display, x, 667)[..3].to_vec());
     assert_eq!(shown, [[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
+}
+
+/// The colors of a page filled with red in a layer, by the page itself and by a
+/// form. The layer shows as `levels` of lists say, each naming the next `times`
+/// times. The last names a layer that is off.
+fn layered(levels: usize, times: usize) -> [[u8; 4]; 2] {
+    [
+        ("/OC /Layer BDC 1 0 0 rg 0 0 612 792 re f EMC", ""),
+        ("/Form Do", "/OC 8 0 R"),
+    ]
+    .map(|(content, form)| layered_in(content, form, levels, times))
+}
+
+fn layered_in(content: &str, form: &str, levels: usize, times: usize) -> [u8; 4] {
+    let form = format!("/Type /XObject /Subtype /Form /BBox [0 0 612 792] {form}");
+    let mut extra = vec![
+        b"<< /Type /OCG /Name (Off) >>".to_vec(),
+        stream_object(&form, b"1 0 0 rg 0 0 612 792 re f"),
+    ];
+    for level in 1..=levels {
+        let next = if level == levels { 6 } else { 8 + level };
+        let named = format!("{next} 0 R ").repeat(times);
+        extra.push(format!("<< /Type /OCMD /OCGs [{named}] >>").into_bytes());
+    }
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /OCProperties \
+<< /OCGs [6 0 R] /D << /OFF [6 0 R] >> >> >>"
+            .to_vec(),
+        PAGES.to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+/Resources << /Properties << /Layer 8 0 R >> /XObject << /Form 7 0 R >> >> >>"
+            .to_vec(),
+        stream_object("", content.as_bytes()),
+        FONT.to_vec(),
+    ];
+    objects.extend(extra);
+    in_time(move || render_page(&assemble_pdf(&objects), 612, 792))[0]
+}
+
+#[test]
+fn a_layer_in_lists_of_lists_ends_and_shows_when_there_are_too_many() {
+    for (levels, times) in [(1, 900), (9, 1)] {
+        assert_eq!(layered(levels, times), [[255; 4]; 2]);
+    }
+    for (levels, times) in [(3, 20), (1_500, 1)] {
+        assert_eq!(layered(levels, times), [[255, 0, 0, 255]; 2]);
+    }
 }

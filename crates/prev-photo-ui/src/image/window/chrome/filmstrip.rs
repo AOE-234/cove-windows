@@ -2,6 +2,23 @@ use super::{column, *};
 use crate::ui::reading::reading_scroll::{self, Kind};
 
 impl ImageWindow {
+    pub(in super::super) fn filmstrip_over<'a>(
+        &'a self,
+        canvas: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        stack![
+            canvas,
+            mouse_area(bar::frame::full_layer()).on_press(Message::ToggleSidebar),
+            iced::widget::opaque(
+                container(self.sidebar_view())
+                    .width(132)
+                    .height(Fill)
+                    .style(bar::menu_surface),
+            ),
+        ]
+        .into()
+    }
+
     pub(in super::super) fn sidebar_view(&self) -> Element<'_, Message> {
         let entries = self.order.iter().map(|&index| {
             let item = &self.items[index];

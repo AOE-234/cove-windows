@@ -474,14 +474,8 @@ impl ImageWindow {
             Action::ActualSize => self.update(Message::ActualSize),
             Action::ZoomToFit => self.update(Message::FitToWindow),
             Action::FitWidth => self.update(Message::FitWidth),
-            Action::HideSidebar => {
-                self.sidebar = false;
-                Task::none()
-            }
-            Action::Thumbnails => {
-                self.sidebar = true;
-                self.load_next()
-            }
+            Action::HideSidebar => self.hide_filmstrip(),
+            Action::Thumbnails => self.show_filmstrip(),
             Action::NextPage => self.step_photo(1),
             Action::PreviousPage => self.step_photo(-1),
             Action::FirstPage | Action::LastPage => {
@@ -540,6 +534,8 @@ impl ImageWindow {
             return Some(self.update(Message::CancelRevert));
         } else if self.tips {
             return Some(self.update(Message::Tips(false)));
+        } else if self.chrome.narrow.get() && self.filmstrip_shown() {
+            self.chrome.filmstrip_overlay = false;
         } else if self.cropping {
             return Some(self.update(Message::CancelCrop));
         } else if self.selection.is_some() || self.selecting {

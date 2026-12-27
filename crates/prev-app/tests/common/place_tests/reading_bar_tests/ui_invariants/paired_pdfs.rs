@@ -33,7 +33,7 @@ fn full_screen_tab_can_split_at_a_page_edge_without_detaching() {
     assert!(app.window().fullscreen && app.prev.windows.len() == 1 && app.doc() == owner);
 }
 
-fn viewer(app: &App, doc: DocId) -> &PdfViewer {
+pub(super) fn viewer(app: &App, doc: DocId) -> &PdfViewer {
     let Content::Document(d) = &app.prev.tab(doc).unwrap().content else {
         panic!()
     };

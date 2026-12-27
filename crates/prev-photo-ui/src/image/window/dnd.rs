@@ -95,13 +95,28 @@ impl ImageWindow {
 
     /// Whether the photo sidebar shows: beside the photo, or over it in a
     /// narrow window.
-    pub(super) fn filmstrip_shown(&self) -> bool {
+    pub fn filmstrip_shown(&self) -> bool {
         let open = if self.chrome.narrow.get() {
             self.chrome.filmstrip_overlay
         } else {
             self.sidebar
         };
         open && self.order.len() > 1
+    }
+
+    pub(super) fn hide_filmstrip(&mut self) -> Task<Message> {
+        self.sidebar = false;
+        self.chrome.filmstrip_overlay = false;
+        Task::none()
+    }
+
+    pub(super) fn show_filmstrip(&mut self) -> Task<Message> {
+        if self.chrome.narrow.get() {
+            self.chrome.filmstrip_overlay = true;
+        } else {
+            self.sidebar = true;
+        }
+        self.load_next()
     }
 
     pub fn drop_on_markup(&self, x: f32, y: f32, to_panel: bool) -> bool {

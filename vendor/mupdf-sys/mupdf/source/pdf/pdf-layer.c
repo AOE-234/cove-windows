@@ -657,12 +657,16 @@ ocg_intents_include(fz_context *ctx, pdf_ocg_descriptor *desc, const char *name)
 }
 
 static int
-pdf_is_ocg_hidden_imp(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rdb, const char *usage, pdf_obj *ocg, pdf_cycle_list *cycle_up)
+pdf_is_ocg_hidden_imp(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rdb, const char *usage, pdf_obj *ocg, pdf_cycle_list *cycle_up, int *left)
 {
 	pdf_cycle_list cycle;
 	pdf_ocg_descriptor *desc = pdf_read_ocg(ctx, doc);
 	pdf_obj *obj, *obj2, *type;
 	char event_state[16];
+
+	/* Cove: a group can be listed any number of times, and hold others. */
+	if (--*left < 0)
+		return 0;
 
 	/* If no usage, everything is visible */
 	if (!usage)
@@ -796,9 +800,9 @@ pdf_is_ocg_hidden_imp(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rd
 		if (pdf_is_array(ctx, obj)) {
 			int i, len;
 			len = pdf_array_len(ctx, obj);
-			for (i = 0; i < len; i++)
+			for (i = 0; i < len && *left >= 0; i++)
 			{
-				int hidden = pdf_is_ocg_hidden_imp(ctx, doc, rdb, usage, pdf_array_get(ctx, obj, i), &cycle);
+				int hidden = pdf_is_ocg_hidden_imp(ctx, doc, rdb, usage, pdf_array_get(ctx, obj, i), &cycle, left);
 				if ((combine & 1) == 0)
 					hidden = !hidden;
 				if (combine & 2)
@@ -809,7 +813,7 @@ pdf_is_ocg_hidden_imp(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rd
 		}
 		else
 		{
-			on = pdf_is_ocg_hidden_imp(ctx, doc, rdb, usage, obj, &cycle);
+			on = pdf_is_ocg_hidden_imp(ctx, doc, rdb, usage, obj, &cycle, left);
 			if ((combine & 1) == 0)
 				on = !on;
 		}
@@ -823,7 +827,11 @@ pdf_is_ocg_hidden_imp(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rd
 int
 pdf_is_ocg_hidden(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rdb, const char *usage, pdf_obj *ocg)
 {
-	return pdf_is_ocg_hidden_imp(ctx, doc, rdb, usage, ocg, NULL);
+	int left = 1000;
+	int hidden = pdf_is_ocg_hidden_imp(ctx, doc, rdb, usage, ocg, NULL, &left);
+
+	/* Cove: what is too much to work out shows. */
+	return left >= 0 && hidden;
 }
 
 pdf_ocg_descriptor *

@@ -12,9 +12,7 @@ use iced::advanced::image::Allocation;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::image::Handle;
 use iced::widget::scrollable::{self, Direction};
-use iced::widget::{
-    Id, container, mouse_area, operation, scrollable as scroll, slider, space, toggler,
-};
+use iced::widget::{Id, container, operation, scrollable as scroll, slider, space, toggler};
 use iced::{Center, Element, Fill, Padding, Task};
 use prev_image::ImageFormat;
 use prev_image::decode::{Frame, decode_owned};

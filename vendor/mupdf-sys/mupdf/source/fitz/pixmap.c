@@ -1475,6 +1475,11 @@ fz_subsample_pixblock_bresenham(unsigned char *s2, int w, int h, int n, int fact
 	/* And invert to make tests be against 0 */
 	bxf = bxd - bxf;
 	byf = byd - byf;
+	/* Cove: with two blocks, the second one started a pixel too late. */
+	if (bxd == 1)
+		bxf = 0;
+	if (byd == 1)
+		byf = 0;
 
 	d = s2;
 	fwd = stride;		/* Every pixel we step stride forwards */

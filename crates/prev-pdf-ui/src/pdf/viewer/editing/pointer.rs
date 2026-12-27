@@ -2,7 +2,7 @@ use super::*;
 
 impl PdfViewer {
     /// Points per logical pixel at the current zoom.
-    pub(super) fn points_per_pixel(&self) -> f32 {
+    pub(in crate::pdf::viewer) fn points_per_pixel(&self) -> f32 {
         1.0 / layout::points_to_pixels(self.layout.zoom)
     }
 

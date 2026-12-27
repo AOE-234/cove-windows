@@ -240,17 +240,12 @@ impl Prev {
         {
             viewer.release_hand();
         }
-        if action == Action::Escape && layer == KeyboardLayer::Settings {
-            return self.update(Message::CloseSettings(window));
-        }
         if layer == KeyboardLayer::Settings {
             return match action {
-                Action::Quit
-                | Action::CloseWindow
-                | Action::CloseWholeWindow
-                | Action::NewWindow
-                | Action::Open
-                | Action::Settings => self.perform(id, action),
+                Action::Escape | Action::CloseWindow | Action::Settings => {
+                    self.update(Message::CloseSettings(window))
+                }
+                Action::Quit | Action::Open => self.perform(id, action),
                 _ => Task::none(),
             };
         }

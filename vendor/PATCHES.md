@@ -439,6 +439,18 @@ Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
 they read outside the table or fill memory. Start's and the folder strip's
 previews now have the 16 MB stack of `worker.rs`, as deep notes need it too.
 
+### Small pictures and layers in lists (27 Dec 2026)
+
+Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
+`Cove:` comment.
+
+- `pixmap.c`: a picture made two pixels wide or high takes the second one from its
+  own place. It came from a pixel further.
+- `pdf-layer.c`, `pdf-op-run.c`: a layer named by lists of lists is worked out in
+  1,000 steps at most. After that it shows, and begins and ends without its names.
+
+`mupdf_note_pictures.rs` and `mupdf_endless.rs` in `crates/prev-pdf/tests` check them.
+
 ### Drawing on many threads (22 Dec 2026)
 
 Threads that drew one typed page used to spend nine tenths of their time

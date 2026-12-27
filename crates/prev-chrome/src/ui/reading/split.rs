@@ -84,6 +84,7 @@ pub struct Pointed {
     pages: Cell<[Rectangle; 2]>,
     over: Cell<Option<controls::Pane>>,
     last: Cell<Option<controls::Pane>>,
+    held: Cell<bool>,
 }
 
 impl Pointed {
@@ -95,10 +96,35 @@ impl Pointed {
     pub fn forget(&self) {
         self.over.set(None);
         self.last.set(None);
+        self.held.set(false);
+    }
+
+    /// A left press that `starts` selecting text on the page not in use goes
+    /// on to that page. Changing the page in use there and then would take
+    /// the drag's own page from under it, so that waits for the end, and a
+    /// press on harder, to look a word up, goes to the page as well.
+    pub fn text_drag_takes(&self, event: &Event, starts: impl FnOnce() -> bool) -> bool {
+        if left_press(event) {
+            self.held.set(starts());
+        }
+        self.held.get()
+    }
+
+    /// Whether such a drag was just let go, or the window left: that page
+    /// comes into use now.
+    pub fn text_drag_ends(&self, event: &Event) -> bool {
+        matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                | Event::Window(iced::window::Event::Unfocused)
+        ) && self.held.take()
     }
 
     /// `at` is `None` where something else lies over the pages.
     pub(crate) fn note(&self, event: &Event, at: Option<Point>) {
+        if left_press(event) {
+            self.held.set(false);
+        }
         let page = at.and_then(|at| {
             let [first, second] = self.pages.get();
             (first.contains(at).then_some(controls::Pane::First))
@@ -116,6 +142,11 @@ impl Pointed {
             _ => {}
         }
     }
+}
+
+fn left_press(event: &Event) -> bool {
+    let left = mouse::Event::ButtonPressed(mouse::Button::Left);
+    matches!(event, Event::Mouse(press) if *press == left)
 }
 
 impl Bounds {

@@ -5,7 +5,7 @@ import ctypes
 import statistics
 import subprocess
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from ctypes import wintypes as w
 from pathlib import Path
 
@@ -157,12 +157,19 @@ VK = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "tab
 VK |= {"down": 0x28, "up": 0x26, "left": 0x25, "right": 0x27, "pgdn": 0x22, "pgup": 0x21, "delete": 0x2E, "home": 0x24, "win": 0x5B, "f4": 0x73, "comma": 0xBC, "backslash": 0xDC}
 
 
-def keys(chord: str) -> None:
+@contextmanager
+def held(chord: str):
     codes = [VK.get(part) or ord(part.upper()) for part in chord.split("+")]
     with ExitStack() as release:
         for code in codes:
             send(Input(1, Union(key=KeyInput(code, 0, 0, 0, 0))))
             release.callback(send, Input(1, Union(key=KeyInput(code, 0, 2, 0, 0))))
+        yield
+
+
+def keys(chord: str) -> None:
+    with held(chord):
+        pass
     time.sleep(0.1)
 
 

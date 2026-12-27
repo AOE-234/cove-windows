@@ -680,7 +680,10 @@ impl PdfWindow {
         use crate::shortcuts::ToolKey;
         use prev_pdf::annotation::TextMarkup;
         use prev_store::settings::EraserMode;
-        if self.blocks_shortcut_input() || self.slideshow.is_some() {
+        let choosing = matches!(action, Action::Pointer(_))
+            && self.overflow == Some(Bar::Main)
+            && !self.is_typing_pdf_edit();
+        if (self.blocks_shortcut_input() && !choosing) || self.slideshow.is_some() {
             return Some(Task::none());
         }
         match action {

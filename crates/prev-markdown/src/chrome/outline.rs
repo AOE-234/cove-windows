@@ -13,6 +13,17 @@ impl MarkdownWindow {
         }
     }
 
+    /// Whether the search results or the contents list shows: beside the
+    /// page, or over it in a narrow window.
+    pub fn sidebar_shown(&self) -> bool {
+        let contents = if self.chrome.narrow.get() {
+            self.chrome.outline_overlay
+        } else {
+            self.chrome.outline
+        };
+        self.results_open() || (contents && !self.edit.active && self.has_headings())
+    }
+
     /// The page with the contents list beside it, or over it in a narrow
     /// window. The list and the page keep their places in the widget tree
     /// whether or not it shows, so it can slide and the page move over.
@@ -42,12 +53,13 @@ impl MarkdownWindow {
                 .backdrop(move |theme| crate::paper_style(paper, theme))
         ]
         .height(Fill);
-        let page = mouse_area(page);
+        let beside_list = mouse_area(bar::frame::full_layer());
         stack![
+            page,
             if over {
-                page.on_press(Message::Outline)
+                beside_list.on_press(Message::Outline)
             } else {
-                page
+                beside_list
             },
             slot(above, Look::FROM_LEFT).settled()
         ]

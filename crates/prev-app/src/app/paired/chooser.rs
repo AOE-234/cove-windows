@@ -500,13 +500,12 @@ impl Prev {
         };
         // Every format hears Ctrl, so a pinch or Ctrl+wheel zooms here before
         // this page is the one in use.
-        let page = ui::bound::Bound::new(other, page).viewport_only().observe(
-            move |event, cursor, bounds| {
-                let at = cursor.position_over(bounds)?;
-                let action = win.peer_press(d, event, self.modifiers, at)?;
-                Some((send(action), true))
-            },
-        );
+        let page = ui::bound::Bound::new(other, page)
+            .block_keyboard(true)
+            .observe(move |event, cursor, bounds| {
+                let (action, capture) = win.peer_event(d, event, self.modifiers, cursor, bounds)?;
+                Some((send(action), capture))
+            });
         Some(Companion {
             link: pair.scroll.enabled.then_some(bar::split::ScrollLink {
                 scroll: pair.scroll,

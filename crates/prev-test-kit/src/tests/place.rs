@@ -477,6 +477,7 @@ impl AppHarness {
     pub fn shortcut(&mut self, action: Action) {
         let task = self.prev.shortcut(self.doc(), action);
         self.absorb(task);
+        self.deliver(vec![Message::Nothing]);
         self.settle(vec![]);
     }
 

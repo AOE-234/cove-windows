@@ -148,7 +148,7 @@ impl MarkdownWindow {
     fn edit_strip_room(&self, width: f32) -> f32 {
         let (pane, allow_split) = self.edit_pane(width);
         let segments = if allow_split { 200. } else { 134. };
-        let flip = if pane == crate::edit::EditPane::Split {
+        let flip = if width >= 900. && pane == crate::edit::EditPane::Split {
             32.
         } else {
             0.
@@ -220,7 +220,7 @@ impl MarkdownWindow {
                     .background(s.tab_well)
                     .border(iced::border::rounded(8))
             });
-        let switcher: Element<'_, Message> = if effective_pane == EditPane::Split {
+        let switcher: Element<'_, Message> = if width >= 900. && effective_pane == EditPane::Split {
             let next = self.split_orientation.toggled();
             let (sym, tip) = match self.split_orientation {
                 prev_store::settings::SplitOrientation::Vertical => {

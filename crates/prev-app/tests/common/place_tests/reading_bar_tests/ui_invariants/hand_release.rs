@@ -73,3 +73,30 @@ fn a_drag_that_ends_outside_the_window_lets_the_page_go() {
         }
     }
 }
+
+#[test]
+fn ctrl_let_go_of_over_settings_is_not_still_held_once_they_close() {
+    let keys = |held| vec![Event::Keyboard(keyboard::Event::ModifiersChanged(held))];
+    for ext in ["pdf", "png", "svg", "md"] {
+        let mut app = tall_reader(ext);
+        app.shortcut(Action::FitWidth);
+        finish(&mut app);
+        let at = app.scroller().0.center();
+        move_pointer(&mut app, at);
+        app.settle(keys(Modifiers::COMMAND));
+        assert_eq!(reading_cursor(&mut app), Interaction::Grab, "{ext}");
+        app.shortcut(Action::Settings);
+        assert!(app.window().settings_open, "{ext}");
+        app.settle(keys(Modifiers::empty()));
+        dispatch_real_escape(&mut app);
+        finish(&mut app);
+        assert!(!app.window().settings_open, "{ext}");
+        move_pointer(&mut app, at);
+        assert_ne!(reading_cursor(&mut app), Interaction::Grab, "{ext}");
+        let before = app.scroller().2;
+        app.mouse(ButtonPressed(Left));
+        move_pointer(&mut app, at - iced::Vector::new(0., 60.));
+        app.mouse(ButtonReleased(Left));
+        assert_eq!(app.scroller().2, before, "{ext}: the page moved");
+    }
+}

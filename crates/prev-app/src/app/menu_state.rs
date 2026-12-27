@@ -50,6 +50,11 @@ impl Prev {
                     .zoom_peer(window.active_tab().id)
                     .map(Tab::zoom_state);
                 let peer_zoom = peer.map(|zoom| zoom.is_some());
+                let text_box = |v: &prev::pdf::viewer::PdfViewer| {
+                    let typing = v.edit.text.as_ref();
+                    typing
+                        .is_some_and(|t| t.annotation.kind == prev_pdf::annotation::Kind::FreeText)
+                };
                 let reading = |mut own: ui::reading::controls::Reading| {
                     if let Some(peer) = peer {
                         own.locks.zoom = peer.is_some_and(|zoom| zoom.locked);
@@ -67,6 +72,7 @@ impl Prev {
                     .map(|on| document.folder().is_some_and(|f| f.neighbor(on).is_some()));
                 if let Some(pdf) = &document.pdf {
                     let ready = pdf.has_document();
+                    let sidebars = ready && !pdf.in_slideshow();
                     MenuState {
                         has_window: true,
                         fullscreen: window.fullscreen,
@@ -91,12 +97,12 @@ impl Prev {
                         edits: pdf.undo_state(),
                         find: ready,
                         find_steps: ready,
-                        show_all_results: ready && !pdf.is_image_mode() && !pdf.in_slideshow(),
-                        hide_sidebar: ready,
-                        thumbnails: ready,
-                        contents: ready,
-                        notes: ready,
-                        bookmarks: ready,
+                        show_all_results: sidebars && !pdf.is_image_mode(),
+                        hide_sidebar: sidebars && pdf.sidebar().is_some(),
+                        thumbnails: sidebars,
+                        contents: sidebars,
+                        notes: sidebars,
+                        bookmarks: sidebars,
                         zoom: ready,
                         peer_zoom,
                         reading: reading(pdf.reading),
@@ -117,7 +123,7 @@ impl Prev {
                             .then_some(self.settings.width_margins),
                         backdrop: None,
                         markdown_width: None,
-                        formatting: false,
+                        formatting: pdf.viewer().is_some_and(text_box),
                         hand: pdf.viewer().is_some_and(|v| v.hand_active()),
                         active_tool: pdf.viewer().and_then(|v| v.active_markup_tool()),
                         markdown_linkable: false,
@@ -147,7 +153,6 @@ impl Prev {
                         tips: ready,
                     }
                 } else if let Some(md) = &document.markdown {
-                    let has_headings = md.has_headings();
                     let has_content = md.has_content();
                     MenuState {
                         has_window: true,
@@ -169,8 +174,8 @@ impl Prev {
                         find: true,
                         find_steps: true,
                         show_all_results: true,
-                        hide_sidebar: has_headings || md.results_open(),
-                        contents: has_headings,
+                        hide_sidebar: md.sidebar_shown(),
+                        contents: md.has_headings() && !md.is_editing(),
                         zoom: true,
                         peer_zoom,
                         reading: reading(md.reading),
@@ -213,7 +218,7 @@ impl Prev {
                         export_image: svg,
                         print: ready,
                         edits: images.undo_state(),
-                        hide_sidebar: multi,
+                        hide_sidebar: images.filmstrip_shown(),
                         thumbnails: multi,
                         zoom: ready,
                         peer_zoom,
@@ -225,6 +230,10 @@ impl Prev {
                         active_tool: images
                             .agent_markup()
                             .and_then(|(_, viewer, _)| viewer?.active_markup_tool()),
+                        formatting: images
+                            .agent_markup()
+                            .and_then(|(_, viewer, _)| viewer)
+                            .is_some_and(text_box),
                         markup: images.can_mark_up(),
                         rotate: images.can_rotate(),
                         flip: turn,

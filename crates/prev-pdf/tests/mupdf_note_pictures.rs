@@ -16,10 +16,11 @@ use common::{assemble_pdf, stream_object};
 use harness::{in_time, open_doc, page_text};
 use mupdf::Image;
 use mupdf_sys::{
-    fz_clone_context, fz_context, fz_drop_buffer, fz_drop_context, fz_drop_font, fz_drop_image,
-    fz_drop_pixmap, fz_grow_buffer, fz_new_base14_font, fz_new_buffer_from_copied_data,
-    fz_set_warning_callback, fz_trim_buffer, mupdf_drop_error, mupdf_get_pixmap_from_image,
-    mupdf_new_base_context, mupdf_new_image_from_buffer,
+    fz_clone_context, fz_context, fz_device_gray, fz_drop_buffer, fz_drop_context, fz_drop_font,
+    fz_drop_image, fz_drop_pixmap, fz_grow_buffer, fz_new_base14_font,
+    fz_new_buffer_from_copied_data, fz_new_pixmap, fz_set_warning_callback, fz_subsample_pixmap,
+    fz_trim_buffer, mupdf_drop_error, mupdf_get_pixmap_from_image, mupdf_new_base_context,
+    mupdf_new_image_from_buffer,
 };
 use prev_pdf::geometry::PixelRect;
 use std::ffi::{CStr, c_char, c_void};
@@ -325,6 +326,26 @@ fn a_buffer_of_one_byte_grows() {
         room
     };
     assert!(room > 1, "{room}");
+}
+
+/// The second of two blocks started a row and a column too late.
+#[test]
+fn a_picture_of_three_dots_is_made_smaller_from_its_own_dots() {
+    // SAFETY: one context on this thread, dropped after its last use. The
+    // picture has 3 x 3 dots of one byte, then 2 x 2.
+    // Nothing here fails unless memory runs out.
+    let small = unsafe {
+        let ctx = mupdf_new_base_context();
+        let picture = fz_new_pixmap(ctx, fz_device_gray(ctx), 3, 3, std::ptr::null_mut(), 0);
+        let dots = [0, 0, 90, 0, 0, 90, 90, 90, 90];
+        std::ptr::copy_nonoverlapping(dots.as_ptr(), (*picture).samples, dots.len());
+        fz_subsample_pixmap(ctx, picture, 1);
+        let small = std::slice::from_raw_parts((*picture).samples, 4).to_vec();
+        fz_drop_pixmap(ctx, picture);
+        fz_drop_context(ctx);
+        small
+    };
+    assert_eq!(small, [0, 45, 45, 67]);
 }
 
 /// Two threads that both needed a font first each kept their own, and one

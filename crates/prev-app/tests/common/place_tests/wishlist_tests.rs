@@ -2,6 +2,7 @@ use super::*;
 use iced::keyboard::key::Named;
 use prev_pdf::worker::SearchEvent;
 
+mod menu_bar;
 mod numbered_marks;
 
 fn named(key: Named, modifiers: Modifiers) -> Event {
@@ -414,7 +415,7 @@ fn menu_bar_guards_settings_zero_windows_and_per_view_state() {
     })
     .prev
     .menu_state();
-    assert!(md_state.contents && md_state.hide_sidebar && md_state.find && md_state.tips);
+    assert!(md_state.contents && !md_state.hide_sidebar && md_state.find && md_state.tips);
     assert!(
         !md_state.save && !md_state.rotate && !md_state.adjust_color && !md_state.customize_toolbar
     );

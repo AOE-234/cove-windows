@@ -193,3 +193,4 @@ fn split_view_pinch_and_ctrl_wheel_zoom_the_page_under_the_pointer() {
     });
 }
 mod focus;
+mod select;

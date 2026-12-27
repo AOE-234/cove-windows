@@ -59,6 +59,42 @@ impl PdfViewer {
         Task::none()
     }
 
+    /// Whether a press here can only begin selecting text. A page that is
+    /// not in use takes such a press at once, while one that a tool, mark,
+    /// form field or open box would claim only brings the page into use.
+    pub fn starts_text_drag(&self, x: f32, y: f32) -> bool {
+        use super::super::markup::{self, Tool};
+        let edit = &self.edit;
+        let claimed = edit.tool != Tool::Select
+            || edit.text.is_some()
+            || edit.field.is_some()
+            || edit.drag.is_some()
+            || self.hand_active()
+            || self.page_change_pending()
+            || self.peek.is_some();
+        let page = self.layout.hit_nearest(x, y).map(|(page, _)| page);
+        let Some(page) = page.filter(|_| !claimed) else {
+            return false;
+        };
+        let Some(marks) = self.markup.get(&page) else {
+            return false;
+        };
+        let per_pixel = self.points_per_pixel();
+        let on_chosen = self.selected_annotation().is_some_and(|(page, mark)| {
+            self.layout
+                .to_page(page, x, y)
+                .is_some_and(|at| markup::hit_handle(mark, at, per_pixel).is_some())
+        });
+        let on_object = self.layout.hit(x, y).is_some_and(|(_, at)| {
+            marks
+                .hit(at, markup::HIT_SLOP * per_pixel.max(1.0))
+                .is_some()
+                || marks.fields.iter().any(|field| field.rect.contains(at))
+                || (!self.is_over_text(x, y) && markup::hit_mask(&marks.annotations, at).is_some())
+        });
+        !on_chosen && !on_object
+    }
+
     pub(super) fn drag(&mut self, x: f32, y: f32) {
         if !self.read_only && self.editing_drag(x, y) {
             return;

@@ -1719,6 +1719,28 @@ end_metatext(fz_context *ctx, pdf_run_processor *proc, pdf_obj *val, pdf_obj *mc
 	fz_end_metatext(ctx, proc->dev);
 }
 
+/* Cove: a list can name other lists any number of times. When there are too
+ * many to go through, the layer begins and ends without their names. */
+static int
+few_names(fz_context *ctx, pdf_obj *val, pdf_cycle_list *cycle_up, int *left)
+{
+	pdf_cycle_list cycle;
+	pdf_obj *obj;
+	int i, n;
+
+	if (--*left < 0)
+		return 0;
+	if (pdf_cycle(ctx, &cycle, cycle_up, val) || pdf_dict_get(ctx, val, PDF_NAME(Name)))
+		return 1;
+
+	obj = pdf_dict_get(ctx, val, PDF_NAME(OCGs));
+	n = pdf_array_len(ctx, obj);
+	for (i = 0; i < n; i++)
+		if (!few_names(ctx, pdf_array_get(ctx, obj, i), &cycle, left))
+			return 0;
+	return 1;
+}
+
 static void
 begin_oc(fz_context *ctx, pdf_run_processor *proc, pdf_obj *val, pdf_cycle_list *cycle_up)
 {
@@ -1727,8 +1749,10 @@ begin_oc(fz_context *ctx, pdf_run_processor *proc, pdf_obj *val, pdf_cycle_list 
 	 * be a Name entry, or there will be an OCGs and it'll be a group one. */
 	pdf_cycle_list cycle;
 	pdf_obj *obj;
-	int i, n;
+	int i, n, left = 1000;
 
+	if (!cycle_up && !few_names(ctx, val, NULL, &left))
+		return;
 	if (pdf_cycle(ctx, &cycle, cycle_up, val))
 		return;
 
@@ -1762,8 +1786,10 @@ end_oc(fz_context *ctx, pdf_run_processor *proc, pdf_obj *val, pdf_cycle_list *c
 	 * be a Name entry, or there will be an OCGs and it'll be a group one. */
 	pdf_cycle_list cycle;
 	pdf_obj *obj;
-	int i, n;
+	int i, n, left = 1000;
 
+	if (!cycle_up && !few_names(ctx, val, NULL, &left))
+		return;
 	if (pdf_cycle(ctx, &cycle, cycle_up, val))
 		return;
 

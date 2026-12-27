@@ -66,7 +66,6 @@ impl Prev {
                 }
             }
             Message::Pdf(doc, pdf_window::Message::SetSplitOrientation(o))
-            | Message::Markdown(doc, markdown::Message::SetSplitOrientation(o))
             | Message::Image(doc, image_window::Message::SetSplitOrientation(o)) => {
                 if let Some(task) = self.show_split(*doc, Some(*o)) {
                     return task;

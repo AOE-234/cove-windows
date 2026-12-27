@@ -12,6 +12,7 @@ import sys
 import time
 import traceback
 import winreg
+from contextlib import nullcontext
 from pathlib import Path
 
 import desk
@@ -457,6 +458,37 @@ def scrolled(before: Image.Image, after: Image.Image) -> int:
     return min(range(a.height - 100), key=unlike)
 
 
+@step("After Settings")
+def _():
+    window = show(ONE / "Lab Report.pdf")
+    x, y = middle(window)
+    went = []
+    for ctrl in (nullcontext(), desk.held("ctrl")):
+        desk.keys("ctrl+home")
+        with desk.held("ctrl"):  # Let go only once Settings cover the page.
+            desk.keys("comma")
+            time.sleep(1)
+        desk.keys("esc")
+        before = desk.settle(window)
+        with ctrl:
+            desk.drag((x, y + 40), (x - 20, y - 40), hold=0.2)
+        went.append(scrolled(before, desk.settle(window)))
+        desk.shot(SHOTS / f"13 After Settings {len(went)}.png", window)
+    desk.keys("esc")
+    desk.keys("ctrl+home")
+    before, shown = desk.settle(window), desk.title(window)
+    desk.keys("ctrl+comma")
+    time.sleep(1)
+    over = differs(before, desk.settle(window))
+    desk.keys("ctrl+w")
+    after = differs(before, desk.settle(window))
+    assert went[0] < 5, f"with Ctrl let go, a drag moved the page {went[0]} points"
+    assert went[1] > 40, f"with Ctrl held, a drag moved the page only {went[1]} points"
+    assert over > 100_000 > after, f"Settings changed {over} points, and Ctrl+W left {after}"
+    assert desk.title(window) == shown, f"Ctrl+W over Settings closed {shown!r}"
+    return f"a drag moved the page {went[0]} points, with Ctrl {went[1]}; Ctrl+W closed only Settings"
+
+
 @step("A finger on the screen")
 def _():
     """What a person with a touch screen does. Each part is tried, whatever the others did."""
@@ -632,11 +664,21 @@ def _():
     desk.shot(SHOTS / "39 Split View.png")
     held = desk.wait(lambda: grade(two) == "A 95", 15, 0.3)
     desk.keys("esc")
+    # The first drag over words on the page not in use chooses them.
+    row = top + (bottom - top) * 0.51
+    desk.drag((left + (right - left) * 0.07, row), (left + (right - left) * 0.35, row))
+    desk.settle(window)
+    desk.shot(SHOTS / "39 Split View, words on the left.png")
+    desk.keys("ctrl+c")
+    time.sleep(0.5)
+    words = clipboard().strip()
+    desk.keys("esc")
     desk.keys("ctrl+backslash")
     desk.settle(window)
     assert held, f"the file on the right holds {grade(two)!r}"
+    assert len(words) > 20 and two.name not in words, f"after a drag on the left the clipboard holds {words[:200]!r}"
     assert one.read_bytes() == before, "the file on the left changed"
-    return "a grade typed on the right went into that file only"
+    return f"a grade typed on the right went into that file only; the first drag on the left chose {words[:60]!r}"
 
 
 @step("Share, more and the choice of a file")

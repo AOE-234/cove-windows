@@ -49,6 +49,7 @@ mod sideways;
 mod sideways_bars;
 mod split_drops;
 mod split_grow;
+mod split_panes;
 /// A Split View page zooms without a click to focus it first.
 mod split_zoom;
 mod stage;
@@ -4168,6 +4169,7 @@ mod markdown_hand;
 mod markup_old_centred;
 /// Narrow-bar and tab-strip layout checks.
 mod narrow_polish;
+mod narrow_strip;
 mod paired_pdfs;
 mod polish_275_278;
 mod premium_a;

@@ -6,14 +6,16 @@ Changes to a PDF, and turning, cropping or color changes to most photos, are sav
 
 How fast it is on Windows is not proven: there are only single measurements, from machines without a graphics card. Tell us how it feels on yours.
 
-### New since beta 3
+### New since beta 4
 
-- **If you redacted a PDF with an earlier test version, redact the original again before you share it.** Form answers, notes, stamps, links and pen marks under a redaction used to stay in the file. Now each of them that a redaction touches goes, even if only part of it is covered. An answer that a form repeats in other boxes is cleared there too.
-- Drawings completely under a redaction, and hidden copies of a covered picture, now leave the file too.
-- If a damaged PDF stops a redaction partway, Cove says so and leaves your file as it was last saved.
-- Opening **Customize Share Menu** in Settings could close Cove. That is repaired.
-- A page you drag with Ctrl or the Hand glides on when you let go, instead of stopping dead.
-- Damaged PDFs and pictures are safer to open.
+- Opening Settings with **Ctrl+comma** and closing it no longer leaves the pointer stuck as a hand in PDFs, photos, SVG drawings or Markdown, where every drag moved the page and Pen and Highlight left no mark until you pressed Ctrl again.
+- In a narrow window, clicking beside the photo strip or a note's Contents or Search Results now only closes it instead of drawing, moving the picture or following a link. **Escape** closes the photo strip.
+- In Split View, your first drag over words on the other page now selects them at once in PDFs and Markdown, and brings that page into use when you let go.
+- While editing Markdown in Split, the button beside Preview now turns only that note's split sideways or upright instead of opening Split View, and is hidden when the window is too narrow.
+- In a PDF's More menu (**⋯**), **Hand** and **Cursor** under **Page Layout** now work, and **Hide Sidebar** is offered only while a sidebar is showing.
+- Damaged PDFs are safer to open.
+
+**Coming from beta 3 or older?** If you redacted a PDF with a version before beta 4, redact the original again before you share it, since form answers, notes, stamps, links and pen marks under a redaction could stay in the file.
 
 **Settings > What's New** in Cove has the whole list. To update, close Cove and install this version over the old one. Your settings stay.
 
