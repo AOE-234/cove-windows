@@ -398,6 +398,9 @@ Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
   - A line is drawn solid when the area in view is over 100,000 times as long
     as its dashes, as it is for one as wide as a number can be.
   - `fz_add_arc` has the limit on steps that `do_linecap` has.
+- `draw-edge.c`: the list of edges in a row grows by half its length. It grew by
+  64 entries, and Windows copies such a list each time where macOS makes it
+  longer in place, so a row with millions of edges never ended.
 
 `crates/prev-pdf/tests/mupdf_drawing_limits.rs`, `mupdf_upkeep.rs` and
 `mupdf_note_pictures.rs` check these. Never run on the old code: the very wide

@@ -1314,7 +1314,7 @@ fn undo_pin_pdf_edit_script() {
             "CropBox \n",
             "Rotate \n",
             "<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/Rect[72 700 300 724]/DA(/Helv 12 Tf 0 g)/P 3 0 R/F 4/V(92)/AP<</N 12 0 R>>>>\n",
-            "<</Type/Annot/Subtype/Text/Rect[20 748 34 762]/C[.9 .1 .1]/Popup 8 0 R/P 3 0 R/F 4/NM(mark1)/Contents(Grade)/AP<</N 10 0 R>>>>\n",
+            "<</Type/Annot/Subtype/Text/Rect[20 748 34 762]/C[.9 .1 .1]/Popup 8 0 R/P 3 0 R/F 4/Contents(Grade)/NM(mark1)/AP<</N 10 0 R>>>>\n",
             "<</Type/Annot/Subtype/Popup/Parent 7 0 R/Rect[32 680 232 780]>>\n",
             "MediaBox [0 0 420 640]\n",
             "CropBox [10 10 410 630]\n",

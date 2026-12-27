@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn tab_skips_a_damaged_page() {
+fn tab_passes_a_page_with_a_damaged_mark() {
     let page = |id| {
         format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Annots [{id} 0 R] >>")
             .into_bytes()
@@ -20,7 +20,8 @@ fn tab_skips_a_damaged_page() {
         b"<< /Type /Annot /Subtype /Screen /NM (screen) >>".to_vec(),
         field("last"),
     ]));
-    assert!(flatten(block_on(viewer.handle.markup(1))).is_err());
+    let middle = flatten(block_on(viewer.handle.markup(1))).unwrap();
+    assert!(middle.annotations.is_empty() && middle.fields.is_empty());
     let first = flatten(block_on(viewer.handle.markup(0))).unwrap();
     viewer.focus_field(0, first.fields[0].clone());
     viewer.markup.insert(0, first.into());

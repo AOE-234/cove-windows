@@ -297,7 +297,7 @@ fn out_of_order_undo_field_edit_and_viewer_ownership() {
 }
 
 #[test]
-fn failed_edits_and_unreadable_metadata_preserve_undo_and_changed_signals() {
+fn failed_edits_and_a_damaged_mark_preserve_undo_and_changed_signals() {
     // 1. Failed add/update/remove/field edits show notice without consuming Undo.
     for kind in ["add", "update", "remove", "field"] {
         let (dir, mut viewer) = open_fixture(fixture::form_fixture());
@@ -362,7 +362,7 @@ fn failed_edits_and_unreadable_metadata_preserve_undo_and_changed_signals() {
         );
     }
 
-    // 2. Applied edit signals Changed even when page metadata cannot be read back.
+    // 2. Applied edit signals Changed on a page with a damaged mark too.
     let bytes = fixture::assemble_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
@@ -370,7 +370,13 @@ fn failed_edits_and_unreadable_metadata_preserve_undo_and_changed_signals() {
         b"<< /Type /Annot /Subtype /Screen /NM (screen) >>".to_vec(),
     ]);
     let (dir, mut viewer) = open_fixture(bytes);
-    assert!(flatten(block_on(viewer.handle.markup(0))).is_err());
+    assert!(
+        flatten(block_on(viewer.handle.markup(0)))
+            .unwrap()
+            .annotations
+            .is_empty()
+    );
+    assert!(flatten(block_on(viewer.handle.markup(1))).is_err());
     let ann = add_stamp(&mut viewer, 20, [0, 180, 0, 255]);
     assert_eq!(colored_pixels(&saved(&viewer, &dir), 20, 1), 10_000);
     let rem = agent(

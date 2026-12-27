@@ -391,7 +391,9 @@ insert_active(fz_context *ctx, fz_gel *gel, int y, int *e_)
 	{
 		do {
 			if (gel->alen + 1 == gel->acap) {
-				int newcap = gel->acap + 64;
+				/* Cove: by 64 at a time, Windows copied the whole list at each of the
+				 * many steps to a crowded row. */
+				int newcap = gel->acap + gel->acap / 2 + 64;
 				fz_edge **newactive = fz_realloc_array(ctx, gel->active, newcap, fz_edge*);
 				gel->active = newactive;
 				gel->acap = newcap;
