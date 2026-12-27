@@ -78,7 +78,7 @@ fn ui_invariant_narrow_search_dropdown_back_forward_and_single_pdf_count() {
         }
     }
 
-    // 3. Single PDF keeps match count inline across all widths.
+    // 3. Single PDF keeps match count inline on every bar this wide.
     let mut app = open(Field::Pdf, 1728.);
     app.frame(TITLE_BAR, Size::new(1728., 700.), false);
     finish(&mut app);
@@ -86,7 +86,9 @@ fn ui_invariant_narrow_search_dropdown_back_forward_and_single_pdf_count() {
     for width in [
         520., 560., 600., 640., 700., 760., 820., 900., 1000., 1100., 1200., 1220., 1240., 1260.,
         1280., 1312., 1440., 1512., 1600., 1728.,
-    ] {
+    ]
+    .map(window_for)
+    {
         app.frame(TITLE_BAR, Size::new(width, 700.), false);
         finish(&mut app);
         let Some(b) = search_box(&mut app).filter(|b| b.y < 54.) else {

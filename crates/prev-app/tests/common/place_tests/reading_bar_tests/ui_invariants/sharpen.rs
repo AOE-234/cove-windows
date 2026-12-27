@@ -98,7 +98,8 @@ fn undo_title(app: &App) -> String {
 
 /// The three ways to open the panel.
 fn from_more(app: &mut App, tools: &str) {
-    toolbar_click(app, iced::Point::new(app.size.width - 21., 27.));
+    let more = more_button(app);
+    toolbar_click(app, more);
     if !shown(app, sharpen::NAME) {
         click(app, tools);
     }

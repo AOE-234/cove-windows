@@ -446,8 +446,8 @@ impl editor::Editor for Editor {
                     editor.action(
                         font_system.raw(),
                         cosmic_text::Action::Click {
-                            x: position.x as i32,
-                            y: position.y as i32,
+                            x: position.x.round() as i32,
+                            y: position.y.round() as i32,
                         },
                     );
                 }
@@ -455,8 +455,8 @@ impl editor::Editor for Editor {
                     editor.action(
                         font_system.raw(),
                         cosmic_text::Action::Drag {
-                            x: position.x as i32,
-                            y: position.y as i32,
+                            x: position.x.round() as i32,
+                            y: position.y.round() as i32,
                         },
                     );
 

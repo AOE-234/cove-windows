@@ -1250,7 +1250,7 @@ settings-share-menu = Share Menu
 settings-share-note = Choose which apps appear in the Share menu and put them in your preferred order. Cove saves your edits first before handing the file to another app.
 settings-share-customize = Customize Share Menu…
 # The same, short enough for one line; the row's title already names the app.
-settings-share-web-short = Web app: drag in the file from File Explorer
+settings-share-web-short = Drag it in from File Explorer
 settings-share-browser = Opens the file in a browser tab.
 settings-share-missing = Not found
 settings-share-picker = Choose apps for the Share menu

@@ -295,7 +295,7 @@ static void seek_buffer(fz_context *ctx, fz_stream *stm, int64_t offset, int whe
 		offset = 0;
 	if (offset > stm->pos)
 		offset = stm->pos;
-	stm->rp += (int)(offset - pos);
+	stm->rp += (ptrdiff_t)(offset - pos);
 }
 
 static void drop_buffer(fz_context *ctx, void *state_)

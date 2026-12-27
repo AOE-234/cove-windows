@@ -1030,7 +1030,8 @@ fn only_the_file_just_written_is_taken_back() {
     fs::write(&path, b"someone else's page").unwrap();
     assert!(take_back(&path, &written).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"someone else's page");
-    let written = FileIdentity::of_path(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let written = write_create_new(&path, b"page").unwrap();
     take_back(&path, &written).unwrap();
     assert!(!path.exists());
 }

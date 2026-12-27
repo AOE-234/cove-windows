@@ -24,7 +24,7 @@ fn cove_05_pkg_b_page_tools_hovers_across_the_gap_and_pins_until_escape() {
         // The narrow bar's row sits lower, and the window ends less than two
         // rows too soon for the menu to start beside it.
         let above = anchor.center_y() - first.center_y();
-        let most = if width < 500. { 56. } else { 14. };
+        let most = if width == SMALLEST { 56. } else { 14. };
         assert!(
             first.x + first.width < anchor.x && (-14. ..most).contains(&above),
             "Page Tools must open left beside its row at {width}"

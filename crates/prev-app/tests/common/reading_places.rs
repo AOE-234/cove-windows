@@ -107,7 +107,7 @@ mod tests {
         let limit = Duration::from_secs(5);
         for name in ["photo.png", "drawing.svg", "essay.md"] {
             let dir = crate::app::test_folder();
-            let root = std::fs::canonicalize(dir.path()).unwrap();
+            let root = prev_test_kit::real_path(dir.path());
             let path = root.join(name);
             match name {
                 "photo.png" => ::image::RgbaImage::new(320, 240).save(&path).unwrap(),

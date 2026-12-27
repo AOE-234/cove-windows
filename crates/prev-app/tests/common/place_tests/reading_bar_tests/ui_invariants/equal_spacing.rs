@@ -542,7 +542,8 @@ mod zoom_pair {
                             if before.len() != 13 || !zoom {
                                 failures.push(format!("{at}: wide tools {before:?}"));
                             }
-                            let more = groups(&shot, shot.w - 120, shot.w).pop().unwrap();
+                            let end = (bar_end(&app) * 2.) as u32;
+                            let more = groups(&shot, end - 120, end).pop().unwrap();
                             let middle = |g| (rows(&shot, g).0 + rows(&shot, g).1) as f32 / 4.;
                             for group in &before {
                                 if (middle(*group) - middle(more)).abs() > 1. {

@@ -370,7 +370,9 @@ mod tests {
             assert_eq!(shown("en-US", part).replace('\u{202f}', " "), wanted);
         }
         assert_eq!(shown("en-GB", Part::Time), "14:05");
-        assert_eq!(shown("de-DE", Part::DayAndYear), "4. Dez. 2026");
+        // Windows' own short names of the months differ in the full stop.
+        let german = shown("de-DE", Part::DayAndYear);
+        assert_eq!(german.replace("Dez.", "Dez"), "4. Dez 2026");
     }
 
     #[test]

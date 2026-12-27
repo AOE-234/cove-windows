@@ -233,6 +233,9 @@ system.
 - `fitz/font.c`, `fitz/draw-unpack.c`, `fitz/crypt-aes.c`: another thread sees
   a shared font or table only when it is complete. Two threads may both make
   one; the first font is kept and the other let go.
+- `fitz/stream-open.c`: a jump of more than 2 GB inside a PDF held in memory is no longer
+  cut to 32 bits, which read outside the file and closed Cove. No test: it would need
+  a file of that size.
 - `fitz/stream-read.c`: skipping ahead no longer copies into one buffer that
   all threads share. `fitz/buffer.c`: a buffer of one byte can grow.
 

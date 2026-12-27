@@ -167,6 +167,7 @@ fn a_drag_past_a_notes_edge_reaches_its_last_letter() {
     let mut send = |event, at| {
         let mut ranges = Vec::new();
         let note = Rich::<(), _, Theme, Renderer>::with_spans([Span::new(NOTE)])
+            .on_link_click(|()| 0..0)
             .on_selection(|range: std::ops::Range<usize>| range);
         let mut view = UserInterface::build(
             container(note).padding(20),
@@ -212,7 +213,8 @@ fn a_drag_held_below_the_box_scrolls_to_the_text_there() {
         let now = start + Duration::from_secs_f32(frames as f32 / 120.);
         page.send(Event::Window(window::Event::RedrawRequested(now)), below);
     }
-    assert!(frames > 30, "{frames} frames is too quick to stop in time");
+    // One step every 50 ms: a step in every frame would take twelve at most.
+    assert!(frames > 20, "{frames} frames is too quick to stop in time");
 }
 
 #[test]

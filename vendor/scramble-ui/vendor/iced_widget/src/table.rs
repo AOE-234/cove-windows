@@ -230,6 +230,15 @@ where
     ) -> layout::Node {
         let metrics = tree.state.downcast_mut::<Metrics>();
         let columns = self.columns.len();
+        if columns == 0 {
+            metrics.columns.clear();
+            metrics.rows.clear();
+            return layout::Node::new(limits.resolve(
+                self.width,
+                self.height,
+                Size::ZERO,
+            ));
+        }
         let rows = self.cells.len() / columns;
 
         let limits = limits.width(self.width).height(self.height);

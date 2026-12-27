@@ -14,6 +14,8 @@ const TITLED: f32 = 456.;
 /// no room for beside the pane switcher.
 const FIRST_ROW: f32 = 36.;
 const SECOND_ROW: f32 = 34.;
+/// How much wider "Save as Copy…" is than "Save".
+const COPY_ROOM: f32 = 56.;
 const MENU: f32 = 184.;
 
 fn symbol<'a>(format: Format, tint: bar::SymbolTint) -> Element<'a, Message> {
@@ -137,6 +139,11 @@ impl MarkdownWindow {
         }
     }
 
+    /// Whether Save offers a copy instead, as the file could not take the text.
+    fn offers_copy(&self) -> bool {
+        self.save_failed() && !self.edit.saving
+    }
+
     /// The room beside the pane switcher.
     fn edit_strip_room(&self, width: f32) -> f32 {
         let (pane, allow_split) = self.edit_pane(width);
@@ -146,7 +153,8 @@ impl MarkdownWindow {
         } else {
             0.
         };
-        width - segments - flip
+        let copy = if self.offers_copy() { COPY_ROOM } else { 0. };
+        width - segments - flip - copy
     }
 
     /// One or two rows of tools and the line under them.
@@ -252,10 +260,18 @@ impl MarkdownWindow {
             .on_press(Message::ToggleEdit)
             .style(|t, status| bar::menu_row_style(t, status, false));
 
-        let can_save = dirty && !self.edit.saving;
+        let can_save = self.offers_copy() || dirty && !self.edit.saving;
+        let (label, action, tip) = if self.offers_copy() {
+            let label = crate::fl!("file-save-copy");
+            (label.clone(), Message::SaveAsCopy, label)
+        } else {
+            let key = crate::shortcuts::label(Action::Save).unwrap_or_else(|| "Ctrl+S".to_owned());
+            let label = crate::fl!("menu-save");
+            (label.clone(), Message::SaveEdit, format!("{label}  {key}"))
+        };
         let save_btn = bar::hover(
             button(
-                container(text(crate::fl!("menu-save")).size(12).font(iced::Font {
+                container(text(label).size(12).font(iced::Font {
                     weight: iced::font::Weight::Semibold,
                     ..ui::font::TEXT
                 }))
@@ -263,7 +279,7 @@ impl MarkdownWindow {
             )
             .height(24)
             .padding([0, 12])
-            .on_press_maybe(can_save.then_some(Message::SaveEdit))
+            .on_press_maybe(can_save.then_some(action))
             .style(move |t, status| {
                 let s = ui::Scheme::of(t);
                 let (bg, fg) = if !can_save {
@@ -288,11 +304,7 @@ impl MarkdownWindow {
                     ..button::Style::default()
                 }
             }),
-            format!(
-                "{}  {}",
-                crate::fl!("menu-save"),
-                crate::shortcuts::label(Action::Save).unwrap_or_else(|| "Ctrl+S".to_owned())
-            ),
+            tip,
         );
 
         let right = row![done_btn, save_btn].spacing(6).align_y(Center);

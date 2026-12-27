@@ -315,15 +315,20 @@ fn forms(data: &[(String, Vec<u8>)]) -> Vec<(clipboard::Format, Vec<u8>)> {
 /// Cove can take the open document itself; no other program may take the file.
 pub fn set_cove_only(only: bool) {
     system::set_ours_alone(only);
+    #[cfg(feature = "test-support")]
+    COVE_ONLY.set(only);
 }
 
 #[cfg(feature = "test-support")]
 pub fn is_cove_only() -> bool {
-    system::ours_alone()
+    COVE_ONLY.get()
 }
 
 #[cfg(feature = "test-support")]
 thread_local! {
+    /// What this thread's test last asked for: tests that run beside it have
+    /// drags of their own.
+    static COVE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// While set, drags start here instead of on the screen.
     pub static TEST_DRAGS: RefCell<Option<Vec<Drag>>> = const { RefCell::new(None) };
 }
