@@ -1324,7 +1324,7 @@ void
 pdf_set_annot_rect(fz_context *ctx, pdf_annot *annot, fz_rect rect)
 {
 	fz_matrix page_ctm, inv_page_ctm;
-	fz_rect rd;
+	fz_rect rd, old;
 
 	begin_annot_op(ctx, annot, "Set rectangle");
 
@@ -1343,10 +1343,15 @@ pdf_set_annot_rect(fz_context *ctx, pdf_annot *annot, fz_rect rect)
 		rect.y0 -= rd.y0;
 		rect.y1 += rd.y1;
 
+		old = pdf_dict_get_rect(ctx, annot->obj, PDF_NAME(Rect));
 		pdf_dict_put_rect(ctx, annot->obj, PDF_NAME(Rect), rect);
 
 		/* recalculate callout line as necessary */
-		if (pdf_annot_has_callout(ctx, annot))
+		/* Cove: every text box may have one. Only a box that has one, and that
+		 * moves, gets a new one. */
+		if (pdf_annot_has_callout(ctx, annot) && pdf_is_array(ctx, pdf_dict_get(ctx, annot->obj, PDF_NAME(CL))) &&
+			(fabsf(rect.x0 - old.x0) > 0.01f || fabsf(rect.y0 - old.y0) > 0.01f ||
+			fabsf(rect.x1 - old.x1) > 0.01f || fabsf(rect.y1 - old.y1) > 0.01f))
 		{
 			pdf_set_annot_callout_point(ctx, annot, pdf_annot_callout_point(ctx, annot));
 		}
@@ -3958,7 +3963,9 @@ void pdf_set_annot_callout_line(fz_context *ctx, pdf_annot *annot, fz_point call
 
 		if (n == 2 || n == 3)
 		{
+			/* Cove: from the page back to the file. */
 			pdf_page_transform(ctx, annot->page, NULL, &page_ctm);
+			page_ctm = fz_invert_matrix(page_ctm);
 			obj = pdf_dict_put_array(ctx, annot->obj, PDF_NAME(CL), n * 2);
 			for (i = 0; i < n; ++i)
 			{
@@ -3998,25 +4005,33 @@ void pdf_set_annot_callout_point(fz_context *ctx, pdf_annot *annot, fz_point p)
 	fz_rect rect;
 	fz_point a, b, line[3];
 	float m;
+	int i, n, last;
 
+	/* Cove: a line with a bend keeps it. Its last piece runs to the bend. */
+	pdf_annot_callout_line(ctx, annot, line, &n);
+	last = n == 3 ? 2 : 1;
+
+	/* Cove: an inset wider than the box leaves its sides the wrong way around. */
 	rect = pdf_annot_rect(ctx, annot);
+	rect = fz_make_rect(fz_min(rect.x0, rect.x1), fz_min(rect.y0, rect.y1),
+		fz_max(rect.x0, rect.x1), fz_max(rect.y0, rect.y1));
 
 	// Make line from center of text box to designated end point.
 	a = fz_make_point((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2);
-	b = p;
+	b = last == 2 ? line[1] : p;
+	line[0] = p;
 
 	// No CalloutLine if end point is within the text box itself.
-	if (fz_is_point_inside_rect(p, rect))
+	if (fz_is_point_inside_rect(b, rect))
 	{
-		line[0] = p;
-		line[1] = a;
-		pdf_set_annot_callout_line(ctx, annot, line, 2);
+		line[last] = a;
+		pdf_set_annot_callout_line(ctx, annot, line, last + 1);
 		return;
 	}
 
 	// Simplified Cohen-Sutherland algorithm to find intersection of line and text box.
 	m = (b.y - a.y) / (b.x - a.x);
-	for (;;)
+	for (i = 0; i < 4; i++)
 	{
 		if (b.y < rect.y0) {
 			b.x = a.x + (rect.y0 - a.y) / m;
@@ -4042,9 +4057,8 @@ void pdf_set_annot_callout_point(fz_context *ctx, pdf_annot *annot, fz_point p)
 	}
 
 	// Draw line from intersection to end point.
-	line[0] = p;
-	line[1] = b;
-	pdf_set_annot_callout_line(ctx, annot, line, 2);
+	line[last] = b;
+	pdf_set_annot_callout_line(ctx, annot, line, last + 1);
 }
 
 void

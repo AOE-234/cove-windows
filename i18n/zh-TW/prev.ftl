@@ -210,7 +210,7 @@ pages-no-redactions = 沒有可套用的塗黑。
 pages-redactions-applied = 已套用 { $count } 處塗黑。
 pages-forget-versions-failed = 無法刪除先前的版本：{ $error }
 pages-redact-title = 要套用塗黑嗎？
-pages-redact-body = { $count } 處標記下的文字、影像和繪圖將從文件中永久移除，標記會變成黑色方塊。此動作無法還原，而且 Cove 保留的此檔案先前版本也會被刪除。
+pages-redact-body = { $count } 處標記下的文字、影像、繪圖、註解和表單欄位將從文件中永久移除，標記會變成黑色方塊。此動作無法還原，而且 Cove 保留的此檔案先前版本也會被刪除。
 pages-redact-apply = 套用
 
 ## PDF export

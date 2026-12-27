@@ -46,9 +46,9 @@ SVG is kept only if you export or save a copy.
 - On a memory stick, replacing a file takes two steps. If you pull the stick out at that moment, the file can seem to be
   missing. The old and the new version may then be beside it, with names that start with a dot and end in `.tmp`. Copy both
   before you rename one back.
-- Redacting takes away the words, pictures and text boxes under the black box. Answers typed in form fields, other notes,
-  stamps and pen marks there stay in the file, and so does a drawing that is only partly under the box. Delete those
-  yourself before you share the file.
+- Redacting takes away the words and pictures under the black box, and every note, mark, stamp, link and form answer it
+  touches. A drawing that belongs to the page itself stays in the file if it is only partly under the box, so cover all
+  of it.
 - Saving an edited HEIC photo leaves out its extra brightness and depth layers. The original stays in Revert To.
 - It speaks only English for now. The other languages come back one by one, each when all of it is translated.
 - It needs a 64-bit processor from Intel (about 2009 or later) or AMD (about 2012 or later). It has not been tried on

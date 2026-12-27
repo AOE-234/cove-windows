@@ -151,6 +151,12 @@ impl PdfViewer {
         };
         if let Some(id) = id {
             self.edit
+                .sent_marks
+                .retain(|(on, _, mark)| *on != page || mark.id != *id);
+            if let Edit::Add(mark, _) | Edit::Update(mark, _) = &edit {
+                self.edit.sent_marks.push((page, sent.order, mark.clone()));
+            }
+            self.edit
                 .pending_annotations
                 .insert(sent.order, (page, id.clone()));
         }
@@ -262,6 +268,11 @@ impl PdfViewer {
             .pending_fields
             .retain(|_, (order, _)| *order != sent.order);
         let removed_pending = self.edit.pending_annotations.remove(&sent.order);
+        if result.is_err() {
+            self.edit
+                .sent_marks
+                .retain(|(_, order, _)| *order != sent.order);
+        }
         let edited = match result {
             Ok(edited) => edited,
             Err(error) => {
@@ -393,13 +404,39 @@ impl PdfViewer {
         if self.edits_shown.get(&page).is_some_and(|&old| old >= order) {
             return;
         }
-        self.edits_shown.insert(page, order);
+        self.show_edits(page, order);
         if self.displays_requested.contains(&page) || self.thumbnail_pages.contains(&page) {
             self.thumbnails_waiting.insert(page);
         }
         self.displays.remove(&page);
         self.markup.remove(&page);
         self.advance_page(page, false);
+    }
+
+    /// The page now shown, or read next, has every edit up to `order`.
+    fn show_edits(&mut self, page: usize, order: u64) {
+        self.edits_shown.insert(page, order);
+        self.edit
+            .sent_marks
+            .retain(|(on, sent, _)| *on != page || *sent > order);
+    }
+
+    /// Selects the mark an answered edit asks for, unless something else was
+    /// selected meanwhile. Only an earlier answer does not count as that.
+    fn select_answered(&mut self, page: usize, sent: &Sent) {
+        let Some(id) = &sent.select else { return };
+        let answered =
+            self.edit
+                .answered_selection
+                .as_ref()
+                .is_some_and(|(sent_by_then, selection)| {
+                    sent.order <= *sent_by_then && self.edit.selected.as_ref() == Some(selection)
+                });
+        if self.edit.selected == sent.selected || answered {
+            let selection = (page, id.clone());
+            self.edit.answered_selection = Some((self.edits_sent, selection.clone()));
+            self.edit.selected = Some(selection);
+        }
     }
 
     fn advance_page(&mut self, page: usize, keep_words: bool) -> u32 {
@@ -447,9 +484,7 @@ impl PdfViewer {
             Some(Ok(snapshot)) => snapshot,
             None => {
                 // A later edit's reply brings the page, with this mark on it.
-                if let Some(id) = sent.select {
-                    self.edit.selected = Some((page, id));
-                }
+                self.select_answered(page, &sent);
                 return self.flush_deferred_refresh(page);
             }
             Some(Err(error)) => {
@@ -469,7 +504,7 @@ impl PdfViewer {
                 return self.schedule();
             }
         };
-        self.edits_shown.insert(page, sent.order);
+        self.show_edits(page, sent.order);
         let damage = self.markup_damage(page, &snapshot.markup, sent.moved);
         let display = snapshot.display;
         let single = sent.from_generation == Some(self.generation(page));
@@ -527,9 +562,7 @@ impl PdfViewer {
             true
         });
         self.markup.insert(page, snapshot.markup.into());
-        if let Some(id) = sent.select {
-            self.edit.selected = Some((page, id));
-        }
+        self.select_answered(page, &sent);
         // Forget a selection whose annotation is gone.
         if let Some((selected_page, id)) = self.edit.selected.clone()
             && self.annotation(selected_page, &id).is_none()

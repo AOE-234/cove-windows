@@ -12,6 +12,7 @@ pub fn spawn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> on
     let (sender, receiver) = oneshot::channel();
     std::thread::Builder::new()
         .name("background work".into())
+        .stack_size(prev_pdf::worker::WORKER_STACK)
         .spawn(move || {
             let _ = sender.send(work());
         })

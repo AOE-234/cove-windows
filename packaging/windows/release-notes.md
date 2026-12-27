@@ -6,13 +6,14 @@ Changes to a PDF, and turning, cropping or color changes to most photos, are sav
 
 How fast it is on Windows is not proven: there are only single measurements, from machines without a graphics card. Tell us how it feels on yours.
 
-### New since beta 2
+### New since beta 3
 
-- **If you redacted a PDF with an earlier test version, redact the original again before you share it.** Some PDFs keep a second copy of their words for screen readers, and those words could stay in the file. Now they go too. Form answers, notes, stamps and pen marks under a redaction still stay in the file: delete those yourself first.
-- **Sharpen** rescues much worse pictures: figures out of focus, homework photographed with a shaky hand, pale pencil, whole scanned pages.
-- **Markdown** has a small formatting bar, opens for editing where you were reading, and goes back to earlier versions with **File > Revert To**.
-- **Safer with files from strangers:** many repairs in the part that opens PDFs, for files that crashed Cove, made it hang or were made to do harm.
-- **English only, for now.** The other languages covered only part of Cove, and come back as they are completed.
+- **If you redacted a PDF with an earlier test version, redact the original again before you share it.** Form answers, notes, stamps, links and pen marks under a redaction used to stay in the file. Now each of them that a redaction touches goes, even if only part of it is covered. An answer that a form repeats in other boxes is cleared there too.
+- Drawings completely under a redaction, and hidden copies of a covered picture, now leave the file too.
+- If a damaged PDF stops a redaction partway, Cove says so and leaves your file as it was last saved.
+- Opening **Customize Share Menu** in Settings could close Cove. That is repaired.
+- A page you drag with Ctrl or the Hand glides on when you let go, instead of stopping dead.
+- Damaged PDFs and pictures are safer to open.
 
 **Settings > What's New** in Cove has the whole list. To update, close Cove and install this version over the old one. Your settings stay.
 

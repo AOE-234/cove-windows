@@ -446,7 +446,9 @@ fz_add_arc(fz_context *ctx, sctx *s,
 	int n, i;
 
 	r = fabsf(s->linewidth);
-	theta = 2 * FZ_SQRT2 * sqrtf(s->flatness / r);
+	/* Cove: below this ratio the arc is flatter than a float of size r can
+	 * hold, and more segments would only repeat points. */
+	theta = 2 * FZ_SQRT2 * sqrtf(fz_max(s->flatness / r, FLT_EPSILON));
 	th0 = atan2f(y0, x0);
 	th1 = atan2f(y1, x1);
 
@@ -1117,15 +1119,35 @@ static float advance(float a, float b, float i, float n)
 	return target;
 }
 
+/* Cove: move through the dash pattern without drawing. Whole patterns are
+ * dropped with fmod, so the distance can be any size; an odd pattern swaps
+ * dashes and gaps every time round, so it repeats after two. */
+static void
+fz_dash_skip(struct sctx *s, double distance)
+{
+	double period = (s->dash_len & 1) ? s->dash_total * 2.0 : s->dash_total;
+
+	s->phase = fmod(s->phase + distance, period);
+	while (s->phase >= s->dash_list[s->offset])
+	{
+		s->phase -= s->dash_list[s->offset];
+		s->offset++;
+		if (s->offset == s->dash_len)
+			s->offset = 0;
+		s->toggle = !s->toggle;
+	}
+}
+
 static void
 fz_dash_lineto(fz_context *ctx, struct sctx *s, float bx, float by, int from_bezier)
 {
 	float dx, dy, d;
-	float total, used, ratio, tail;
+	float ratio;
+	/* Cove: a dash can be too short for a float to add to the line so far. */
+	double total, used, tail;
 	float ax, ay;
 	float mx, my;
 	float old_bx = 0, old_by = 0;
-	int n;
 	int dash_cap = s->stroke->dash_cap;
 
 	ax = s->dash_cur.x;
@@ -1134,7 +1156,7 @@ fz_dash_lineto(fz_context *ctx, struct sctx *s, float bx, float by, int from_bez
 	dy = by - ay;
 	used = 0;
 	tail = 0;
-	total = sqrtf(dx * dx + dy * dy);
+	total = hypot(dx, dy);
 
 	/* If a is off screen, bring it onto the screen. First
 	 * horizontally... */
@@ -1219,19 +1241,7 @@ a_moved_vertically:	/* d and dy have the same sign */
 			s->cap = s->stroke->dash_cap;
 			fz_stroke_moveto(ctx, s, ax, ay);
 		}
-		used += s->phase;
-		n = used/s->dash_total;
-		used -= n*s->dash_total;
-		if (n & s->dash_len & 1)
-			s->toggle = !s->toggle;
-		while (used >= s->dash_list[s->offset])
-		{
-			used -= s->dash_list[s->offset];
-			s->offset++;
-			if (s->offset == s->dash_len)
-				s->offset = 0;
-			s->toggle = !s->toggle;
-		}
+		fz_dash_skip(s, used);
 		if (s->toggle)
 		{
 			fz_stroke_lineto(ctx, s, ax, ay, from_bezier);
@@ -1242,8 +1252,10 @@ a_moved_vertically:	/* d and dy have the same sign */
 			s->cap = s->stroke->dash_cap;
 			fz_stroke_moveto(ctx, s, ax, ay);
 		}
-		s->phase = used;
 		used = 0;
+		/* Cove: subtracting the hidden part from a very long line loses
+		 * what is left of it, so measure that again. */
+		total = hypot(dx, dy);
 	}
 
 	/* Now if bx is off screen, bring it back */
@@ -1286,7 +1298,7 @@ b_moved_horizontally:	/* d and dx have the same sign */
 	}
 	else if (d > 0 && (d = (by - s->rect.y1)) > 0)
 	{
-		float t;
+		double t;
 		old_bx = bx;
 		old_by = by;
 		by = s->rect.y1;	/* d > 0, dy > 0 */
@@ -1300,6 +1312,8 @@ b_moved_vertically:	/* d and dy have the same sign */
 		dx = bx - ax;
 		dy = by - ay;
 	}
+	if (tail != 0)
+		total = hypot(dx, dy);
 
 	while (total - used > s->dash_list[s->offset] - s->phase)
 	{
@@ -1354,19 +1368,7 @@ adjust_for_tail:
 			s->cap = dash_cap;
 			fz_stroke_moveto(ctx, s, old_bx, old_by);
 		}
-		tail += s->phase;
-		n = tail/s->dash_total;
-		tail -= n*s->dash_total;
-		if (n & s->dash_len & 1)
-			s->toggle = !s->toggle;
-		while (tail > s->dash_list[s->offset])
-		{
-			tail -= s->dash_list[s->offset];
-			s->offset++;
-			if (s->offset == s->dash_len)
-				s->offset = 0;
-			s->toggle = !s->toggle;
-		}
+		fz_dash_skip(s, tail);
 		if (s->toggle)
 		{
 			fz_stroke_lineto_aux(ctx, s, old_bx, old_by, from_bezier, dx, dy);
@@ -1377,7 +1379,6 @@ adjust_for_tail:
 			s->cap = dash_cap;
 			fz_stroke_moveto(ctx, s, old_bx, old_by);
 		}
-		s->phase = tail;
 	}
 }
 
@@ -1581,7 +1582,10 @@ do_flatten_stroke(fz_context *ctx, fz_rasterizer *rast, const fz_path *path, con
 		s.rect.y1 += linewidth;
 
 		max_expand = fz_matrix_max_expansion(ctm);
-		if (s.dash_total >= 0.01f && s.dash_total * max_expand >= 0.5f)
+		/* Cove: nobody can tell this many dashes from a solid line. A line as wide as a
+		 * number can be, or a flattened page, would have billions. */
+		if (s.dash_total >= 0.01f && s.dash_total * max_expand >= 0.5f &&
+			fz_max(s.rect.x1 - s.rect.x0, s.rect.y1 - s.rect.y0) <= 100000 * s.dash_total)
 		{
 			proc = &dash_proc;
 			s.dash_phase = fmodf(stroke->dash_phase, s.dash_total);

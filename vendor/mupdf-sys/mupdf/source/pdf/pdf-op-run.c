@@ -324,12 +324,9 @@ begin_softmask(fz_context *ctx, pdf_run_processor *pr, softmask_save *save, fz_r
 
 	fz_try(ctx)
 	{
+		/* Cove: the state keeps this, since the next shape has the same mask. */
 		if (gstate->softmask_tr)
-		{
 			tr = load_transfer_function(ctx, gstate->softmask_tr);
-			pdf_drop_obj(ctx, gstate->softmask_tr);
-			gstate->softmask_tr = NULL;
-		}
 
 		fz_begin_mask(ctx, pr->dev, mask_bbox, gstate->luminosity, mask_colorspace, gstate->softmask_bc, gstate->fill.color_params);
 		gstate->blendmode = 0;
@@ -369,6 +366,8 @@ end_softmask(fz_context *ctx, pdf_run_processor *pr, softmask_save *save)
 	gstate->softmask_ctm = save->ctm;
 	save->softmask = NULL;
 	save->page_resources = NULL;
+	/* Cove: the state owns this again too. A caller that failed later gave it back twice. */
+	save->softmask_cs = NULL;
 
 	fz_pop_clip(ctx, pr->dev);
 }
@@ -613,6 +612,15 @@ pdf_grestore(fz_context *ctx, pdf_run_processor *pr)
 	}
 }
 
+/* Cove: thirty forms that each draw the next one twice would be a billion.
+ * The device counts, since a letter drawn directly has a processor of its own. */
+static void
+count_content_run(fz_context *ctx, pdf_run_processor *pr)
+{
+	if (++pr->dev->content_runs > 1000000)
+		fz_throw(ctx, FZ_ERROR_LIMIT, "too many forms and patterns on one page");
+}
+
 static pdf_gstate *
 pdf_show_pattern(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, int pat_gstate_num, fz_rect area, int what)
 {
@@ -626,6 +634,7 @@ pdf_show_pattern(fz_context *ctx, pdf_run_processor *pr, pdf_pattern *pat, int p
 	int oldbot;
 	int id;
 
+	count_content_run(ctx, pr);
 	pdf_gsave(ctx, pr);
 	gstate = pr->gstate + pr->gtop;
 	pat_gstate = pr->gstate + pat_gstate_num;
@@ -1280,9 +1289,10 @@ pdf_show_char(fz_context *ctx, pdf_run_processor *pr, int cid, fz_text_language 
 		pdf_gstate *stroke_gstate = NULL;
 		pdf_gsave(ctx, pr);
 		gstate = pr->gstate + pr->gtop;
-		if (gstate->fill.kind == PDF_MAT_PATTERN && gstate->fill.gstate_num >= 0)
+		/* Cove: a shading needs its state in the letter's own list as much as a pattern. */
+		if ((gstate->fill.kind == PDF_MAT_PATTERN || gstate->fill.kind == PDF_MAT_SHADE) && gstate->fill.gstate_num >= 0)
 			fill_gstate = pr->gstate + gstate->fill.gstate_num;
-		if (gstate->stroke.kind == PDF_MAT_PATTERN && gstate->stroke.gstate_num >= 0)
+		if ((gstate->stroke.kind == PDF_MAT_PATTERN || gstate->stroke.kind == PDF_MAT_SHADE) && gstate->stroke.gstate_num >= 0)
 			stroke_gstate = pr->gstate + gstate->stroke.gstate_num;
 		pdf_drop_font(ctx, gstate->text.font);
 		gstate->text.font = NULL; /* don't inherit the current font... */
@@ -1971,6 +1981,7 @@ send_begin_structure(fz_context *ctx, pdf_run_processor *proc, pdf_obj *mc_dict)
 		int idx;
 		pdf_obj *slowptr = send;
 		int slow = 0;
+		int climbed = 0;
 
 		/* Run up the ancestor stack, looking for the first child of mcid_sent.
 		 * That's the one we need to send next. */
@@ -1989,6 +2000,14 @@ send_begin_structure(fz_context *ctx, pdf_run_processor *proc, pdf_obj *mc_dict)
 			 * next. Exit the loop. */
 			if (!pdf_objcmp(ctx, p, proc->mcid_sent))
 				break;
+
+			/* Cove: every tag on the way down climbs from the bottom again. */
+			if (++climbed > 1000)
+			{
+				fz_warn(ctx, "Structure tree too deep. Ignoring structure.");
+				proc->broken_struct_tree = 1;
+				return 0;
+			}
 
 			/* We need to go at least one step further up the stack. */
 			send = p;
@@ -2240,6 +2259,7 @@ pdf_run_xobject(fz_context *ctx, pdf_run_processor *pr, pdf_obj *xobj, pdf_obj *
 	pdf_cycle_list *cycle_up = pr->cycle;
 	if (xobj == NULL || pdf_cycle(ctx, &cycle_here, cycle_up, xobj))
 		return;
+	count_content_run(ctx, pr);
 	pr->cycle = &cycle_here;
 
 	pop_any_pending_mcid_changes(ctx, pr);

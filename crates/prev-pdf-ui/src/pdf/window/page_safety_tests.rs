@@ -536,6 +536,7 @@ fn split_menu_waits_for_a_page_change_in_the_main_view() {
     assert!(!a.menu_holds(Some(&guard)));
 }
 
+mod edits;
 mod guards;
 
 #[test]

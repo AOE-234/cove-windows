@@ -348,6 +348,11 @@ ps_run(fz_context *ctx, psobj *code, ps_stack *st, int pc)
 			ps_push_real(st, code[pc++].u.f);
 			break;
 
+		/* Cove: true and false were read but never put on the stack. */
+		case PS_BOOL:
+			ps_push_bool(st, code[pc++].u.b);
+			break;
+
 		case PS_OPERATOR:
 			switch (code[pc++].u.op)
 			{
@@ -954,6 +959,7 @@ eval_postscript_func(fz_context *ctx, fz_function *func_, const float *in, float
  */
 
 #define MAX_SAMPLE_FUNCTION_SIZE (100 << 20)
+#define MAX_MIXED_INPUTS 12
 
 static void
 load_sample_func(fz_context *ctx, pdf_function *func_, pdf_obj *dict)
@@ -1109,7 +1115,7 @@ eval_sample_func(fz_context *ctx, fz_function *func_, const float *in, float *ou
 	int e0[MAX_M], e1[MAX_M], scale[MAX_M];
 	float efrac[MAX_M];
 	float x;
-	int i;
+	int i, between = 0;
 
 	/* encode input coordinates */
 	for (i = 0; i < func->super.super.m; i++)
@@ -1118,9 +1124,17 @@ eval_sample_func(fz_context *ctx, fz_function *func_, const float *in, float *ou
 		x = lerp(x, func->super.domain[i][0], func->super.domain[i][1],
 			func->encode[i][0], func->encode[i][1]);
 		x = fz_clamp(x, 0, func->size[i] - 1);
-		e0[i] = floorf(x);
-		e1[i] = ceilf(x);
+		/* Cove: a float cannot hold every size over 16 million, so x may be one past the end. */
+		e0[i] = fz_clampi(floorf(x), 0, func->size[i] - 1);
+		e1[i] = fz_clampi(ceilf(x), 0, func->size[i] - 1);
 		efrac[i] = x - e0[i];
+		/* Cove: each input between two samples doubles the work. Beyond the inks a
+		 * printer has, the nearer sample will do. */
+		if (e0[i] != e1[i] && ++between > MAX_MIXED_INPUTS)
+		{
+			e0[i] = e1[i] = efrac[i] < 0.5f ? e0[i] : e1[i];
+			efrac[i] = 0;
+		}
 	}
 
 	scale[0] = func->super.super.n;

@@ -29,8 +29,7 @@ impl PdfViewer {
         self.edits_in_flight as u64
     }
 
-    /// Total edit and page-edit requests dispatched to the document thread so
-    /// far, in FIFO channel order.
+    /// Edits and page edits sent to the document thread, in order.
     pub fn edits_sent(&self) -> u64 {
         self.edits_sent
     }
@@ -211,6 +210,7 @@ impl PdfViewer {
             panning: false,
             epoch: 0,
             page_changes_in_flight: 0,
+            redaction: Default::default(),
             selected_pages: std::collections::BTreeSet::new(),
             read_only: false,
             page_moves: 0,

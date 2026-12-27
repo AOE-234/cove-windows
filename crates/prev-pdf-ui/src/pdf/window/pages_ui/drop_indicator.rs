@@ -187,6 +187,10 @@ impl PdfWindow {
             return Task::none();
         };
         self.clear_thumbnail_hover();
+        if self.half_redacted() {
+            self.show_half_redacted();
+            return Task::none();
+        }
         if self.page_commands_wait() {
             return Task::none();
         }

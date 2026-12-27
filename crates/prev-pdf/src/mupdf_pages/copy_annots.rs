@@ -1,5 +1,5 @@
 use super::*;
-use crate::mupdf_annotations::annotation_id;
+use crate::mupdf_annotations::find;
 
 /// Whether a link goes to a place in its own document, which a copy of
 /// the page elsewhere cannot keep.
@@ -317,16 +317,21 @@ pub(crate) fn lift(
     page: usize,
     id: &str,
 ) -> Result<(PdfDocument, PdfDocument)> {
-    check_page(document, page)?;
-    let without = page_copy(document, page, &|annot| annotation_id(annot) != id, false)?;
+    let mark = entry_as_written(document, page, id)?;
+    let without = page_copy(document, page, &|annot| annot.to_string() != mark, false)?;
     Ok((without, alone(document, page, id)?))
 }
 
 /// A copy of `page` with annotation `id` alone on an empty page. The
 /// document is not changed.
 pub(crate) fn alone(document: &PdfDocument, page: usize, id: &str) -> Result<PdfDocument> {
-    check_page(document, page)?;
-    page_copy(document, page, &|annot| annotation_id(annot) == id, true)
+    let mark = entry_as_written(document, page, id)?;
+    page_copy(document, page, &|annot| annot.to_string() == mark, true)
+}
+
+fn entry_as_written(document: &PdfDocument, page: usize, id: &str) -> Result<String> {
+    let page = document.load_pdf_page(check_page(document, page)?)?;
+    Ok(find(&page, id)?.object().to_string())
 }
 
 /// A copy of `page` with its annotations and none of its own contents,

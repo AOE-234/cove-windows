@@ -241,10 +241,10 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Starší verze se nepodařilo smazat: { $error }
 pages-redact-title = Použít začernění?
 pages-redact-body = { $count ->
-    [one] Text, obrázky a kresby pod značkou budou z dokumentu trvale odstraněny a značka se změní v černý obdélník. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
-    [few] Text, obrázky a kresby pod { $count } značkami budou z dokumentu trvale odstraněny a značky se změní v černé obdélníky. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
-    [many] Text, obrázky a kresby pod { $count } značkami budou z dokumentu trvale odstraněny a značky se změní v černé obdélníky. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
-   *[other] Text, obrázky a kresby pod { $count } značkami budou z dokumentu trvale odstraněny a značky se změní v černé obdélníky. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
+    [one] Text, obrázky, kresby, anotace a pole formulářů pod značkou budou z dokumentu trvale odstraněny a značka se změní v černý obdélník. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
+    [few] Text, obrázky, kresby, anotace a pole formulářů pod { $count } značkami budou z dokumentu trvale odstraněny a značky se změní v černé obdélníky. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
+    [many] Text, obrázky, kresby, anotace a pole formulářů pod { $count } značkami budou z dokumentu trvale odstraněny a značky se změní v černé obdélníky. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
+   *[other] Text, obrázky, kresby, anotace a pole formulářů pod { $count } značkami budou z dokumentu trvale odstraněny a značky se změní v černé obdélníky. Tuto akci nelze vrátit zpět a starší verze tohoto souboru, které Cove uchovává, budou smazány.
 }
 pages-redact-apply = Použít
 

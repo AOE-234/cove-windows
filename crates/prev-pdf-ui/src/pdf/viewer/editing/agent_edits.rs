@@ -118,7 +118,7 @@ impl PdfViewer {
                         _ => None,
                     };
                     if let Some(setting) = setting {
-                        return self.set_tool_setting(setting, false);
+                        return self.set_tool_setting(setting, false, false);
                     }
                 }
                 if change.is_text() {
@@ -128,7 +128,16 @@ impl PdfViewer {
                 }
                 self.restyle_selected(change)
             }
-            EditMessage::ToolSetting(setting, activate) => self.set_tool_setting(setting, activate),
+            EditMessage::ToolSetting(setting, activate) => {
+                self.set_tool_setting(setting, activate, false)
+            }
+            EditMessage::PreviewToolSetting(setting, activate) => {
+                self.set_tool_setting(setting, activate, true)
+            }
+            EditMessage::ApplyPreview => match self.edit.previewed.take() {
+                Some(setting) => self.set_tool_setting(setting, false, false),
+                None => Task::none(),
+            },
             EditMessage::Delete => {
                 if self.edit.text.as_ref().is_some_and(|edit| edit.fresh) {
                     self.edit.text = None;

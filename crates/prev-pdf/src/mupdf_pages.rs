@@ -18,15 +18,30 @@ use crate::mupdf_annotations::Space;
 
 mod copy_annots;
 mod crop_redact;
+mod labels;
+mod layers;
 mod merge;
 mod ops;
 mod whole;
 
 pub(crate) use copy_annots::*;
 pub(crate) use crop_redact::*;
+use labels::{keeping_labels, page_labels, set_page_labels};
+pub(crate) use layers::has_hidden_layers;
 pub(crate) use ops::*;
 pub(crate) use whole::copy_whole;
 use whole::graft_whole;
+
+pub(crate) fn page_places(document: &PdfDocument) -> Result<Vec<(i32, i32)>> {
+    (0..page_count(document)?)
+        .map(|index| {
+            let page = document.find_page(index as i32)?;
+            let turn = page.get_dict_inheritable("Rotate")?;
+            let turn = turn.and_then(|turn| turn.as_int().ok()).unwrap_or(0);
+            Ok((page.as_indirect()?, turn))
+        })
+        .collect()
+}
 
 fn page_count(document: &PdfDocument) -> Result<usize> {
     document
@@ -40,43 +55,6 @@ pub(crate) fn check_page(document: &PdfDocument, page: usize) -> Result<i32> {
         return Err(Error::PageOutOfRange(page));
     }
     Ok(page as i32)
-}
-
-/// The document's page labels, written out, to put back after MuPDF
-/// adjusts them.
-fn page_labels(document: &PdfDocument) -> Result<Option<String>> {
-    let catalog = document.catalog()?;
-    let labels = catalog
-        .get_dict("PageLabels")?
-        .map(|labels| labels.resolve())
-        .transpose()?
-        .flatten();
-    Ok(labels.map(|labels| labels.to_string()))
-}
-
-fn set_page_labels(document: &PdfDocument, labels: Option<&str>) -> Result<()> {
-    let mut catalog = document.catalog()?;
-    match labels {
-        Some(labels) => catalog
-            .dict_put("PageLabels", document.new_object_from_str(labels)?)
-            .map_err(Error::from),
-        None => catalog.dict_delete("PageLabels").map_err(Error::from),
-    }
-}
-
-/// Runs a page tree change that MuPDF follows by shifting page label
-/// ranges. In a document without labels it makes some up, numbering
-/// pages from 1 again where one was inserted at the start; those go.
-fn keeping_labels<T>(
-    document: &mut PdfDocument,
-    change: impl FnOnce(&mut PdfDocument) -> Result<T>,
-) -> Result<T> {
-    let before = page_labels(document)?;
-    let result = change(document)?;
-    if before.is_none() && page_labels(document)?.is_some() {
-        set_page_labels(document, None)?;
-    }
-    Ok(result)
 }
 
 /// Options for a complete rewrite: nothing incremental, unused objects
@@ -628,7 +606,7 @@ fn remove_marks(document: &PdfDocument) -> Result<()> {
     let_go(document, &marks)
 }
 
-fn name(object: &PdfObject, key: &str) -> Option<Vec<u8>> {
+pub(crate) fn name(object: &PdfObject, key: &str) -> Option<Vec<u8>> {
     let value = object.get_dict(key).ok()??;
     if value.is_name().ok()? {
         return value.as_name().ok();

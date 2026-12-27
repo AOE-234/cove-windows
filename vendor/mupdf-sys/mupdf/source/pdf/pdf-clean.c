@@ -30,6 +30,8 @@
 static void
 pdf_filter_xobject(fz_context *ctx, pdf_document *doc, pdf_obj *xobj, pdf_obj *page_res, pdf_filter_options *options, pdf_cycle_list *cycle_up);
 
+static int is_redaction(pdf_filter_options *options);
+
 static void
 pdf_filter_type3(fz_context *ctx, pdf_document *doc, pdf_obj *obj, pdf_obj *page_res, pdf_filter_options *options, pdf_cycle_list *cycle_up);
 
@@ -165,11 +167,15 @@ pdf_filter_content_stream(
 		if (num_filters > 0)
 		{
 			for (i = num_filters - 1; i >= 0; i--)
+			{
 				top = list[i] = options->filters[i].filter(ctx, doc, top, struct_parents, transform, options, options->filters[i].options);
+				if (options->filters[i].filter == pdf_new_sanitize_filter || options->filters[i].filter == pdf_new_image_instance_filter)
+					pdf_set_filter_ancestors(top, cycle_up);
+			}
 		}
 
 		if (num_filters == 1 && options->filters[0].filter == pdf_new_image_instance_filter)
-			pdf_process_image_instances(ctx, top, in_stm, in_res, out_buf, out_res, cycle_up);
+			pdf_process_image_instances(ctx, top, in_stm, in_res, out_buf, out_res);
 		else
 		{
 			pdf_process_contents(ctx, top, doc, in_res, in_stm, NULL, out_res);
@@ -368,8 +374,10 @@ pdf_filter_xobject_instance(fz_context *ctx, pdf_obj *old_xobj, pdf_obj *page_re
 	if (!old_res)
 		old_res = page_res;
 
+	/* Cove: a form inside itself draws nothing. A redaction must not keep the
+	 * form as it was, so it leaves out the call. */
 	if (pdf_cycle(ctx, &cycle, cycle_up, old_xobj))
-		return pdf_keep_obj(ctx, old_xobj);
+		return is_redaction(options) ? NULL : pdf_keep_obj(ctx, old_xobj);
 
 	matrix = pdf_dict_get_matrix(ctx, old_xobj, PDF_NAME(Matrix));
 	transform = fz_concat(matrix, transform);
@@ -377,6 +385,12 @@ pdf_filter_xobject_instance(fz_context *ctx, pdf_obj *old_xobj, pdf_obj *page_re
 	fz_try(ctx)
 	{
 		new_xobj = pdf_add_object_drop(ctx, doc, pdf_copy_dict(ctx, old_xobj));
+		if (is_redaction(options))
+		{
+			/* Cove: an application's own copy of the form as it was. */
+			pdf_dict_del(ctx, new_xobj, PDF_NAME(PieceInfo));
+			pdf_dict_del(ctx, new_xobj, PDF_NAME(Metadata));
+		}
 		pdf_filter_content_stream(ctx, doc, old_xobj, old_res, transform, options, struct_parents, &new_buf, &new_res, &cycle);
 		if (!options->no_update)
 		{
@@ -623,10 +637,28 @@ pdf_redact_invisible_text_filter(fz_context *ctx, void *opaque, int *ucsbuf, int
 	return pdf_redact_text_filter(ctx, opaque, ucsbuf, ucslen, trm, ctm, bbox, tr, ca, CA);
 }
 
+/* Cove: the pixels of a picture w wide and h high, drawn with ctm, that lie
+ * under q, rows counted from the top. A transform can hand back the two ends
+ * of a very tall mark the wrong way round. */
+fz_irect
+pdf_redacted_pixels(fz_quad q, fz_matrix ctm, int w, int h)
+{
+	fz_matrix inv_ctm = fz_post_scale(fz_invert_matrix(ctm), w, h);
+	fz_rect r = fz_transform_rect(fz_rect_from_quad(q), inv_ctm);
+	fz_irect pixels = fz_round_rect(fz_make_rect(
+		fz_min(r.x0, r.x1), fz_min(r.y0, r.y1), fz_max(r.x0, r.x1), fz_max(r.y0, r.y1)));
+	int bottom = pixels.y0;
+
+	pixels.x0 = fz_clampi(pixels.x0, 0, w);
+	pixels.x1 = fz_clampi(pixels.x1, 0, w);
+	pixels.y0 = fz_clampi(h - pixels.y1, 0, h);
+	pixels.y1 = fz_clampi(h - bottom, 0, h);
+	return pixels;
+}
+
 static fz_pixmap *
 pdf_redact_image_imp(fz_context *ctx, fz_matrix ctm, fz_image *image, fz_pixmap *pixmap, fz_pixmap **pmask, fz_quad q)
 {
-	fz_matrix inv_ctm;
 	fz_irect r;
 	int x, y, k, n, bpp;
 	unsigned char white;
@@ -686,13 +718,8 @@ pdf_redact_image_imp(fz_context *ctx, fz_matrix ctm, fz_image *image, fz_pixmap 
 		else
 			white = 255;
 
-		inv_ctm = fz_post_scale(fz_invert_matrix(ctm), pixmap->w, pixmap->h);
-		r = fz_round_rect(fz_transform_rect(fz_rect_from_quad(q), inv_ctm));
-		r.x0 = fz_clampi(r.x0, 0, pixmap->w);
-		r.x1 = fz_clampi(r.x1, 0, pixmap->w);
-		r.y1 = fz_clampi(pixmap->h - r.y1, 0, pixmap->h);
-		r.y0 = fz_clampi(pixmap->h - r.y0, 0, pixmap->h);
-		for (y = r.y1; y < r.y0; ++y)
+		r = pdf_redacted_pixels(q, ctm, pixmap->w, pixmap->h);
+		for (y = r.y0; y < r.y1; ++y)
 		{
 			for (x = r.x0; x < r.x1; ++x)
 			{
@@ -707,13 +734,8 @@ pdf_redact_image_imp(fz_context *ctx, fz_matrix ctm, fz_image *image, fz_pixmap 
 
 	if (mask)
 	{
-		inv_ctm = fz_post_scale(fz_invert_matrix(ctm), mask->w, mask->h);
-		r = fz_round_rect(fz_transform_rect(fz_rect_from_quad(q), inv_ctm));
-		r.x0 = fz_clampi(r.x0, 0, mask->w);
-		r.x1 = fz_clampi(r.x1, 0, mask->w);
-		r.y1 = fz_clampi(mask->h - r.y1, 0, mask->h);
-		r.y0 = fz_clampi(mask->h - r.y0, 0, mask->h);
-		for (y = r.y1; y < r.y0; ++y)
+		r = pdf_redacted_pixels(q, ctm, mask->w, mask->h);
+		for (y = r.y0; y < r.y1; ++y)
 		{
 			unsigned char *s = &mask->samples[(size_t)y * mask->stride + (size_t)r.x0];
 			memset(s, 0xff, r.x1-r.x0);
@@ -948,6 +970,7 @@ rect_touches_redactions(fz_context *ctx, fz_rect area, struct redact_filter_stat
 	fz_quad q;
 	fz_rect r, s;
 	int i, n;
+	int touched = 0;
 	pdf_page *page = red->page;
 
 	for (annot = pdf_first_annot(ctx, page); annot; annot = pdf_next_annot(ctx, annot))
@@ -969,7 +992,8 @@ rect_touches_redactions(fz_context *ctx, fz_rect area, struct redact_filter_stat
 					{
 						if (fz_contains_rect(r, area))
 							return 2;
-						return 1;
+						/* Cove: another mark may still cover all of it. */
+						touched = 1;
 					}
 				}
 			}
@@ -981,12 +1005,12 @@ rect_touches_redactions(fz_context *ctx, fz_rect area, struct redact_filter_stat
 				{
 					if (fz_contains_rect(r, area))
 						return 2;
-					return 1;
+					touched = 1;
 				}
 			}
 		}
 	}
-	return 0;
+	return touched;
 }
 
 static void
@@ -1079,6 +1103,12 @@ static int culler(fz_context *ctx, void *opaque, fz_rect bbox, fz_cull_type type
 	default:
 		return 0;
 	}
+}
+
+static int is_redaction(pdf_filter_options *options)
+{
+	return options->filters && options->filters[0].filter == pdf_new_sanitize_filter &&
+		((pdf_sanitize_filter_options *)options->filters[0].options)->culler == culler;
 }
 
 static

@@ -22,6 +22,9 @@ use prev_pdf::worker::{
     flatten,
 };
 
+mod counted;
+mod half_changed;
+
 fn write_file(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> std::path::PathBuf {
     let path = dir.path().join(name);
     std::fs::write(&path, bytes).unwrap();
@@ -557,7 +560,12 @@ impl Engine for StubSaveEngine {
             Some(bytes) => bytes.clone(),
             None => std::fs::read(path).map_err(|e| Error::Open(e.to_string()))?,
         };
-        Ok(Box::new(StubSave(MupdfEngine.open(path)?, saved, false)))
+        Ok(Box::new(StubSave(
+            MupdfEngine.open(path)?,
+            saved,
+            false,
+            Arc::default(),
+        )))
     }
 
     fn open_bytes(&self, bytes: &[u8]) -> Result<Box<dyn Document>> {
@@ -565,8 +573,9 @@ impl Engine for StubSaveEngine {
     }
 }
 
-/// The document, its save bytes, and whether page edits fail midway.
-struct StubSave(Box<dyn Document>, Vec<u8>, bool);
+/// The document, its save bytes, whether page edits fail midway, and how many
+/// pages were opened.
+struct StubSave(Box<dyn Document>, Vec<u8>, bool, Arc<AtomicUsize>);
 
 macro_rules! forward_to_mupdf {
     ($(fn $name:ident($receiver:ident: $receiver_type:ty $(, $arg:ident: $ty:ty)*) -> $result:ty;)*) => {
@@ -584,6 +593,11 @@ impl Document for StubSave {
         Ok(self.1.clone())
     }
 
+    fn display(&self, index: usize) -> Result<Arc<dyn PageDisplay>> {
+        self.3.fetch_add(1, Ordering::SeqCst);
+        self.0.display(index)
+    }
+
     fn page_sizes(&self) -> Result<Vec<Size>> {
         if self.2 && self.0.has_changes() {
             return Err(Error::Engine("cannot read the new layout".into()));
@@ -599,17 +613,24 @@ impl Document for StubSave {
         self.0.insert_document(at, bytes)
     }
 
+    fn apply_redactions(&mut self) -> Result<usize> {
+        if self.2 {
+            return Err(Error::Engine("a page cannot be read".into()));
+        }
+        self.0.apply_redactions()
+    }
+
     forward_to_mupdf! {
         fn needs_password(self: &Self) -> bool;
         fn authenticate(self: &mut Self, password: &str) -> bool;
         fn page_count(self: &Self) -> Result<usize>;
         fn page_size(self: &Self, index: usize) -> Result<Size>;
+        fn page_places(self: &Self) -> Result<Vec<(i32, i32)>>;
         fn page_label(self: &Self, index: usize) -> Option<String>;
         fn title(self: &Self) -> Option<String>;
         fn metadata(self: &Self) -> Metadata;
         fn outline(self: &Self) -> Result<Vec<OutlineItem>>;
         fn links(self: &Self, index: usize) -> Result<Vec<Link>>;
-        fn display(self: &Self, index: usize) -> Result<Arc<dyn PageDisplay>>;
         fn annotations(self: &Self, page: usize) -> Result<Vec<Annotation>>;
         fn add_annotation(self: &mut Self, page: usize, annotation: &Annotation, content: Option<&StampContent>) -> Result<()>;
         fn update_annotation(self: &mut Self, page: usize, annotation: &Annotation, content: Option<&StampContent>) -> Result<()>;
@@ -627,7 +648,6 @@ impl Document for StubSave {
         fn extract_pages(self: &Self, pages: &[usize]) -> Result<Vec<u8>>;
         fn crop_page(self: &mut Self, page: usize, rect: Rect) -> Result<CropBox>;
         fn set_crop_box(self: &mut Self, page: usize, crop: &CropBox) -> Result<CropBox>;
-        fn apply_redactions(self: &mut Self) -> Result<usize>;
         fn lift_annotation(self: &Self, page: usize, id: &str) -> Result<Lifted>;
         fn draft_annotation(self: &mut Self, page: usize, annotation: &Annotation, fresh: bool) -> Result<Arc<dyn PageDisplay>>;
         fn annotation_layer(self: &Self, page: usize) -> Result<Arc<dyn PageDisplay>>;
@@ -794,85 +814,6 @@ fn a_crash_note_does_not_say_which_file_was_open() {
     flatten(block_on(opened)).unwrap();
     let name = engine.0.lock().unwrap();
     assert!(!name.is_empty() && !name.contains("Ada"), "{name}");
-}
-
-/// Fails partway through insertion, or reading the pages after a move.
-struct FailedPages;
-
-impl Engine for FailedPages {
-    fn open(&self, path: &Path) -> Result<Box<dyn Document>> {
-        let bytes = std::fs::read(path).map_err(|error| Error::Open(error.to_string()))?;
-        Ok(Box::new(StubSave(MupdfEngine.open(path)?, bytes, true)))
-    }
-
-    fn open_bytes(&self, bytes: &[u8]) -> Result<Box<dyn Document>> {
-        MupdfEngine.open_bytes(bytes)
-    }
-}
-
-/// The window keeps the pages it had when a page change fails. With other
-/// pages in the document, the next grade would go to the wrong one.
-#[test]
-fn after_a_page_change_that_stopped_halfway_nothing_is_written() {
-    let dir = tempfile::tempdir().unwrap();
-    let nav = common::navigation_fixture();
-    for change in [
-        PageEdit::Insert {
-            at: 0,
-            bytes: Arc::new(nav.clone()),
-        },
-        PageEdit::Reorder(vec![2, 0, 1]),
-    ] {
-        let path = write_file(&dir, "half.pdf", &nav);
-        let (handle, opened) = DocumentHandle::open(Arc::new(FailedPages), path.clone());
-        assert!(matches!(
-            flatten(block_on(opened)).unwrap(),
-            Opened::Ready(_)
-        ));
-        edit_doc(&handle, 0, Edit::Add(note("Accepted", 30.0), None));
-        let failed = flatten(block_on(handle.pages(change)));
-        let mark = flatten(block_on(
-            handle.edit(1, Edit::Add(note("Grade: A-", 10.0), None)),
-        ));
-        assert!(matches!(mark, Err(Error::WritesStopped(WriteStop::Failed))));
-        assert!(flatten(block_on(handle.extract(vec![1]))).is_err());
-        let writes = Arc::new(AtomicUsize::new(0));
-        let selected = ExportOptions {
-            pages: Some(vec![1]),
-            ..Default::default()
-        };
-        assert!(
-            flatten(block_on(
-                handle.export(selected, counting_writer(&writes, path.clone()))
-            ))
-            .is_err()
-        );
-        let save = flatten(block_on(
-            handle.save(counting_writer(&writes, path.clone())),
-        ));
-        assert_eq!(writes.load(Ordering::SeqCst), 0);
-        assert_eq!(std::fs::read(&path).unwrap(), nav);
-        assert!(matches!(
-            failed,
-            Err(Error::WritesStopped(WriteStop::Failed))
-        ));
-        assert!(matches!(save, Err(Error::WritesStopped(WriteStop::Failed))));
-
-        // Page 1 is now second. A whole recovery copy keeps its earlier mark,
-        // not the refused one, even with a sharpened picture.
-        handle.set_figures([(0, Vec::new())].into());
-        let copy = dir.path().join("recover.pdf");
-        flatten(block_on(handle.export(
-            ExportOptions::default(),
-            counting_writer(&writes, copy.clone()),
-        )))
-        .unwrap();
-        assert_eq!(writes.load(Ordering::SeqCst), 1);
-        let recovered = MupdfEngine.open(&copy).unwrap();
-        let marks = recovered.annotations(1).unwrap();
-        assert_eq!(marks.len(), 1);
-        assert_eq!(marks[0].contents, "Accepted");
-    }
 }
 
 /// A saved copy that has the note but not its words, or has it elsewhere, has

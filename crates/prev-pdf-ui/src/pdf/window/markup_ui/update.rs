@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::color_picker::Outcome as PickerOutcome;
+use crate::ui::color_picker::{Action as PickerAction, Outcome as PickerOutcome};
 
 fn start_eyedropper() -> Task<Message> {
     let rx = crate::color_sampler::start_sample();
@@ -24,7 +24,12 @@ fn signature_store_task(
 }
 
 impl PdfWindow {
-    fn apply_palette_color(&mut self, palette: ColorPalette, color: Rgb) -> Task<Message> {
+    fn apply_palette_color(
+        &mut self,
+        palette: ColorPalette,
+        color: Rgb,
+        preview: bool,
+    ) -> Task<Message> {
         let setting = match palette {
             ColorPalette::Pen => ToolSetting::PenColor(color),
             ColorPalette::Highlight => ToolSetting::HighlightColor(TextMarkup::Highlight, color),
@@ -39,9 +44,11 @@ impl PdfWindow {
             ColorPalette::Text => ToolSetting::TextColor(color),
             ColorPalette::Note => ToolSetting::NoteColor(color),
         };
-        self.viewer_update(PdfMessage::Editing(EditMessage::ToolSetting(
-            setting, false,
-        )))
+        self.viewer_update(PdfMessage::Editing(if preview {
+            EditMessage::PreviewToolSetting(setting, false)
+        } else {
+            EditMessage::ToolSetting(setting, false)
+        }))
     }
 
     fn apply_picker_outcome(
@@ -49,13 +56,13 @@ impl PdfWindow {
         palette: ColorPalette,
         outcome: PickerOutcome,
         allow_restore: bool,
-        apply_rgb: impl FnOnce(&mut Self, Rgb) -> Task<Message>,
+        apply_rgb: impl FnOnce(&mut Self, Rgb, bool) -> Task<Message>,
     ) -> Task<Message> {
         match outcome {
             PickerOutcome::None => Task::none(),
-            PickerOutcome::Preview(rgb) => apply_rgb(self, Rgb::from_channels(rgb)),
+            PickerOutcome::Preview(rgb) => apply_rgb(self, Rgb::from_channels(rgb), true),
             PickerOutcome::Commit(rgb) => {
-                let apply = apply_rgb(self, Rgb::from_channels(rgb));
+                let apply = apply_rgb(self, Rgb::from_channels(rgb), false);
                 self.commit_custom_swatch(palette, rgb, apply)
             }
             PickerOutcome::StartEyedropper => start_eyedropper(),
@@ -211,21 +218,24 @@ impl PdfWindow {
                             .insert(index.to_string(), hex.clone());
                         self.color_prefs.push_recent(hex);
                         picker.replace_mode = false;
-                        let apply = self.apply_palette_color(palette, Rgb::from_channels(picked));
+                        let apply =
+                            self.apply_palette_color(palette, Rgb::from_channels(picked), false);
                         let sync = Task::done(Message::ColorPrefsChanged(self.color_prefs.clone()));
                         return Task::batch([apply, sync]);
                     }
                     picker.set_rgb(rgb.channels());
                 }
-                self.apply_palette_color(palette, rgb)
+                self.apply_palette_color(palette, rgb, false)
             }
             Message::ColorPickerAction(action) => {
                 let Some((palette, picker)) = self.color_picker.as_mut() else {
                     return Task::none();
                 };
+                // A color typed in full counts at once, one dragged to when let go.
+                let typed = matches!(action, PickerAction::HexChanged(_));
                 let (palette, outcome) = (*palette, picker.apply(action));
-                self.apply_picker_outcome(palette, outcome, true, |w, c| {
-                    w.apply_palette_color(palette, c)
+                self.apply_picker_outcome(palette, outcome, true, |w, c, preview| {
+                    w.apply_palette_color(palette, c, preview && !typed)
                 })
             }
             Message::ColorEyedropperPicked(picked) => {
@@ -238,8 +248,8 @@ impl PdfWindow {
                 };
                 if let Some((palette, picker)) = self.color_picker.as_mut() {
                     let (palette, outcome) = (*palette, finish(picker));
-                    return self.apply_picker_outcome(palette, outcome, false, |w, c| {
-                        w.apply_palette_color(palette, c)
+                    return self.apply_picker_outcome(palette, outcome, false, |w, c, preview| {
+                        w.apply_palette_color(palette, c, preview)
                     });
                 }
                 if let Some((page, id, picker)) = self.note_custom_picker.as_mut() {
@@ -248,7 +258,7 @@ impl PdfWindow {
                         ColorPalette::Note,
                         outcome,
                         false,
-                        |w, c| w.apply_note_color(page, id, c),
+                        |w, c, _| w.apply_note_color(page, id, c),
                     );
                 }
                 Task::none()
@@ -381,9 +391,15 @@ impl PdfWindow {
                 let Some((page, id, picker)) = self.note_custom_picker.as_mut() else {
                     return Task::none();
                 };
+                let typed = matches!(action, PickerAction::HexChanged(_));
                 let (page, id, outcome) = (*page, id.clone(), picker.apply(action));
-                self.apply_picker_outcome(ColorPalette::Note, outcome, false, |w, c| {
-                    w.apply_note_color(page, id, c)
+                self.apply_picker_outcome(ColorPalette::Note, outcome, false, |w, c, preview| {
+                    // The note's card shows the picker's color meanwhile.
+                    if preview && !typed {
+                        Task::none()
+                    } else {
+                        w.apply_note_color(page, id, c)
+                    }
                 })
             }
             Message::EditSidebarNote(page, id) => self.edit_sidebar_note(page, id),

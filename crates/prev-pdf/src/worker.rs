@@ -25,14 +25,16 @@ mod figures;
 mod loop_actor;
 mod protocol;
 mod save_checked;
+mod words;
 pub(crate) use save_checked::opened_whole;
+use words::{PageWords, ReadWords};
 
 pub use protocol::*;
 
 const DISPLAY_CACHE_PAGES: usize = 48;
 /// Twice the main thread's: MuPDF calls itself once for each level of a nested
 /// file. Only what is touched takes memory.
-const WORKER_STACK: usize = 16 << 20;
+pub const WORKER_STACK: usize = 16 << 20;
 /// Pages Find has open at once, waiting for or being read by a worker.
 const SEARCH_AHEAD: usize = 16;
 /// The longest a search holds up the other requests while it waits for a page.
@@ -509,16 +511,6 @@ struct ActiveSearch {
 struct Found {
     page: usize,
     hits: Vec<Hit>,
-    needs_reading: bool,
-}
-
-/// The words of pages Find has read, to pass over those that cannot hold the
-/// next query: opening a page again costs far more than looking.
-type ReadWords = Arc<Mutex<HashMap<usize, PageWords>>>;
-
-struct PageWords {
-    letters: String,
-    /// Whether the page's picture is read too when its words do not match.
     needs_reading: bool,
 }
 

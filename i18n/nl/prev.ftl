@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Kan eerdere versies niet verwijderen: { $error }
 pages-redact-title = Zwartlakkingen toepassen?
 pages-redact-body = { $count ->
-    [one] Tekst, afbeeldingen en tekeningen onder de markering worden definitief uit het document verwijderd, en de markering wordt een zwart vlak. Dit kan niet ongedaan worden gemaakt, en de eerdere versies van dit bestand die Cove bewaart, worden verwijderd.
-   *[other] Tekst, afbeeldingen en tekeningen onder de { $count } markeringen worden definitief uit het document verwijderd, en de markeringen worden zwarte vlakken. Dit kan niet ongedaan worden gemaakt, en de eerdere versies van dit bestand die Cove bewaart, worden verwijderd.
+    [one] Tekst, afbeeldingen, tekeningen, annotaties en formuliervelden onder de markering worden definitief uit het document verwijderd, en de markering wordt een zwart vlak. Dit kan niet ongedaan worden gemaakt, en de eerdere versies van dit bestand die Cove bewaart, worden verwijderd.
+   *[other] Tekst, afbeeldingen, tekeningen, annotaties en formuliervelden onder de { $count } markeringen worden definitief uit het document verwijderd, en de markeringen worden zwarte vlakken. Dit kan niet ongedaan worden gemaakt, en de eerdere versies van dit bestand die Cove bewaart, worden verwijderd.
 }
 pages-redact-apply = Toepassen
 

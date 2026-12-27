@@ -427,12 +427,7 @@ impl PdfWindow {
             return Task::none();
         }
         self.clear_redact_confirm();
-        let commit = self.commit_typing();
-        let Some(viewer) = self.viewer_mut() else {
-            return commit;
-        };
-        let task = viewer.apply_redactions();
-        Task::batch([commit, self.viewer_task(task)])
+        self.save_and_redact()
     }
 
     fn set_redact_confirm(&mut self, ticket: u64, edits: u64) {

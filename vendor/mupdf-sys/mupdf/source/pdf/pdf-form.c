@@ -126,18 +126,19 @@ static pdf_obj *find_head_of_field_group(fz_context *ctx, pdf_obj *obj)
 	return NULL;
 }
 
-static void mark_field_dirty(fz_context *ctx, pdf_obj *field, pdf_cycle_list *cycle_up)
+static void mark_field_dirty(fz_context *ctx, pdf_obj *field, pdf_mark_bits *seen, pdf_cycle_list *cycle_up)
 {
 	pdf_document *doc = pdf_get_bound_document(ctx, field);
 	pdf_obj *kids = pdf_dict_get(ctx, field, PDF_NAME(Kids));
 	pdf_cycle_list cycle;
-	if (pdf_cycle(ctx, &cycle, cycle_up, field))
+	/* Cove: a field listed twice on every level doubled the work each time. */
+	if (pdf_cycle(ctx, &cycle, cycle_up, field) || pdf_mark_bits_set(ctx, seen, field))
 		return;
 	if (kids)
 	{
 		int i, n = pdf_array_len(ctx, kids);
 		for (i = 0; i < n; i++)
-			mark_field_dirty(ctx, pdf_array_get(ctx, kids, i), &cycle);
+			mark_field_dirty(ctx, pdf_array_get(ctx, kids, i), seen, &cycle);
 	}
 	pdf_dirty_obj(ctx, field);
 	if (doc)
@@ -146,7 +147,18 @@ static void mark_field_dirty(fz_context *ctx, pdf_obj *field, pdf_cycle_list *cy
 
 static void pdf_field_mark_dirty(fz_context *ctx, pdf_obj *field)
 {
-	mark_field_dirty(ctx, field, NULL);
+	pdf_document *doc = pdf_get_bound_document(ctx, field);
+	pdf_mark_bits *seen;
+
+	if (!doc)
+		return;
+	seen = pdf_new_mark_bits(ctx, doc);
+	fz_try(ctx)
+		mark_field_dirty(ctx, field, seen, NULL);
+	fz_always(ctx)
+		pdf_drop_mark_bits(ctx, seen);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
 }
 
 static void update_field_value(fz_context *ctx, pdf_document *doc, pdf_obj *obj, const char *text)
@@ -2484,18 +2496,19 @@ static void pdf_bake_page(fz_context *ctx, pdf_document *doc, pdf_obj *page, int
 	if (pdf_array_len(ctx, annots) == 0)
 		return;
 
+	/* Cove: a damaged file can name a list that it lacks. */
 	res = pdf_dict_get(ctx, page, PDF_NAME(Resources));
-	if (!res)
+	if (!pdf_is_dict(ctx, res))
 	{
 		res = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
-		if (res)
+		if (pdf_is_dict(ctx, res))
 			pdf_dict_put(ctx, page, PDF_NAME(Resources), res);
 		else
 			res = pdf_dict_put_dict(ctx, page, PDF_NAME(Resources), 4);
 	}
 
 	res_xobj = pdf_dict_get(ctx, res, PDF_NAME(XObject));
-	if (!res_xobj)
+	if (!pdf_is_dict(ctx, res_xobj))
 		res_xobj = pdf_dict_put_dict(ctx, res, PDF_NAME(XObject), 8);
 
 	fz_try(ctx)
@@ -2555,24 +2568,20 @@ static void pdf_bake_page(fz_context *ctx, pdf_document *doc, pdf_obj *page, int
 			}
 		}
 
-		if (!pdf_is_array(ctx, contents))
+		/* Cove: a list of the page's own, as another page can share the old
+		 * one and would show these marks too. */
+		if (pdf_is_array(ctx, contents))
+			new_contents = pdf_copy_array(ctx, contents);
+		else
 		{
 			new_contents = pdf_new_array(ctx, doc, 10);
-			if (prologue)
-				pdf_array_push(ctx, new_contents, prologue);
 			if (contents)
 				pdf_array_push(ctx, new_contents, contents);
-			pdf_dict_put(ctx, page, PDF_NAME(Contents), new_contents);
-			pdf_drop_obj(ctx, new_contents);
-			contents = new_contents;
-			new_contents = NULL;
 		}
-		else if (prologue)
-		{
-			pdf_array_insert(ctx, contents, prologue, 0);
-		}
-
-		pdf_array_push_drop(ctx, contents, pdf_add_stream(ctx, doc, buf, NULL, 0));
+		if (prologue)
+			pdf_array_insert(ctx, new_contents, prologue, 0);
+		pdf_array_push_drop(ctx, new_contents, pdf_add_stream(ctx, doc, buf, NULL, 0));
+		pdf_dict_put(ctx, page, PDF_NAME(Contents), new_contents);
 	}
 	fz_always(ctx)
 	{
@@ -2631,5 +2640,7 @@ void pdf_bake_document(fz_context *ctx, pdf_document *doc, int bake_annots, int 
 	fz_catch(ctx)
 	{
 		pdf_abandon_operation(ctx, doc);
+		/* Cove: the caller must know that marks are left. */
+		fz_rethrow(ctx);
 	}
 }

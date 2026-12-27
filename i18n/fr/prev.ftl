@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Impossible de supprimer les versions précédentes : { $error }
 pages-redact-title = Appliquer les caviardages ?
 pages-redact-body = { $count ->
-    [one] Le texte, les images et les dessins situés sous la marque sont définitivement supprimés du document, et la marque devient un rectangle noir. Cette action est irréversible, et les versions précédentes de ce fichier conservées par Cove sont supprimées.
-   *[other] Le texte, les images et les dessins situés sous les { $count } marques sont définitivement supprimés du document, et les marques deviennent des rectangles noirs. Cette action est irréversible, et les versions précédentes de ce fichier conservées par Cove sont supprimées.
+    [one] Le texte, les images, les dessins, les annotations et les champs de formulaire situés sous la marque sont définitivement supprimés du document, et la marque devient un rectangle noir. Cette action est irréversible, et les versions précédentes de ce fichier conservées par Cove sont supprimées.
+   *[other] Le texte, les images, les dessins, les annotations et les champs de formulaire situés sous les { $count } marques sont définitivement supprimés du document, et les marques deviennent des rectangles noirs. Cette action est irréversible, et les versions précédentes de ce fichier conservées par Cove sont supprimées.
 }
 pages-redact-apply = Appliquer
 

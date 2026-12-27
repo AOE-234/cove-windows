@@ -69,10 +69,19 @@ int pdf_count_pages_imp(fz_context *ctx, fz_document *doc, int chapter)
 	return pdf_count_pages(ctx, (pdf_document*)doc);
 }
 
+static void
+clear_mark(fz_context *ctx, pdf_mark_bits *marks, pdf_obj *obj)
+{
+	int num = pdf_to_num(ctx, obj);
+	if (num > 0 && num < marks->len)
+		marks->bits[num >> 3] &= ~(1 << (num & 7));
+}
+
 static int
-pdf_load_page_tree_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int idx, pdf_cycle_list *cycle_up)
+pdf_load_page_tree_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int idx, pdf_mark_bits *empty, pdf_cycle_list *cycle_up)
 {
 	pdf_cycle_list cycle;
+	int first = idx;
 	pdf_obj *type = pdf_dict_get(ctx, node, PDF_NAME(Type));
 	if (pdf_name_eq(ctx, type, PDF_NAME(Pages)))
 	{
@@ -80,8 +89,14 @@ pdf_load_page_tree_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int id
 		int i, n = pdf_array_len(ctx, kids);
 		if (pdf_cycle(ctx, &cycle, cycle_up, node))
 			fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in page tree");
+		/* Cove: a group without pages is read once. Listed twice on every
+		 * level, such groups doubled the work each time. */
+		if (pdf_mark_bits_set(ctx, empty, node))
+			return idx;
 		for (i = 0; i < n; ++i)
-			idx = pdf_load_page_tree_imp(ctx, doc, pdf_array_get(ctx, kids, i), idx, &cycle);
+			idx = pdf_load_page_tree_imp(ctx, doc, pdf_array_get(ctx, kids, i), idx, empty, &cycle);
+		if (idx != first)
+			clear_mark(ctx, empty, node);
 	}
 	else if (pdf_name_eq(ctx, type, PDF_NAME(Page)))
 	{
@@ -130,22 +145,27 @@ pdf_drop_page_tree_internal(fz_context *ctx, pdf_document *doc)
 static void
 pdf_load_page_tree_internal(fz_context *ctx, pdf_document *doc)
 {
+	pdf_mark_bits *empty = NULL;
+
 	/* Check we're not already loaded. */
 	if (doc->fwd_page_map != NULL)
 		return;
 
 	/* At this point we're trusting that only 1 thread should be doing
 	 * stuff that hits the document at a time. */
+	fz_var(empty);
 	fz_try(ctx)
 	{
 		int idx;
+
+		empty = pdf_new_mark_bits(ctx, doc);
 
 		doc->map_page_count = pdf_count_pages(ctx, doc);
 		while (1)
 		{
 			doc->rev_page_map = Memento_label(fz_calloc(ctx, doc->map_page_count, sizeof(pdf_rev_page_map)), "pdf_rev_page_map");
 			doc->fwd_page_map = Memento_label(fz_calloc(ctx, doc->map_page_count, sizeof(pdf_obj *)), "pdf_fwd_page_map");
-			idx = pdf_load_page_tree_imp(ctx, doc, pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages"), 0, NULL);
+			idx = pdf_load_page_tree_imp(ctx, doc, pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages"), 0, empty, NULL);
 			if (idx < doc->map_page_count)
 			{
 				/* The document claims more pages that it has. Fix that. */
@@ -153,12 +173,15 @@ pdf_load_page_tree_internal(fz_context *ctx, pdf_document *doc)
 				/* This put drops the page tree! */
 				pdf_dict_putp_drop(ctx, pdf_trailer(ctx, doc), "Root/Pages/Count", pdf_new_int(ctx, idx));
 				doc->map_page_count = idx;
+				pdf_mark_bits_reset(ctx, empty);
 				continue;
 			}
 			break;
 		}
 		qsort(doc->rev_page_map, doc->map_page_count, sizeof *doc->rev_page_map, cmp_rev_page_map);
 	}
+	fz_always(ctx)
+		pdf_drop_mark_bits(ctx, empty);
 	fz_catch(ctx)
 	{
 		pdf_drop_page_tree_internal(ctx, doc);
@@ -409,8 +432,15 @@ static void
 pdf_flatten_inheritable_page_item(fz_context *ctx, pdf_obj *page, pdf_obj *key)
 {
 	pdf_obj *val = pdf_dict_get_inheritable(ctx, page, key);
-	if (val)
-		pdf_dict_put(ctx, page, key, val);
+	/* Cove: a copy, unless it has a number. Two holders of one object would
+	 * change together. */
+	if (val && !pdf_dict_get(ctx, page, key))
+	{
+		if (pdf_is_indirect(ctx, val))
+			pdf_dict_put(ctx, page, key, val);
+		else
+			pdf_dict_put_drop(ctx, page, key, pdf_deep_copy_obj(ctx, val));
+	}
 }
 
 void
@@ -420,6 +450,42 @@ pdf_flatten_inheritable_page_items(fz_context *ctx, pdf_obj *page)
 	pdf_flatten_inheritable_page_item(ctx, page, PDF_NAME(CropBox));
 	pdf_flatten_inheritable_page_item(ctx, page, PDF_NAME(Rotate));
 	pdf_flatten_inheritable_page_item(ctx, page, PDF_NAME(Resources));
+}
+
+/* Cove: a page put into a group takes nothing from it. What the page does not
+ * say itself is what a page without a group would have. */
+static void
+pdf_disinherit_page_items(fz_context *ctx, pdf_obj *page, pdf_obj *group)
+{
+	fz_rect whole = fz_make_rect(0, 0, 612, 792);
+	pdf_obj *box = pdf_dict_get(ctx, page, PDF_NAME(MediaBox));
+
+	if (!box && pdf_dict_get(ctx, group, PDF_NAME(MediaBox)))
+		pdf_dict_put_rect(ctx, page, PDF_NAME(MediaBox), whole);
+	if (!pdf_dict_get(ctx, page, PDF_NAME(CropBox)) && pdf_dict_get(ctx, group, PDF_NAME(CropBox)))
+		pdf_dict_put_rect(ctx, page, PDF_NAME(CropBox), box ? pdf_to_rect(ctx, box) : whole);
+	if (!pdf_dict_get(ctx, page, PDF_NAME(Rotate)) && pdf_dict_get(ctx, group, PDF_NAME(Rotate)))
+		pdf_dict_put_int(ctx, page, PDF_NAME(Rotate), 0);
+	if (!pdf_dict_get(ctx, page, PDF_NAME(Resources)) && pdf_dict_get(ctx, group, PDF_NAME(Resources)))
+		pdf_dict_put_dict(ctx, page, PDF_NAME(Resources), 1);
+}
+
+/* Cove: counts a page in every group above it. A damaged group can be its own
+ * parent, which loses that parent here. added is the page, unless it is going. */
+static void
+pdf_adjust_page_counts(fz_context *ctx, pdf_mark_bits *seen, pdf_obj *group, int adjust, pdf_obj *added)
+{
+	pdf_mark_bits_set(ctx, seen, group);
+	while (pdf_is_dict(ctx, group))
+	{
+		int count = pdf_dict_get_int(ctx, group, PDF_NAME(Count));
+		if (pdf_mark_bits_set(ctx, seen, pdf_dict_get(ctx, group, PDF_NAME(Parent))))
+			pdf_dict_del(ctx, group, PDF_NAME(Parent));
+		pdf_dict_put_int(ctx, group, PDF_NAME(Count), count + adjust);
+		if (added)
+			pdf_disinherit_page_items(ctx, added, group);
+		group = pdf_dict_get(ctx, group, PDF_NAME(Parent));
+	}
 }
 
 /* We need to know whether to install a page-level transparency group */
@@ -1477,26 +1543,28 @@ void
 pdf_delete_page(fz_context *ctx, pdf_document *doc, int at)
 {
 	pdf_obj *parent, *kids;
+	pdf_mark_bits *seen = NULL;
 	int i;
+
+	fz_var(seen);
 
 	pdf_begin_operation(ctx, doc, "Delete page");
 	fz_try(ctx)
 	{
-		pdf_lookup_page_loc(ctx, doc, at, &parent, &i);
+		seen = pdf_new_mark_bits(ctx, doc);
+		/* Cove: the page may come back in another group. */
+		pdf_flatten_inheritable_page_items(ctx, pdf_lookup_page_loc(ctx, doc, at, &parent, &i));
 		kids = pdf_dict_get(ctx, parent, PDF_NAME(Kids));
 		pdf_array_delete(ctx, kids, i);
 
-		while (parent)
-		{
-			int count = pdf_dict_get_int(ctx, parent, PDF_NAME(Count));
-			pdf_dict_put_int(ctx, parent, PDF_NAME(Count), count - 1);
-			parent = pdf_dict_get(ctx, parent, PDF_NAME(Parent));
-		}
+		pdf_adjust_page_counts(ctx, seen, parent, -1, NULL);
 
 		/* Adjust page labels */
 		pdf_adjust_page_labels(ctx, doc, at, -1);
 		pdf_end_operation(ctx, doc);
 	}
+	fz_always(ctx)
+		pdf_drop_mark_bits(ctx, seen);
 	fz_catch(ctx)
 	{
 		pdf_abandon_operation(ctx, doc);
@@ -1550,12 +1618,14 @@ pdf_add_page(fz_context *ctx, pdf_document *doc, fz_rect mediabox, int rotate, p
 
 		if (contents && contents->len > 0)
 			pdf_dict_put_drop(ctx, page_obj, PDF_NAME(Contents), pdf_add_stream(ctx, doc, contents, NULL, 0));
-		page_ref = pdf_add_object_drop(ctx, doc, page_obj);
+		page_ref = pdf_add_object(ctx, doc, page_obj);
 		pdf_end_operation(ctx, doc);
 	}
+	/* Cove: dropped here alone. pdf_add_object_drop also drops when it fails. */
+	fz_always(ctx)
+		pdf_drop_obj(ctx, page_obj);
 	fz_catch(ctx)
 	{
-		pdf_drop_obj(ctx, page_obj);
 		pdf_abandon_operation(ctx, doc);
 		fz_rethrow(ctx);
 	}
@@ -1567,7 +1637,10 @@ pdf_insert_page(fz_context *ctx, pdf_document *doc, int at, pdf_obj *page_ref)
 {
 	int count = pdf_count_pages(ctx, doc);
 	pdf_obj *parent, *kids;
+	pdf_mark_bits *seen = NULL;
 	int i;
+
+	fz_var(seen);
 
 	if (at < 0)
 		at = count;
@@ -1580,6 +1653,7 @@ pdf_insert_page(fz_context *ctx, pdf_document *doc, int at, pdf_obj *page_ref)
 
 	fz_try(ctx)
 	{
+		seen = pdf_new_mark_bits(ctx, doc);
 		if (count == 0)
 		{
 			pdf_obj *root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
@@ -1606,20 +1680,15 @@ pdf_insert_page(fz_context *ctx, pdf_document *doc, int at, pdf_obj *page_ref)
 			pdf_array_insert(ctx, kids, page_ref, i);
 		}
 
+		pdf_adjust_page_counts(ctx, seen, parent, 1, page_ref);
 		pdf_dict_put(ctx, page_ref, PDF_NAME(Parent), parent);
-
-		/* Adjust page counts */
-		while (parent)
-		{
-			count = pdf_dict_get_int(ctx, parent, PDF_NAME(Count));
-			pdf_dict_put_int(ctx, parent, PDF_NAME(Count), count + 1);
-			parent = pdf_dict_get(ctx, parent, PDF_NAME(Parent));
-		}
 
 		/* Adjust page labels */
 		pdf_adjust_page_labels(ctx, doc, at, 1);
 		pdf_end_operation(ctx, doc);
 	}
+	fz_always(ctx)
+		pdf_drop_mark_bits(ctx, seen);
 	fz_catch(ctx)
 	{
 		pdf_abandon_operation(ctx, doc);
@@ -1641,7 +1710,7 @@ struct page_label_range {
 };
 
 static void
-pdf_lookup_page_label_imp(fz_context *ctx, pdf_obj *node, int index, struct page_label_range *range, pdf_cycle_list *cycle_up)
+pdf_lookup_page_label_imp(fz_context *ctx, pdf_obj *node, int index, struct page_label_range *range, pdf_mark_bits *seen, pdf_cycle_list *cycle_up)
 {
 	pdf_cycle_list cycle;
 	pdf_obj *kids = pdf_dict_get(ctx, node, PDF_NAME(Kids));
@@ -1653,8 +1722,9 @@ pdf_lookup_page_label_imp(fz_context *ctx, pdf_obj *node, int index, struct page
 		for (i = 0; i < pdf_array_len(ctx, kids); ++i)
 		{
 			pdf_obj *kid = pdf_array_get(ctx, kids, i);
-			if (!pdf_cycle(ctx, &cycle, cycle_up, kid))
-				pdf_lookup_page_label_imp(ctx, kid, index, range, &cycle);
+			/* Cove: a branch listed again has nothing new. */
+			if (!pdf_cycle(ctx, &cycle, cycle_up, kid) && !pdf_mark_bits_set(ctx, seen, kid))
+				pdf_lookup_page_label_imp(ctx, kid, index, range, seen, &cycle);
 		}
 	}
 
@@ -1686,12 +1756,18 @@ pdf_lookup_page_label(fz_context *ctx, pdf_document *doc, int index)
 	pdf_obj *labels = pdf_dict_get(ctx, root, PDF_NAME(PageLabels));
 	pdf_obj *nums = pdf_dict_get(ctx, labels, PDF_NAME(Nums));
 	struct page_label_range range = { 0, NULL, 0, nums };
-	pdf_lookup_page_label_imp(ctx, labels, index, &range, NULL);
+	pdf_mark_bits *seen = pdf_new_mark_bits(ctx, doc);
+	fz_try(ctx)
+		pdf_lookup_page_label_imp(ctx, labels, index, &range, seen, NULL);
+	fz_always(ctx)
+		pdf_drop_mark_bits(ctx, seen);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
 	return range;
 }
 
 static void
-pdf_flatten_page_label_tree_imp(fz_context *ctx, pdf_obj *node, pdf_obj *new_nums, pdf_cycle_list *cycle_up)
+pdf_flatten_page_label_tree_imp(fz_context *ctx, pdf_obj *node, pdf_obj *new_nums, pdf_mark_bits *seen, pdf_cycle_list *cycle_up)
 {
 	pdf_cycle_list cycle;
 	pdf_obj *kids = pdf_dict_get(ctx, node, PDF_NAME(Kids));
@@ -1703,8 +1779,8 @@ pdf_flatten_page_label_tree_imp(fz_context *ctx, pdf_obj *node, pdf_obj *new_num
 		for (i = 0; i < pdf_array_len(ctx, kids); ++i)
 		{
 			pdf_obj *kid = pdf_array_get(ctx, kids, i);
-			if (!pdf_cycle(ctx, &cycle, cycle_up, kid))
-				pdf_flatten_page_label_tree_imp(ctx, kid, new_nums, &cycle);
+			if (!pdf_cycle(ctx, &cycle, cycle_up, kid) && !pdf_mark_bits_set(ctx, seen, kid))
+				pdf_flatten_page_label_tree_imp(ctx, kid, new_nums, seen, &cycle);
 		}
 	}
 
@@ -1724,18 +1800,21 @@ pdf_flatten_page_label_tree(fz_context *ctx, pdf_document *doc)
 	pdf_obj *root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
 	pdf_obj *labels = pdf_dict_get(ctx, root, PDF_NAME(PageLabels));
 	pdf_obj *nums = pdf_dict_get(ctx, labels, PDF_NAME(Nums));
+	pdf_mark_bits *seen = NULL;
 
 	// Already flat...
 	if (pdf_is_array(ctx, nums) && pdf_array_len(ctx, nums) >= 2)
 		return;
 
+	fz_var(seen);
 	nums = pdf_new_array(ctx, doc, 8);
 	fz_try(ctx)
 	{
+		seen = pdf_new_mark_bits(ctx, doc);
 		if (!labels)
 			labels = pdf_dict_put_dict(ctx, root, PDF_NAME(PageLabels), 1);
 
-		pdf_flatten_page_label_tree_imp(ctx, labels, nums, NULL);
+		pdf_flatten_page_label_tree_imp(ctx, labels, nums, seen, NULL);
 
 		pdf_dict_del(ctx, labels, PDF_NAME(Kids));
 		pdf_dict_del(ctx, labels, PDF_NAME(Limits));
@@ -1751,7 +1830,10 @@ pdf_flatten_page_label_tree(fz_context *ctx, pdf_document *doc)
 		}
 	}
 	fz_always(ctx)
+	{
+		pdf_drop_mark_bits(ctx, seen);
 		pdf_drop_obj(ctx, nums);
+	}
 	fz_catch(ctx)
 		fz_rethrow(ctx);
 }

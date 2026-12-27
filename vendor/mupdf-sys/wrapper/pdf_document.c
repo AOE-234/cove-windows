@@ -133,6 +133,13 @@ pdf_obj *mupdf_pdf_catalog(fz_context *ctx, pdf_document *pdf, mupdf_error_t **e
     TRY_CATCH_KEEP(pdf_dict_get(ctx, pdf_trailer(ctx, pdf), PDF_NAME(Root)));
 }
 
+/* After a change to the settings for which layers show. */
+void mupdf_pdf_reload_layers(fz_context *ctx, pdf_document *pdf)
+{
+    pdf_drop_ocg(ctx, pdf);
+    pdf->ocg = NULL;
+}
+
 int mupdf_pdf_count_objects(fz_context *ctx, pdf_document *pdf, mupdf_error_t **errptr)
 {
     TRY_CATCH(int, 0, pdf_xref_len(ctx, pdf));

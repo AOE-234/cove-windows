@@ -31,7 +31,10 @@ impl Prev {
         match message {
             Message::Pdf(
                 doc,
-                reply @ pdf_window::Message::Viewer(prev::pdf::viewer::PdfMessage::Edited(..)),
+                reply @ pdf_window::Message::Viewer(
+                    prev::pdf::viewer::PdfMessage::Edited(..)
+                    | prev::pdf::viewer::PdfMessage::Restructured(..),
+                ),
             ) if let Some(pdf) = self.pending_saves.get_mut(&doc).and_then(Tab::pdf_mut) => {
                 return pdf.update(reply).map(move |m| Message::Pdf(doc, m));
             }
@@ -643,6 +646,9 @@ impl Prev {
             Message::PointerMoved(id, point) => self.on_pointer_moved(id, point),
             Message::DropDecodedTargeted(id, x, y, action, dropped, to_panel, target) => {
                 self.drop_in_targeted(id, (x, y), action, dropped, to_panel, target)
+            }
+            Message::PagesArrived(from, pages, arrived) => {
+                self.with_pdf(from, |pdf| pdf.pages_arrived(pages, arrived))
             }
             Message::CloseRequested(id) => self.begin_close(id, None),
             Message::RetryDragCleanup => {

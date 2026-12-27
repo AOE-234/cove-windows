@@ -1,6 +1,7 @@
 //! The worker's unfiltered PDF owns the original objects, including masks,
 //! color profiles and interpolation. Histories hold only occurrence keys.
 //! Every output is derived from the latest markup on that original layer.
+//! `refused` is why the last save left the newest pictures out.
 use super::*;
 use crate::sharpen::{Enhancement, Follow};
 
@@ -17,6 +18,7 @@ pub(super) struct Figures {
     pub revision: u64,
     pub active: Enhancements,
     pub baseline: Enhancements,
+    pub refused: Option<Error>,
     removed: HashMap<i32, (Vec<Enhancement>, Vec<Enhancement>)>,
 }
 
@@ -142,8 +144,8 @@ pub(super) fn compare(base: &dyn Document, output: &dyn Document, pages: usize) 
         return Err(Error::SavedUnreadable);
     }
     for page in 0..pages {
-        // A detached copy can renumber widgets. Compare every property
-        // in page order, including names, values, kind and rectangle.
+        // A detached copy can renumber widgets and marks. Compare every other
+        // property in page order, including names, values, kind and rectangle.
         let fields = |doc: &dyn Document| -> Result<_> {
             let mut fields = doc.fields(page)?;
             for field in &mut fields {
@@ -152,9 +154,16 @@ pub(super) fn compare(base: &dyn Document, output: &dyn Document, pages: usize) 
             }
             Ok(fields)
         };
+        let marks = |doc: &dyn Document| -> Result<_> {
+            let mut marks = doc.annotations(page)?;
+            for mark in marks.iter_mut().filter(|mark| !mark.named) {
+                mark.id.clear();
+            }
+            Ok(marks)
+        };
         if base.page_label(page) != output.page_label(page)
             || base.links(page)? != output.links(page)?
-            || base.annotations(page)? != output.annotations(page)?
+            || marks(base)? != marks(output)?
             || fields(base)? != fields(output)?
             || base.display(page)?.shared_text()? != output.display(page)?.shared_text()?
         {

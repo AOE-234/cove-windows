@@ -335,7 +335,14 @@ impl PdfViewer {
         &self,
         page: usize,
     ) -> Option<(&TextLayout, Selection, Vec<Quad>)> {
-        let selection = self.selection()?;
+        self.quads_in(self.selection()?, page)
+    }
+
+    pub(super) fn quads_in(
+        &self,
+        selection: TextSelection,
+        page: usize,
+    ) -> Option<(&TextLayout, Selection, Vec<Quad>)> {
         let text = self.texts.get(&page)?;
         let mut cache = self.selection_cache.borrow_mut();
         let range = Self::selection_on_layout(selection, page, text, &mut cache)?;
@@ -348,7 +355,11 @@ impl PdfViewer {
     }
 
     /// The part of `selection` on `page`, from its text.
-    fn page_selection_in(&self, selection: TextSelection, page: usize) -> Option<Selection> {
+    pub(super) fn page_selection_in(
+        &self,
+        selection: TextSelection,
+        page: usize,
+    ) -> Option<Selection> {
         Self::selection_on_layout(
             selection,
             page,
@@ -415,19 +426,20 @@ impl PdfViewer {
         let Some(selection) = self.selection() else {
             return Task::none();
         };
-        self.copy_text(selection)
+        self.use_text((selection, TextUse::Copy))
     }
 
-    /// Copies the text of `selection`, as selected when Copy was asked
-    /// for, once every page of it has its text, asking again for any read
-    /// no longer on its way.
-    pub(super) fn copy_text(&mut self, selection: TextSelection) -> Task<PdfMessage> {
+    /// Copies or marks the text of the selection, as selected when that was
+    /// asked for, once every page of it has its text, asking again for any
+    /// read no longer on its way.
+    pub(super) fn use_text(&mut self, wanted: (TextSelection, TextUse)) -> Task<PdfMessage> {
+        let (selection, using) = wanted;
         let missing: Vec<usize> = selection
             .pages()
             .filter(|page| !self.texts.contains_key(page))
             .collect();
         if !missing.is_empty() {
-            self.pending_copy = Some(selection);
+            self.pending_copy = Some(wanted);
             let mut tasks = Vec::new();
             for page in missing {
                 match self.displays.get(&page).cloned() {
@@ -438,25 +450,32 @@ impl PdfViewer {
             }
             return Task::batch(tasks);
         }
-        self.pending_copy = None;
-        match self.selected_text_in(selection) {
-            Some(text) => iced::clipboard::write(text),
-            None => Task::none(),
+        // A newer Copy replaces a waiting one, but never a waiting mark.
+        self.pending_copy.take_if(|waiting| {
+            *waiting == wanted || (waiting.1, using) == (TextUse::Copy, TextUse::Copy)
+        });
+        match using {
+            TextUse::Copy => self
+                .selected_text_in(selection)
+                .map_or_else(Task::none, iced::clipboard::write),
+            TextUse::Mark(style) => self.highlight_text(selection, style),
+            TextUse::Redact => self.redact_text(selection),
         }
     }
 
-    /// Gives up a Copy waiting for `page`, which could not be read, and
-    /// says so: nothing is copied rather than the selection without it.
+    /// Gives up what was waiting for the text of `page`, which could not be
+    /// read, and says so: nothing is copied or marked rather than the
+    /// selection without that page.
     pub(super) fn copy_failed(&mut self, page: usize) {
-        let Some(selection) = self.pending_copy else {
-            return;
-        };
-        if selection.pages().contains(&page) {
-            self.pending_copy = None;
-            self.requests.push(Request::Notice(crate::fl!(
-                "pdf-copy-text-failed",
-                page = self.page_label(page)
-            )));
+        let waiting = self
+            .pending_copy
+            .take_if(|(selection, _)| selection.pages().contains(&page));
+        if let Some((_, using)) = waiting {
+            let page = self.page_label(page);
+            self.requests.push(Request::Notice(match using {
+                TextUse::Copy => crate::fl!("pdf-copy-text-failed", page = page),
+                _ => format!("Could not read the text of page {page}, so nothing was marked"),
+            }));
         }
     }
 

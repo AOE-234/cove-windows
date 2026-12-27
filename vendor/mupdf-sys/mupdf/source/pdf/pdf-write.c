@@ -670,9 +670,14 @@ static void addhexfilter(fz_context *ctx, pdf_document *doc, pdf_obj *dict)
 		}
 		else if (pdf_is_array(ctx, f))
 		{
+			/* Cove: copies, as other streams can share the lists. */
+			f = newf = pdf_copy_array(ctx, f);
 			pdf_array_insert(ctx, f, PDF_NAME(ASCIIHexDecode), 0);
 			if (pdf_is_array(ctx, dp))
+			{
+				dp = newdp = pdf_copy_array(ctx, dp);
 				pdf_array_insert(ctx, dp, PDF_NULL, 0);
+			}
 		}
 		else
 			f = PDF_NAME(ASCIIHexDecode);
@@ -741,9 +746,17 @@ static int striphexfilter(fz_context *ctx, pdf_document *doc, pdf_obj *dict)
 		if (pdf_array_get(ctx, f, 0) == PDF_NAME(ASCIIHexDecode))
 		{
 			is_hex = 1;
+			/* Cove: copies. Other streams can share the lists, and would no
+			 * longer say that they are hex themselves. */
+			f = pdf_copy_array(ctx, f);
+			pdf_dict_put_drop(ctx, dict, PDF_NAME(Filter), f);
 			pdf_array_delete(ctx, f, 0);
 			if (pdf_is_array(ctx, dp))
+			{
+				dp = pdf_copy_array(ctx, dp);
+				pdf_dict_put_drop(ctx, dict, PDF_NAME(DecodeParms), dp);
 				pdf_array_delete(ctx, dp, 0);
+			}
 		}
 		/* Unpack array if only one filter remains */
 		if (pdf_array_len(ctx, f) == 1)
@@ -1087,6 +1100,100 @@ static int labelcmp(const void *aa, const void *bb)
 	return fz_strverscmp(*(const char **)aa, *(const char **)bb);
 }
 
+/* Cove: adds the numbers of the objects that obj leads to and seen lacks. */
+static void
+push_references(fz_context *ctx, pdf_document *doc, pdf_obj *obj, pdf_mark_bits *seen, int *stack, int *depth)
+{
+	int num = pdf_to_num(ctx, obj);
+	int i;
+
+	if (pdf_is_indirect(ctx, obj))
+	{
+		if (num > 0 && num < seen->len && !pdf_mark_bits_set(ctx, seen, obj))
+			stack[(*depth)++] = num;
+	}
+	else if (pdf_is_dict(ctx, obj))
+	{
+		for (i = pdf_dict_len(ctx, obj); i > 0; i--)
+			push_references(ctx, doc, pdf_dict_get_val(ctx, obj, i - 1), seen, stack, depth);
+	}
+	else if (pdf_is_array(ctx, obj))
+	{
+		for (i = pdf_array_len(ctx, obj); i > 0; i--)
+			push_references(ctx, doc, pdf_array_get(ctx, obj, i - 1), seen, stack, depth);
+	}
+}
+
+/* Cove: whether anything in the document leads to object num. */
+static int
+object_in_use(fz_context *ctx, pdf_document *doc, int num)
+{
+	pdf_mark_bits *seen = NULL;
+	int *stack = NULL;
+	pdf_obj *obj = NULL;
+	int depth = 0;
+	int used = 0;
+
+	fz_var(seen);
+	fz_var(stack);
+	fz_var(obj);
+
+	fz_try(ctx)
+	{
+		seen = pdf_new_mark_bits(ctx, doc);
+		stack = fz_malloc_array(ctx, seen->len, int);
+		push_references(ctx, doc, pdf_trailer(ctx, doc), seen, stack, &depth);
+		while (depth > 0 && !used)
+		{
+			used = stack[--depth] == num;
+			obj = pdf_new_indirect(ctx, doc, stack[depth], 0);
+			push_references(ctx, doc, pdf_resolve_indirect(ctx, obj), seen, stack, &depth);
+			pdf_drop_obj(ctx, obj);
+			obj = NULL;
+		}
+	}
+	fz_always(ctx)
+	{
+		pdf_drop_obj(ctx, obj);
+		fz_free(ctx, stack);
+		pdf_drop_mark_bits(ctx, seen);
+	}
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+	return used;
+}
+
+/* Cove: an object that cannot be read stops a full save only when something
+ * leads to it. Readers never look at any other, so NULL leaves it out. */
+static pdf_obj *
+load_object_to_write(fz_context *ctx, pdf_document *doc, int num, int incremental)
+{
+	pdf_obj *obj = NULL;
+	int failed = 0;
+
+	fz_var(obj);
+	fz_var(failed);
+
+	fz_try(ctx)
+	{
+		obj = pdf_load_object(ctx, doc, num);
+		if (pdf_obj_num_is_stream(ctx, doc, num) && !pdf_is_dict(ctx, obj))
+			fz_throw(ctx, FZ_ERROR_FORMAT, "stream without a dictionary (%d 0 R)", num);
+	}
+	fz_catch(ctx)
+	{
+		pdf_drop_obj(ctx, obj);
+		obj = NULL;
+		fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
+		fz_rethrow_if(ctx, FZ_ERROR_TRYLATER);
+		fz_report_error(ctx);
+		failed = 1;
+	}
+	if (failed && (incremental || object_in_use(ctx, doc, num)))
+		fz_throw(ctx, FZ_ERROR_FORMAT, "cannot read object %d to save it", num);
+	return obj;
+}
+
 static void writeobject(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, int num, int gen, int skip_xrefs, int unenc)
 {
 	pdf_obj *obj = NULL;
@@ -1104,7 +1211,13 @@ static void writeobject(fz_context *ctx, pdf_document *doc, pdf_write_state *opt
 
 	fz_try(ctx)
 	{
-		obj = pdf_load_object(ctx, doc, num);
+		obj = load_object_to_write(ctx, doc, num, opts->do_incremental);
+		if (obj == NULL)
+		{
+			if (opts->use_list)
+				opts->use_list[num] = 0;
+			skip = 1;
+		}
 
 		/* skip ObjStm and XRef objects */
 		if (pdf_is_dict(ctx, obj))
@@ -2708,6 +2821,10 @@ void pdf_write_document(fz_context *ctx, pdf_document *doc, fz_output *out, cons
 	}
 	if (pdf_has_unsaved_sigs(ctx, doc) && !fz_output_supports_stream(ctx, out))
 		fz_throw(ctx, FZ_ERROR_ARGUMENT, "Can't write pdf that has unsaved sigs to a fz_output unless it supports fz_stream_from_output!");
+
+	/* Cove: as pdf_save_document does, for a file with bytes in front. */
+	if (in_opts->do_incremental)
+		opts.bias = doc->bias;
 
 	prepare_for_save(ctx, doc, in_opts);
 

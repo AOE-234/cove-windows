@@ -328,8 +328,11 @@ impl AppHarness {
             }
         }
         let mut messages = Vec::new();
-        iced_winit::input::note_button_events(events);
-        let _ = ui.update(events, *pointer, renderer, clipboard, &mut messages);
+        let mut batch = iced_winit::input::Batch::default();
+        for event in events {
+            batch.push(event.clone(), *pointer);
+        }
+        let _ = batch.update(&mut ui, *pointer, renderer, clipboard, &mut messages);
         *cache = Some(ui.into_cache());
         messages
     }

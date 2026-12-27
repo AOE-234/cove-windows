@@ -779,6 +779,8 @@ pub enum Message {
         bool,
         pdf_window::DropTarget,
     ),
+    /// Whether pages moved out of a document are now in another one.
+    PagesArrived(DocId, pdf_window::OutgoingPages, bool),
     ScaleFactor(window::Id, f32),
     Frame,
     StartView(window::Id, prev_store::settings::StartView),

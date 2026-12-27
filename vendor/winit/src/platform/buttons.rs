@@ -28,17 +28,21 @@ pub fn forget() {
 
 /// Forgets every held button once Windows says that none is. The release that
 /// ends a drag of a file, or one over a system dialog, never reaches a window
-/// of Cove's.
+/// of Cove's. One that is still to be read does: a page let go of in mid-drag
+/// would stop dead if its button were forgotten before.
 pub fn ask_windows() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2,
     };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetQueueStatus, QS_MOUSEBUTTON};
     // SAFETY: takes a number. The top bit says whether the button is down.
     let down = |key: u16| unsafe { GetAsyncKeyState(key.into()) } < 0;
     if any_held()
         && ![VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
             .into_iter()
             .any(down)
+        // SAFETY: takes a number. The upper half says what waits to be read.
+        && unsafe { GetQueueStatus(QS_MOUSEBUTTON) } >> 16 == 0
     {
         forget();
     }

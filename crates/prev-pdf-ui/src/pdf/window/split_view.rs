@@ -167,6 +167,7 @@ impl PdfWindow {
         if matches!(message, PdfMessage::Editing(_)) {
             return Task::none();
         }
+        self.copy_from_split |= matches!(message, PdfMessage::Press { .. });
         let task = split.update(message).map(Message::SplitViewer);
         let requests = split.take_requests();
         let performed: Vec<Task<Message>> = requests

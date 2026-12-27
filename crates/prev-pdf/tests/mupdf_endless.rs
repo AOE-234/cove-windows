@@ -145,6 +145,19 @@ fn a_squiggly_line_without_height_ends() {
 }
 
 #[test]
+fn a_mark_with_many_long_sides_stays_small() {
+    let sides = "0 0 9000000 0 9000000 9000000 0 9000000 ".repeat(3);
+    let cloudy =
+        format!("/Subtype /Polygon /Rect [0 0 9 9] /Vertices [{sides}] /BE << /S /C /I 1 >>");
+    let line = "0 600 9000000 600 0 599 9000000 599 ".repeat(200);
+    let squiggly = format!("/Subtype /Squiggly /Rect [0 0 9 9] /QuadPoints [{line}]");
+    for entries in [cloudy, squiggly] {
+        let length = drawing_length(&mark(&entries), false);
+        assert!(length < 5_000_000, "{length}");
+    }
+}
+
+#[test]
 fn a_cloudy_border_of_no_size_ends() {
     let cloudy = |intensity: &str, width: &str, side: &str| {
         mark(&format!(

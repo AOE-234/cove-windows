@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Frühere Versionen konnten nicht gelöscht werden: { $error }
 pages-redact-title = Schwärzungen anwenden?
 pages-redact-body = { $count ->
-    [one] Text, Bilder und Zeichnungen unter der Markierung werden endgültig aus dem Dokument entfernt, und die Markierung wird zu einem schwarzen Kasten. Dies kann nicht rückgängig gemacht werden, und die früheren Versionen dieser Datei, die Cove aufbewahrt, werden gelöscht.
-   *[other] Text, Bilder und Zeichnungen unter den { $count } Markierungen werden endgültig aus dem Dokument entfernt, und die Markierungen werden zu schwarzen Kästen. Dies kann nicht rückgängig gemacht werden, und die früheren Versionen dieser Datei, die Cove aufbewahrt, werden gelöscht.
+    [one] Text, Bilder, Zeichnungen, Anmerkungen und Formularfelder unter der Markierung werden endgültig aus dem Dokument entfernt, und die Markierung wird zu einem schwarzen Kasten. Dies kann nicht rückgängig gemacht werden, und die früheren Versionen dieser Datei, die Cove aufbewahrt, werden gelöscht.
+   *[other] Text, Bilder, Zeichnungen, Anmerkungen und Formularfelder unter den { $count } Markierungen werden endgültig aus dem Dokument entfernt, und die Markierungen werden zu schwarzen Kästen. Dies kann nicht rückgängig gemacht werden, und die früheren Versionen dieser Datei, die Cove aufbewahrt, werden gelöscht.
 }
 pages-redact-apply = Anwenden
 

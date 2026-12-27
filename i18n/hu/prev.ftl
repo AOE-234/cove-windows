@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Nem sikerült törölni a korábbi változatokat: { $error }
 pages-redact-title = Alkalmazza a kitakarásokat?
 pages-redact-body = { $count ->
-    [one] A kitakarás alatti szöveg, képek és rajzok véglegesen törlődnek a dokumentumból, a kitakarás pedig fekete téglalappá válik. Ez nem vonható vissza, és a fájl Cove által megőrzött korábbi változatai is törlődnek.
-   *[other] A kitakarások alatti szöveg, képek és rajzok ({ $count } helyen) véglegesen törlődnek a dokumentumból, a kitakarások pedig fekete téglalapokká válnak. Ez nem vonható vissza, és a fájl Cove által megőrzött korábbi változatai is törlődnek.
+    [one] A kitakarás alatti szöveg, képek, rajzok, annotációk és űrlapmezők véglegesen törlődnek a dokumentumból, a kitakarás pedig fekete téglalappá válik. Ez nem vonható vissza, és a fájl Cove által megőrzött korábbi változatai is törlődnek.
+   *[other] A kitakarások alatti szöveg, képek, rajzok, annotációk és űrlapmezők ({ $count } helyen) véglegesen törlődnek a dokumentumból, a kitakarások pedig fekete téglalapokká válnak. Ez nem vonható vissza, és a fájl Cove által megőrzött korábbi változatai is törlődnek.
 }
 pages-redact-apply = Alkalmaz
 

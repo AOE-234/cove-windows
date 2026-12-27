@@ -528,7 +528,15 @@ pub(in crate::pdf::window) fn note_entry<'a>(
     let title = crate::pdf::viewer::editing::note_title(annotation);
     let titled = !title.is_empty();
     let marker: Element<'a, Message> = if annotation.kind == Kind::Note {
-        let pin_rgb = note_pin_color(annotation);
+        let picker_state = window
+            .note_custom_picker
+            .as_ref()
+            .filter(|(p, nid, _)| *p == page && nid == &id)
+            .map(|(_, _, s)| s);
+        let pin_rgb = picker_state.map_or_else(
+            || note_pin_color(annotation),
+            |picker| Rgb::from_channels(picker.rgb()),
+        );
         let pin = crate::pdf::overlay::note_glyph(pin_rgb);
         if mode == NoteCardMode::Ghost {
             pin
@@ -537,11 +545,6 @@ pub(in crate::pdf::window) fn note_entry<'a>(
                 .note_color_strip
                 .as_ref()
                 .is_some_and(|(p, nid)| *p == page && nid == &id);
-            let picker_state = window
-                .note_custom_picker
-                .as_ref()
-                .filter(|(p, nid, _)| *p == page && nid == &id)
-                .map(|(_, _, s)| s);
             let dot_btn = bar::hover(
                 iced::widget::button(container(pin).center_x(20).center_y(20))
                     .width(20)

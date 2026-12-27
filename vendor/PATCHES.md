@@ -226,16 +226,18 @@ system.
   `fitz/load-tiff.c` (a row with its colors written out, and a tile),
   `fitz/load-png.c` (rows and interlace passes in `size_t`, and room for a
   fourth clear color) and `fitz/load-pnm.c` (packed dots move on once a row).
-- `fitz/draw-path.c`: a round line end takes thousands of steps at most, as
-  `fz_add_arc` does. A huge line width asked for billions.
+- `fitz/draw-path.c`: a round line end (`do_linecap`) takes thousands of steps
+  at most. A huge line width asked for billions. Round corners (`fz_add_arc`)
+  had no such limit until 27 Dec 2026: this note said they did, and the test
+  wrote its width as `1e30`, which is not a number in a PDF.
 - `fitz/subset-ttf.c`: the search for a letter's name read one entry past the
   table while saving superscripts.
 - `fitz/font.c`, `fitz/draw-unpack.c`, `fitz/crypt-aes.c`: another thread sees
   a shared font or table only when it is complete. Two threads may both make
   one; the first font is kept and the other let go.
 - `fitz/stream-open.c`: a jump of more than 2 GB inside a PDF held in memory is no longer
-  cut to 32 bits, which read outside the file and closed Cove. No test: it would need
-  a file of that size.
+  cut to 32 bits, which read outside the file and closed Cove
+  (`crates/prev-pdf/tests/mupdf_far_seek.rs`).
 - `fitz/stream-read.c`: skipping ahead no longer copies into one buffer that
   all threads share. `fitz/buffer.c`: a buffer of one byte can grow.
 
@@ -258,7 +260,183 @@ table lookup, the first use of the two tables and the skipping.
 
 `crates/prev-pdf/tests/mupdf_upkeep.rs` checks these.
 
-### Drawing on many threads
+### What a redaction leaves behind (27 Dec 2026)
+
+Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
+`Cove:` comment.
+
+- `pdf-clean.c`: `rect_touches_redactions` looks at every mark. It stopped at
+  the first that touched a drawing, so one wholly under a later mark stayed.
+  A form that is redacted loses its `PieceInfo` and `Metadata`; `is_redaction`
+  tells that apart from Sharpen, which uses the same function.
+  `pdf_redacted_pixels` puts the ends of a mark in order: a very tall mark over
+  a soft mask came back reversed, and clearing it wrote far outside the mask.
+- `pdf-op-filter.c`:
+  - `pdf_match_tag_text` stops at the end of a tag's text. A letter table that
+    gives 0 for a letter matched the zero byte after it and moved memory beyond.
+  - A removed drawing counts as removed, so its tags lose their words too.
+  - When the shape removed also crops, the crop is empty from then on. It used
+    to pass to the next shape, and what it had hidden came into view. Words
+    left out for that reason are taken from their tags (`clipped_away`).
+  - A new color space is followed by its color even when the numbers are the
+    same. `set_default_cs_values` goes by the kind of space, not its name on
+    the page, which it never knew.
+  - A tag whose parent is missing no longer stops the redaction partway.
+
+`crates/prev-pdf/tests/pdf_editing/redaction_leftovers.rs` checks saved files,
+and `mupdf_hostile.rs` the two small functions on their own. Never run the old
+code on such files: it writes outside its memory.
+
+### Pages, copies and saves of odd files (27 Dec 2026)
+
+Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
+`Cove:` comment.
+
+- `pdf-page.c`:
+  - A page taken out keeps the size, turn and fonts its group gave it, and a
+    page put into a group takes none of that group's. A page moved between
+    groups came out in the wrong size, with other letters.
+  - Page counts, page labels and page groups are followed once. A group that
+    was its own parent, or a branch listed twice on every level, never ended.
+  - `pdf_add_page` drops its page once when no object number is left. It was
+    dropped twice: never run the old code on such a file.
+- `pdf-form.c`:
+  - `pdf_bake_document` passes an error on. It hid it, and "flat" copies still
+    had live marks. A list of pictures the file lacks is made anew.
+  - A baked page gets its own `Contents` list. A shared one showed the marks on
+    the other page too.
+  - `mark_field_dirty` visits a field once.
+- `pdf-graft.c`: copies from a list of what is left, not by recursion, which
+  stopped after about 120 bookmarks in a row.
+- `pdf-object.c`: a space follows an empty name, which otherwise took the value
+  after it as its name.
+- `pdf-write.c`:
+  - The hex filter comes off a copy of a filter list. Streams that shared the
+    list could not be read once the first was written.
+  - An object that cannot be read is left out of a full save when nothing leads
+    to it (`object_in_use`). One in use still stops the save.
+  - `pdf_write_document` knows of bytes before the PDF header, as
+    `pdf_save_document` did, so a signed file with some can be added to.
+- `pdf-xref.c`: a table whose entries take no bytes is refused, and so is
+  another table once those read have 33 million entries together
+  (`pdf_xref_has_room`). MuPDF then rebuilds the table from the file.
+- `wrapper/pdf_document.c` has `mupdf_pdf_reload_layers`, for pages added with
+  layers of their own.
+
+`crates/prev-pdf/tests/pdf_editing/page_groups.rs` and `odd_files.rs` check
+saved files; `mupdf_hostile.rs` has those that never ended, with a time limit.
+
+### Odd marks (27 Dec 2026)
+
+Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
+`Cove:` comment.
+
+- `pdf-annot.c`: a text box gets a new callout line only when it has one and
+  moves. The line is turned back from the page to the file the right way around,
+  and keeps its bend. The arrow used to jump on a turned or cropped page. An
+  inset wider than the box no longer makes the search for its edge endless.
+- `pdf-appearance.c`: a tick box whose `/AS` is no name counts as off. It
+  stopped its whole page from opening. The limits on cloudy and squiggly lines
+  hold for the whole mark: 40,000 clouds, 100,000 steps. They were per side.
+- `vendor/mupdf`: `PdfObject::as_string`, `readable_contents` and
+  `readable_author` give a text as far as it can be read. One letter that could
+  not be read made all the words look missing.
+
+`crates/prev-pdf/tests/pdf_editing/odd_marks.rs` checks saved files, and
+`mupdf_endless.rs` how much is drawn.
+
+### Forms that draw themselves (27 Dec 2026)
+
+`pdf-clean.c` tells the sanitize and picture filters which forms their content
+is inside of (`form_ancestors`, set by `pdf_set_filter_ancestors`). Only the
+picture filter knew, so a redaction on a page with a form that draws itself went
+round until it failed, with the page half changed. Now a redaction leaves out
+the inner call, which draws nothing anyway, and any other filter keeps the form
+as it was. `mupdf_hostile.rs` checks it.
+
+### Pictures larger than their room (27 Dec 2026)
+
+Each change carries a `Cove:` comment.
+
+- `thirdparty/openjpeg/src/lib/openjp2/j2k.c` wrote past the end of its list of
+  tile-parts when a picture lists them up front (TLM) but has more, without
+  saying how many (`bug_jpx.pdf` of pdf.js). This is a fault in OpenJPEG itself.
+  The list is now built again then.
+- `fitz/load-tiff.c`: `tiff_check_size` runs again once the kind of picture has
+  set the bits per sample. Two kinds raise them to 8, and the row was then far
+  shorter than what was read from it.
+- Cove's photo reader hands MuPDF only bytes that begin like JPEG 2000
+  (`crates/prev-image/src/decode.rs`). A TIFF or PSD named `.jp2` got through.
+
+`crates/prev-pdf/tests/mupdf_note_pictures.rs` checks the first two. Never draw
+such files with the old code: it reads and writes outside its memory.
+
+### Drawings that never ended or lost their place (27 Dec 2026)
+
+Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
+`Cove:` comment.
+
+- `pdf-op-run.c`:
+  - `end_softmask` clears the caller's `softmask_cs` with the rest. When the
+    page failed after that, the mask's color space was given back twice, and
+    the shared RGB space could be freed while in use.
+  - A letter drawn by the page (`d0`) finds the state of its shading in its own
+    list, as it does for a pattern. The index was the page's, so the shading was
+    in the wrong place and could be read from past the end of the list.
+  - `softmask_tr` stays in the state. The first shape under a mask took its
+    transfer function away from the next.
+- `pdf-pattern.c`: a pattern with no step, or a step of 0, moves by the size of
+  its cell. `draw-device.c`: when the steps make over four million copies,
+  `whole_steps_in_a_pixel` puts them a pixel apart, which still covers every
+  pixel. A see-through pattern of that kind can be slightly lighter.
+- `draw-device.c`: large letters look up their state again after each one drawn
+  as a path. That can enlarge the stack of clips, which frees the old one.
+- `draw-path.c`:
+  - `fz_dash_skip` passes the hidden part of a dashed line with `fmod`, and the
+    part in view is measured again. A far end left nothing of it, or counted
+    dashes for ever. Lengths along the line are `double`.
+  - A line is drawn solid when the area in view is over 100,000 times as long
+    as its dashes, as it is for one as wide as a number can be.
+  - `fz_add_arc` has the limit on steps that `do_linecap` has.
+
+`crates/prev-pdf/tests/mupdf_drawing_limits.rs`, `mupdf_upkeep.rs` and
+`mupdf_note_pictures.rs` check these. Never run on the old code: the very wide
+dashed line, the tall pattern without a step (both fill memory) and the large
+letters under many clips (read freed memory). The last was not seen to fail
+before the change, since that needs AddressSanitizer.
+
+### Limits on colors, notes, forms and tags (27 Dec 2026)
+
+Found by reading MuPDF 1.27.2, not from an upstream fix. Each change carries a
+`Cove:` comment.
+
+- `pdf-function.c`: an entry of a color table stays inside it. A `float` cannot
+  hold every size over 16 million, and the last entry was read from past the end.
+  Of the inputs that lie between two entries, the first 12 are mixed exactly and
+  the rest take the nearer entry; each one doubled the work. `true` and `false`
+  in a calculator function are put on its stack.
+- `html-parse.c`: `<col span>` stops at 1,000, like `rowspan` and `colspan`.
+- `pdf-op-run.c`:
+  - A page stops with an error after a million forms and patterns. The count,
+    `content_runs`, is a new field of `fz_device` (`device.h`), because a letter
+    the page draws has a processor of its own on the same device.
+  - Tags nested more than 1,000 deep are ignored, as broken ones are. The words
+    and the drawing stay.
+- `draw-device.c`:
+  - A pattern cell kept from another place is moved to its own (`pixmap_at`), or
+    drawn again when it covers a pixel more or less there.
+  - The background of a see-through shading is faded once, not twice.
+  - A mask inside another keeps the outer one's way of converting colors.
+  - Outlined and clipping letters left of the page or above it round like filled
+    ones. They were a pixel off.
+
+`mupdf_drawing_limits.rs`, `mupdf_upkeep.rs` and `mupdf_note_columns.rs` in
+`crates/prev-pdf/tests` check these. On the old code, use no other table size than
+16,777,220, no larger span than 3,000,000 and no more than 21 levels of forms:
+they read outside the table or fill memory. Start's and the folder strip's
+previews now have the 16 MB stack of `worker.rs`, as deep notes need it too.
+
+### Drawing on many threads (22 Dec 2026)
 
 Threads that drew one typed page used to spend nine tenths of their time
 waiting for MuPDF's global locks.
@@ -326,6 +504,8 @@ with only the calls Cove makes: about a fifth of it. AGPL-3.0.
   become harmless ones (`unusual_labels_in_the_page_do_not_stop_find`).
 - `src/pdf/widget.rs`: `request_appearance` asks for a form field's look to be written
   into the file. A local one is gone once the file closes.
+- `src/pdf/annotation.rs`: `bounds` tells where a mark is drawn. Applying redactions
+  needs it for note icons, which leave their `Rect` on a turned page.
 - `src/pdf/document.rs`: `PdfDocument::from_reader` fills one private buffer that the
   stream keeps, so that a save reads the signed bytes even if another program cuts the
   file short. `wrapper/buffer.c` in `mupdf-sys` catches a failed allocation. After an
@@ -369,7 +549,8 @@ MIT.
   is drawn once before it is shown.
 - `src/input.rs`: each event keeps the place the pointer had. A quick click on a
   thumbnail and then on Rotate used to turn the photo before it twice. Run the
-  `batched_clicks` and `batched_input` tests.
+  `batched_clicks` and `batched_input` tests. What came before a release is told first,
+  while the button still counts as down: a page let go of in mid-drag used to stop dead.
 - `src/window.rs`: when `prev_windows::graphics::lost` says the graphics card is gone,
   `WindowManager::draw_anew` drops everything drawn with it, in every window, before it
   makes any of it again. To try it, build `prev` with `--features trials` and set

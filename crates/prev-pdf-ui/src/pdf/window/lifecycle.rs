@@ -141,6 +141,7 @@ impl PdfWindow {
             canvas_bounds: std::cell::Cell::default(),
             thumbnails_bounds: std::cell::Cell::default(),
             outgoing_pages: Default::default(),
+            pages_leaving: 0,
             drag_started: false,
             insert_at: None,
             next_insert_id: 1,
@@ -177,6 +178,7 @@ impl PdfWindow {
             peer_saving: false,
             reloaded_from: None,
             split_viewer: None,
+            copy_from_split: false,
             split_canvas_id: Id::unique(),
             split_canvas_bounds: std::cell::Cell::default(),
             width_margins: Default::default(),
@@ -317,6 +319,7 @@ impl PdfWindow {
         }
         self.forget_shown_document();
         let viewer_generation = self.viewer_generation;
+        let sent_before = self.viewer().map_or(0, PdfViewer::edits_sent);
         self.bookmarks
             .borrow_mut()
             .rows
@@ -325,6 +328,7 @@ impl PdfWindow {
         let pool = render_pool();
         let paper = self.viewer().map(PdfViewer::paper_mode).unwrap_or_default();
         let mut viewer = PdfViewer::new(handle.clone(), info.clone(), Arc::clone(&pool));
+        viewer.edit.history.number_edits_after(sent_before);
         viewer.init_paper_mode(paper);
         viewer.placement = Placement::reading(self.width_margins);
         viewer.edit.image_mode = self.image_mode;
@@ -430,8 +434,13 @@ impl PdfWindow {
         let viewer_generation = self.viewer_generation;
         let outline = handle.outline();
         let mut viewer = PdfViewer::new(handle, info, render_pool());
-        if let Some(owner) = owner {
-            viewer.share_document(owner);
+        match owner {
+            Some(owner) => viewer.share_document(owner),
+            // A version put back that asked for its password comes here too.
+            None => {
+                let history = &viewer.edit.history;
+                history.number_edits_after(self.edits_covered_by_save);
+            }
         }
         let page_map = viewer.page_map();
         let restored_sidebar = self

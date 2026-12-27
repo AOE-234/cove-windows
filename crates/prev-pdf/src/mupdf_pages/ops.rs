@@ -20,6 +20,7 @@ pub(crate) fn remove_page(
         return Err(Error::Engine("the page is not an indirect object".into()));
     }
     let widgets = page_widgets(&reference)?;
+    let labels = page_labels(document)?;
     keeping_labels(document, |document| {
         document.delete_page(index).map_err(Error::from)
     })?;
@@ -30,6 +31,7 @@ pub(crate) fn remove_page(
         object,
         fields,
         kept,
+        labels,
     })
 }
 
@@ -48,7 +50,7 @@ pub(super) fn is_page_node(object: &PdfObject) -> Result<bool> {
 /// name with odd bytes escaped, so the text is plain ASCII and reads back
 /// exactly; the numbers of the objects it refers to go in `refs`, but for
 /// those behind `Parent` and `P`, which lead out of a page's own objects.
-fn write_pdf_text(
+pub(super) fn write_pdf_text(
     object: &PdfObject,
     out: &mut String,
     refs: &mut Vec<i32>,
@@ -483,11 +485,13 @@ pub(super) fn page_widgets(page: &PdfObject) -> Result<HashSet<i32>> {
 }
 
 /// Whether field `node` has a widget on a page still in the document
-/// (`live`), and whether it has one on the page just removed.
+/// (`live`), and whether it has one on the page just removed. Those in
+/// `seen` have been counted.
 fn widgets_of(
     node: &PdfObject,
     live: &HashSet<i32>,
     removed: &HashSet<i32>,
+    seen: &mut HashSet<i32>,
     depth: u32,
 ) -> Result<(bool, bool)> {
     // Too deep to tell: it counts as still shown, so it stays.
@@ -495,8 +499,11 @@ fn widgets_of(
         return Ok((true, false));
     }
     let mut found = (false, false);
+    let number = node.as_indirect().unwrap_or(0);
+    if number > 0 && !seen.insert(number) {
+        return Ok(found);
+    }
     if is_widget(node)? {
-        let number = node.as_indirect().unwrap_or(0);
         if number > 0 {
             found.0 |= live.contains(&number);
             found.1 |= removed.contains(&number);
@@ -509,7 +516,7 @@ fn widgets_of(
     {
         for index in 0..kids.len()? {
             if let Some(kid) = kids.get_array(index as i32)? {
-                let (on_live, on_removed) = widgets_of(&kid, live, removed, depth + 1)?;
+                let (on_live, on_removed) = widgets_of(&kid, live, removed, seen, depth + 1)?;
                 found.0 |= on_live;
                 found.1 |= on_removed;
             }
@@ -520,13 +527,15 @@ fn widgets_of(
 
 /// Takes off `list` (owned by `owner`) every field whose widgets were all
 /// on the page just removed, and follows the fields that also have
-/// widgets elsewhere down to theirs. What is taken off goes in `out`.
+/// widgets elsewhere down to theirs, those in `seen` only once. What is
+/// taken off goes in `out`.
 fn prune_fields(
     list: &mut PdfObject,
     owner: FieldList,
     live: &HashSet<i32>,
     removed: &HashSet<i32>,
     out: &mut Vec<DetachedField>,
+    seen: &mut HashSet<i32>,
     depth: u32,
 ) -> Result<()> {
     let mut index = 0;
@@ -536,7 +545,7 @@ fn prune_fields(
             continue;
         };
         let object = item.as_indirect().unwrap_or(0);
-        let (on_live, on_removed) = widgets_of(&item, live, removed, depth)?;
+        let (on_live, on_removed) = widgets_of(&item, live, removed, &mut HashSet::new(), depth)?;
         if on_removed && !on_live && object > 0 {
             list.array_delete(index as i32)?;
             out.push(DetachedField {
@@ -549,6 +558,7 @@ fn prune_fields(
         if on_removed
             && object > 0
             && depth < FIELD_DEPTH
+            && seen.insert(object)
             && let Some(mut kids) = item.get_dict("Kids")?
             && kids.is_array()?
         {
@@ -558,6 +568,7 @@ fn prune_fields(
                 live,
                 removed,
                 out,
+                seen,
                 depth + 1,
             )?;
         }
@@ -610,7 +621,15 @@ pub(super) fn detach_fields(
     if let Some(mut fields) = form.get_dict("Fields")?
         && fields.is_array()?
     {
-        prune_fields(&mut fields, FieldList::Fields, &live, removed, &mut out, 0)?;
+        prune_fields(
+            &mut fields,
+            FieldList::Fields,
+            &live,
+            removed,
+            &mut out,
+            &mut HashSet::new(),
+            0,
+        )?;
     }
     if out.is_empty() {
         return Ok(out);
@@ -730,11 +749,8 @@ pub(crate) fn restore_page(
             "the removed page is no longer available and can’t be restored".into(),
         ));
     }
-    keeping_labels(document, |document| {
-        document
-            .insert_page(at as i32, &reference)
-            .map_err(Error::from)
-    })?;
+    document.insert_page(at as i32, &reference)?;
+    set_page_labels(document, removed.labels.as_deref())?;
     reattach_fields(document, &removed.fields)
 }
 
@@ -793,35 +809,12 @@ pub(crate) fn insert_document(
     keeping_labels(document, |document| {
         adding_pages(document, at, |document| {
             let mut map = document.new_graft_map()?;
-            copy_pages(document, &mut map, &source, &pairs, &PAGE_KEYS, &|_| true)
+            copy_pages(document, &mut map, &source, &pairs, &PAGE_KEYS, &|_| true)?;
+            layers::add_layers(document, &mut map, &source)
         })
     })?;
     Ok(count)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pages_put_in_before_a_failure_go_again() {
-        let mut document = PdfDocument::new().unwrap();
-        for width in [100., 200., 300.] {
-            let at = page_count(&document).unwrap();
-            document.new_page_at(at as i32, width, 90.).unwrap();
-        }
-        let widths = |document: &PdfDocument| -> Vec<f32> {
-            (0..page_count(document).unwrap())
-                .map(|at| document.load_page(at as i32).unwrap().bounds().unwrap())
-                .map(|page| page.width())
-                .collect()
-        };
-        let stopped = adding_pages(&mut document, 1, |document| {
-            document.new_page_at(1, 10., 10.)?;
-            document.new_page_at(2, 20., 20.)?;
-            Err(Error::Engine("the third page is damaged".into()))
-        });
-        assert!(stopped.is_err());
-        assert_eq!(widths(&document), [100., 200., 300.]);
-    }
-}
+mod tests;

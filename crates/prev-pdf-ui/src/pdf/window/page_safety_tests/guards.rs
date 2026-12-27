@@ -352,3 +352,165 @@ fn typing_a_folder_name_or_a_page_number_never_changes_the_pages() {
         assert!(a.viewer().unwrap().page_change_pending());
     }
 }
+
+#[test]
+fn edits_made_before_redacting_are_saved_first() {
+    let (_dir, path, _) = open(&WIDTHS[..2]);
+    let page = |entries: &str| {
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] {entries} >>").into_bytes()
+    };
+    let picture = b"q 20 0 0 20 100 100 cm BI /W 1 /H 1 /BPC 8 ID x EI Q";
+    let file = assemble_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec(),
+        page(""),
+        page("/Contents 5 0 R /Resources << >>"),
+        stream_object("", picture),
+    ]);
+    std::fs::write(&path, file).unwrap();
+    let (mut a, opening) = PdfWindow::open(path.clone());
+    deliver(&mut a, opening);
+    add(&mut a, 0, "grade", Kind::Note);
+    for page in [0, 1] {
+        add(&mut a, page, &format!("hide {page}"), Kind::Redact);
+    }
+    let (mut b, ready) = a.duplicate_tab().unwrap();
+    deliver(&mut b, ready);
+    let apply = a.apply_redactions();
+    deliver(&mut a, apply);
+    let half = crate::fl!("pdf-half-redacted");
+    let saved = std::fs::read(&path).unwrap();
+    let doc = MupdfEngine.open(&path).unwrap();
+    let marks = doc.annotations(0).unwrap();
+    assert!(marks.iter().any(|mark| mark.id == "grade"));
+    assert!(marks.iter().any(|mark| mark.id == "hide 0"));
+
+    let late = Message::Saved(a.save_generation, 0, Err("late".into()));
+    let _ = a.update(late);
+    sync(&mut a, &mut b);
+    let (mut c, ready) = b.duplicate_tab().unwrap();
+    deliver(&mut c, ready);
+    for tab in [&mut a, &mut b, &mut c] {
+        save(tab);
+        assert_eq!(tab.save_state(), SaveState::Saved);
+        assert_eq!(tab.shown_notice(), Some(half.as_str()));
+        assert!(!tab.save_failed && !tab.can_revert());
+        // None of its pages leave it for another file.
+        assert!(tab.export_document().1.is_none());
+        tab.sidebar = Some(Sidebar::Thumbnails);
+        let _ = tab.update(Message::ThumbnailPressed(0));
+        for x in [50., 20.] {
+            let _ = tab.update(Message::ThumbnailsViewportMoved(iced::Point::new(x, 80.)));
+        }
+        assert!(tab.is_dragged(0));
+        assert!(iced_runtime::task::into_stream(tab.drag_pages_out()).is_none());
+        assert_eq!(tab.shown_notice(), Some(half.as_str()));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
+/// The save another tab makes may be all a redaction waits for, and that tab
+/// is the only one told.
+#[test]
+fn a_redaction_waiting_for_another_tabs_save_goes_on_once_it_is_done() {
+    let (_dir, path, mut a) = open(&WIDTHS[..1]);
+    add(&mut a, 0, "hide", Kind::Redact);
+    let (mut b, ready) = a.duplicate_tab().unwrap();
+    deliver(&mut b, ready);
+    let saving = a.write(a.save_generation, false);
+    sync(&mut b, &mut a);
+    let waiting = b.apply_redactions();
+    deliver(&mut b, waiting);
+    assert!(!b.viewer().unwrap().page_change_pending());
+    deliver(&mut a, saving);
+    let saved: Vec<_> = a.take_tab_changes().into_iter().collect();
+    let going_on = b.sync_tab_changes(&saved);
+    deliver(&mut b, going_on);
+    assert!(
+        MupdfEngine
+            .open(&path)
+            .unwrap()
+            .annotations(0)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// A question about work the file lacks is over once the file has it all.
+#[test]
+fn a_half_redacted_pdf_asks_nothing_about_unsaved_work() {
+    let (_dir, _path, mut a) = open(&WIDTHS[..1]);
+    a.unsaved_prompt = true;
+    a.show_half_redacted();
+    assert!(!a.unsaved_prompt);
+}
+
+#[test]
+fn an_edit_made_while_redacting_waits_for_the_save_asks_again() {
+    let (_dir, path, mut a) = open(&WIDTHS[..1]);
+    add(&mut a, 0, "hide", Kind::Redact);
+    let waiting = a.apply_redactions();
+    let task = a.update(Message::Edit(EditMessage::Agent(Box::new(
+        AgentEdit::Add {
+            page: 0,
+            annotation: Annotation::new("late", Kind::Note, Rect::new(0., 0., 24., 24.)),
+        },
+    ))));
+    deliver(&mut a, Task::batch([waiting, task]));
+    assert!(a.redact_confirm.is_some() || a.redact_confirm_pending.is_some());
+    save(&mut a);
+    let marks = MupdfEngine.open(&path).unwrap().annotations(0).unwrap();
+    assert_eq!(marks.len(), 2);
+}
+
+/// Another program's file, or an earlier version put back, starts a document
+/// of its own, whose first edits no earlier save can have written.
+#[test]
+fn a_reloaded_pdf_owes_its_first_edit_whatever_was_saved_before() {
+    let (_dir, path, mut a) = open(&WIDTHS);
+    for n in 0..5 {
+        add(&mut a, 0, &format!("grade {n}"), Kind::Note);
+    }
+    save(&mut a);
+    let (generation, covered) = (a.save_generation, a.viewer().unwrap().edits_sent());
+    let other = std::fs::read(open(&WIDTHS[..2]).1).unwrap();
+    std::fs::write(&path, other).unwrap();
+    let reload = a.handle_file_changed_on_disk();
+    let shown = answer(&mut a, reload);
+    deliver(&mut a, shown);
+    assert_eq!(a.viewer().unwrap().page_count(), 2);
+    assert_eq!(a.save_state(), SaveState::Saved);
+
+    let annotation = Annotation::new("late", Kind::Note, Rect::new(0., 0., 24., 24.));
+    let edit = AgentEdit::Add {
+        page: 0,
+        annotation,
+    };
+    let held = a.update(Message::Edit(EditMessage::Agent(Box::new(edit))));
+    for reply in ["none", "a save of the document before"] {
+        assert!(a.has_unsaved_in_flight_edits(), "after {reply}");
+        assert_eq!(a.save_state(), SaveState::Owed, "after {reply}");
+        assert!(a.file_gap().is_some() && !a.share_status().permits(true));
+        let _ = a.update(Message::Saved(generation, covered, Ok(())));
+    }
+    deliver(&mut a, held);
+    save(&mut a);
+    let marks = MupdfEngine.open(&path).unwrap().annotations(0).unwrap();
+    assert!(marks.iter().any(|mark| mark.id == "late"));
+}
+
+#[test]
+fn pages_a_pdf_would_not_insert_are_not_taken() {
+    let (_other, dragged, _) = open(&[230]);
+    let (_dir, _path, mut a) = open(&WIDTHS);
+    let viewer = a.viewer_mut().unwrap();
+    let change = crate::pdf::history::Change::Figures {
+        before: Default::default(),
+        after: Default::default(),
+    };
+    let entry = viewer.edit.history.record(change);
+    viewer.checking_figure(entry);
+    let (_, taken) = drop_pages(&mut a, std::fs::read(dragged).unwrap(), Drag::Move, 0);
+    assert!(!taken && a.notice().is_some_and(|n| n.contains("sharpening")));
+    assert_eq!(shown(&a), WIDTHS);
+}

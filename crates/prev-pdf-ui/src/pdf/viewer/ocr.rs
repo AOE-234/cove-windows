@@ -154,7 +154,7 @@ impl PdfViewer {
             // Read from the page before an edit: a Copy waiting for it asks
             // again for the edited page's text.
             return match self.pending_copy {
-                Some(selection) => self.copy_text(selection),
+                Some(wanted) => self.use_text(wanted),
                 None => Task::none(),
             };
         }
@@ -177,8 +177,8 @@ impl PdfViewer {
                 } else {
                     Task::none()
                 };
-                if let Some(selection) = self.pending_copy {
-                    return Task::batch([ocr_task, self.copy_text(selection)]);
+                if let Some(wanted) = self.pending_copy {
+                    return Task::batch([ocr_task, self.use_text(wanted)]);
                 }
                 return ocr_task;
             }
@@ -188,8 +188,8 @@ impl PdfViewer {
                 self.copy_failed(page);
             }
         }
-        if let Some(selection) = self.pending_copy {
-            return self.copy_text(selection);
+        if let Some(wanted) = self.pending_copy {
+            return self.use_text(wanted);
         }
         Task::none()
     }
@@ -363,7 +363,7 @@ impl PdfViewer {
             }
         }
         let copy = match self.pending_copy {
-            Some(selection) => self.copy_text(selection),
+            Some(wanted) => self.use_text(wanted),
             None => Task::none(),
         };
         Task::batch([copy, self.schedule()])

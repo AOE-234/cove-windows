@@ -9,10 +9,10 @@ use iced::Task;
 use prev_pdf::engine::{Error, WriteStop};
 use prev_pdf::geometry::{Rect, Size};
 use prev_pdf::pages;
-use prev_pdf::worker::{PageEdit, PageOutcome, Restructured};
+use prev_pdf::worker::{PageEdit, PageOutcome, Restructured, flatten};
 
 use super::turning::{rotate_preview_handle, turned};
-use super::{PdfMessage, PdfViewer, Request, TileKey};
+use super::{PdfMessage, PdfViewer, Redaction, Request, TileKey};
 use crate::i18n::Describe;
 use crate::pdf::history::{Change, Entry, Insertion, PageChange, Replay};
 
@@ -379,7 +379,6 @@ impl PdfViewer {
         self.page_changes_in_flight += 1;
         #[cfg(test)]
         crate::pdf::window::tests::trace_step(|| crate::pdf::history::Step::Pages(edit.clone()));
-        let sharpened = !self.enhancements.is_empty();
         let receiver = self.handle.pages(edit.clone());
         let sent = PagesSent {
             edit,
@@ -388,25 +387,14 @@ impl PdfViewer {
             select,
         };
         Task::perform(receiver, move |result| {
-            let result = match result {
-                Ok(Ok(restructured)) => Ok(restructured),
-                Ok(Err(error)) => {
-                    let mut said = error.describe();
-                    if sharpened && matches!(error, Error::WritesStopped(WriteStop::Failed)) {
-                        said += " A recovery copy will leave out image sharpening because the page order is uncertain.";
-                    }
-                    Err(said)
-                }
-                Err(_) => Err(crate::fl!("pdf-document-closed")),
-            };
-            PdfMessage::Restructured(sent.clone(), result)
+            PdfMessage::Restructured(sent.clone(), flatten(result))
         })
     }
 
     pub(super) fn restructured(
         &mut self,
         sent: PagesSent,
-        result: Result<Restructured, String>,
+        result: Result<Restructured, Error>,
     ) -> Task<PdfMessage> {
         self.page_changes_in_flight = self.page_changes_in_flight.saturating_sub(1);
         self.edits_in_flight = self.edits_in_flight.saturating_sub(1);
@@ -416,9 +404,24 @@ impl PdfViewer {
                 if let Some(entry) = sent.entry {
                     self.edit.history.failed(entry, sent.replay);
                 }
+                if error == Error::WritesStopped(WriteStop::HalfRedacted) {
+                    self.redaction = Redaction::Half;
+                    self.requests.push(Request::HalfRedacted);
+                    return Task::none();
+                }
+                if error == Error::Held {
+                    let held = crate::fl!("pages-redact-held");
+                    self.requests.push(Request::Notice(held));
+                    return Task::none();
+                }
+                let mut said = error.describe();
+                if error == Error::WritesStopped(WriteStop::Failed) && !self.enhancements.is_empty()
+                {
+                    said += " A recovery copy will leave out image sharpening because the page order is uncertain.";
+                }
                 self.requests.push(Request::Notice(crate::fl!(
                     "pages-change-failed",
-                    error = error
+                    error = said
                 )));
                 return Task::none();
             }
@@ -844,6 +847,7 @@ impl PdfViewer {
         }
         moved(&mut self.markup, keep);
         self.edit.pending_overlays.clear();
+        self.edit.sent_marks.clear();
         self.edit.last_paint = None;
         self.edit.preview_tiles = None;
         let mut tile_bytes = 0;

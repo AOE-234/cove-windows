@@ -1,10 +1,11 @@
 //! Closing, quitting, exporting and sharing with edits not yet written,
-//! through the real app and real document threads, headless: what each
+//! through the real app, headless: what each
 //! leaves in the file is checked by opening the file again.
 
 mod grading;
 mod native_close;
 mod outputs;
+mod redacting;
 mod revert;
 mod system_quit;
 

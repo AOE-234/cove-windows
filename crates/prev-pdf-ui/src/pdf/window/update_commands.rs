@@ -8,11 +8,7 @@ impl PdfWindow {
             Some(redraw) => Task::batch([task, redraw]),
             None => task,
         };
-        let task = if self.revert.is_some() {
-            Task::batch([task, self.list_versions()])
-        } else {
-            task
-        };
+        let task = self.once_saved(task);
         let task = match reference {
             Some(input) => Task::batch([task, self.follow_reference(input)]),
             None => task,
@@ -697,6 +693,7 @@ impl PdfWindow {
                             self.last_known_stamp = handle.last_stamp();
                         }
                     }
+                    Err(_) if self.half_redacted() => {}
                     Err(notice) => {
                         self.pending_redaction_notice = None;
                         if !self.save_failed || self.notice.is_none() {

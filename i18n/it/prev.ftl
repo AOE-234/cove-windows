@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Impossibile eliminare le versioni precedenti: { $error }
 pages-redact-title = Applicare gli oscuramenti?
 pages-redact-body = { $count ->
-    [one] Testo, immagini e disegni sotto il segno vengono rimossi definitivamente dal documento, e il segno diventa un riquadro nero. L'operazione non si può annullare, e le versioni precedenti di questo file conservate da Cove vengono eliminate.
-   *[other] Testo, immagini e disegni sotto i { $count } segni vengono rimossi definitivamente dal documento, e i segni diventano riquadri neri. L'operazione non si può annullare, e le versioni precedenti di questo file conservate da Cove vengono eliminate.
+    [one] Testo, immagini, disegni, annotazioni e campi dei moduli sotto il segno vengono rimossi definitivamente dal documento, e il segno diventa un riquadro nero. L'operazione non si può annullare, e le versioni precedenti di questo file conservate da Cove vengono eliminate.
+   *[other] Testo, immagini, disegni, annotazioni e campi dei moduli sotto i { $count } segni vengono rimossi definitivamente dal documento, e i segni diventano riquadri neri. L'operazione non si può annullare, e le versioni precedenti di questo file conservate da Cove vengono eliminate.
 }
 pages-redact-apply = Applica
 

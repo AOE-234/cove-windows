@@ -494,15 +494,35 @@ impl PdfWindow {
         });
     }
 
-    /// A drag this window started ended. Pages moved to another window or
-    /// app are removed here.
-    pub fn drag_ended(&mut self, action: Option<Action>) -> Task<Message> {
-        let Some(outgoing) = self.outgoing_pages.take() else {
-            return Task::none();
-        };
-        if action != Some(Action::Move) || outgoing.handled {
-            return Task::none();
+    /// Pages another Cove PDF is putting in. They stay here, and this window
+    /// open, until [`Self::pages_arrived`] says how that went.
+    pub fn pages_leaving(&mut self) -> Option<OutgoingPages> {
+        let leaving = self.outgoing_pages.take().filter(|pages| !pages.handled)?;
+        self.pages_leaving += 1;
+        Some(leaving)
+    }
+
+    pub fn pages_arrived(&mut self, pages: OutgoingPages, arrived: bool) -> Task<Message> {
+        self.pages_leaving -= 1;
+        if arrived {
+            self.remove_moved(pages)
+        } else {
+            Task::none()
         }
+    }
+
+    /// A drag this window started ended. Pages moved to another app are
+    /// removed here.
+    pub fn drag_ended(&mut self, action: Option<Action>) -> Task<Message> {
+        match self.outgoing_pages.take() {
+            Some(pages) if action == Some(Action::Move) && !pages.handled => {
+                self.remove_moved(pages)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn remove_moved(&mut self, outgoing: OutgoingPages) -> Task<Message> {
         if self.page_commands_wait() || !self.viewer().is_some_and(|v| outgoing.order.still_in(v)) {
             self.notice = Some(PAGES_KEPT.into());
             return Task::none();

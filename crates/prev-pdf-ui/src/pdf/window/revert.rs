@@ -8,6 +8,9 @@ impl PdfWindow {
     /// Drops the lists and open menus that belong to the document shown.
     pub(super) fn forget_shown_document(&mut self) {
         self.viewer_generation += 1;
+        if self.half_redacted() {
+            self.lasting_notice = None;
+        }
         self.outline_loaded = false;
         self.notes_current_at = None;
         self.notes.clear();
@@ -42,6 +45,7 @@ impl PdfWindow {
             && !self.page_commands_wait()
             && self.live_reload_pending.is_none()
             && !self.save_failed
+            && !self.half_redacted()
             && !self.discarded
             && self.revert.is_none()
     }

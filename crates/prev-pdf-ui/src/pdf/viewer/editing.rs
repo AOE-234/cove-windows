@@ -234,11 +234,18 @@ pub struct Editing {
     pen_color_chosen: bool,
     pub(crate) image_mode: bool,
     pub selected: Option<(usize, String)>,
+    /// The last selection an answered edit made, and the last edit sent then.
+    answered_selection: Option<(u64, (usize, String))>,
+    /// Set by a control still being dragged, not yet on the selected mark.
+    previewed: Option<ToolSetting>,
     pub(super) drag: Option<Drag>,
     circle: Option<CircleSwipe>,
     /// An annotation may still have its previous geometry in the page
     /// snapshot while an edit is waiting for acknowledgement.
     pending_annotations: HashMap<u64, (usize, String)>,
+    /// Marks as last sent, with their page and edit number, until the page
+    /// shown has that edit. A mark opened or changed again starts from here.
+    pub(super) sent_marks: Vec<(usize, u64, Annotation)>,
     /// Pages whose accepted edit deferred tile/thumbnail refresh while a
     /// subsequent edit for the same page was still in flight, so even if the
     /// later edit fails or arrives stale, the accepted edit still refreshes.
@@ -441,6 +448,9 @@ impl Default for Editing {
             drag: None,
             circle: None,
             pending_annotations: HashMap::new(),
+            sent_marks: Vec::new(),
+            answered_selection: None,
+            previewed: None,
             deferred_refresh_pages: std::collections::HashSet::new(),
             last_paint: None,
             preview_tiles: None,
@@ -483,6 +493,8 @@ pub struct Sent {
     /// An undo or redo acts on a change that already happened.
     replay: Option<Replay>,
     select: Option<String>,
+    /// What was selected when it was sent.
+    selected: Option<(usize, String)>,
     /// The page as seen when sending a single local edit. A later reply
     /// might include other changes (even a stamp with unchanged geometry).
     from_generation: Option<u32>,
@@ -500,6 +512,7 @@ impl Sent {
             box_entries: Vec::new(),
             replay: None,
             select: None,
+            selected: viewer.edit.selected.clone(),
             from_generation: None,
             moved: None,
             order: 0,

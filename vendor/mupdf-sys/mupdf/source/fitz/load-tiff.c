@@ -1331,6 +1331,22 @@ tiff_ycc_to_rgb(fz_context *ctx, struct tiff *tiff)
 }
 
 static void
+tiff_check_size(fz_context *ctx, struct tiff *tiff)
+{
+	/* Bug 706071: Check for overflow in the stride calculation separately. */
+	if (tiff->imagewidth > (UINT_MAX - 7) / tiff->samplesperpixel / tiff->bitspersample)
+		fz_throw(ctx, FZ_ERROR_LIMIT, "image too large");
+	if (tiff->imagelength > UINT_MAX / tiff->imagewidth / (tiff->samplesperpixel + 2) / (tiff->bitspersample / 8 + 1))
+		fz_throw(ctx, FZ_ERROR_LIMIT, "image too large");
+	/* Cove: the same for a tile, which can be wider than its image. */
+	if (tiff->tilewidth > (UINT_MAX - 7) / tiff->samplesperpixel / tiff->bitspersample)
+		fz_throw(ctx, FZ_ERROR_LIMIT, "image tile too large");
+	/* Cove: the samples of a row are counted in an int. */
+	if (tiff->imagewidth > INT_MAX / tiff->samplesperpixel)
+		fz_throw(ctx, FZ_ERROR_LIMIT, "image too large");
+}
+
+static void
 tiff_decode_ifd(fz_context *ctx, struct tiff *tiff)
 {
 	unsigned i;
@@ -1345,14 +1361,7 @@ tiff_decode_ifd(fz_context *ctx, struct tiff *tiff)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "components per pixel out of range");
 	if (tiff->samplesperpixel < tiff->extrasamples)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "components per pixel out of range when compared to extra samples");
-	/* Bug 706071: Check for overflow in the stride calculation separately. */
-	if (tiff->imagewidth > (UINT_MAX - 7) / tiff->samplesperpixel / tiff->bitspersample)
-		fz_throw(ctx, FZ_ERROR_LIMIT, "image too large");
-	if (tiff->imagelength > UINT_MAX / tiff->imagewidth / (tiff->samplesperpixel + 2) / (tiff->bitspersample / 8 + 1))
-		fz_throw(ctx, FZ_ERROR_LIMIT, "image too large");
-	/* Cove: the same for a tile, which can be wider than its image. */
-	if (tiff->tilewidth > (UINT_MAX - 7) / tiff->samplesperpixel / tiff->bitspersample)
-		fz_throw(ctx, FZ_ERROR_LIMIT, "image tile too large");
+	tiff_check_size(ctx, tiff);
 	if (tiff->tilewidth & 0xf)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "tile width not a multiple of 16");
 	if (tiff->tilelength & 0xf)
@@ -1437,6 +1446,8 @@ tiff_decode_ifd(fz_context *ctx, struct tiff *tiff)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "unknown photometric: %d", tiff->photometric);
 	}
 
+	/* Cove: two of the kinds above changed the bits per sample. */
+	tiff_check_size(ctx, tiff);
 	tiff->stride = (tiff->imagewidth * tiff->samplesperpixel * tiff->bitspersample + 7) / 8;
 	tiff->tilestride = (tiff->tilewidth * tiff->samplesperpixel * tiff->bitspersample + 7) / 8;
 	if (tiff->tilestride && tiff->tilelength > UINT_MAX / tiff->tilestride)

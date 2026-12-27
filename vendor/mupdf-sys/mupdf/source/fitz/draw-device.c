@@ -1033,6 +1033,8 @@ fz_draw_fill_text(fz_context *ctx, fz_device *devp, const fz_text *text, fz_matr
 						fz_drop_path(ctx, path);
 					fz_catch(ctx)
 						fz_rethrow(ctx);
+					/* Cove: the path may have moved the stack to make it larger. */
+					state = &dev->stack[dev->top];
 				}
 				else
 				{
@@ -1104,8 +1106,9 @@ fz_draw_stroke_text(fz_context *ctx, fz_device *devp, const fz_text *text, const
 			if (glyph)
 			{
 				fz_pixmap *pixmap = glyph->pixmap;
-				int x = (int)trm.e;
-				int y = (int)trm.f;
+				/* Cove: as in fz_draw_fill_text, also left of the page or above it. */
+				int x = floorf(trm.e);
+				int y = floorf(trm.f);
 				if (pixmap == NULL || pixmap->n == 1)
 				{
 					draw_glyph(colorbv, state->dest, glyph, x, y, &state->scissor, eop);
@@ -1137,6 +1140,8 @@ fz_draw_stroke_text(fz_context *ctx, fz_device *devp, const fz_text *text, const
 						fz_drop_path(ctx, path);
 					fz_catch(ctx)
 						fz_rethrow(ctx);
+					/* Cove: as in fz_draw_fill_text. */
+					state = &dev->stack[dev->top];
 				}
 			}
 		}
@@ -1225,8 +1230,8 @@ fz_draw_clip_text(fz_context *ctx, fz_device *devp, const fz_text *text, fz_matr
 				glyph = fz_render_glyph(ctx, span->font, gid, &trm, model, &state->scissor, state[1].dest->alpha, fz_rasterizer_text_aa_level(rast));
 				if (glyph)
 				{
-					int x = (int)trm.e;
-					int y = (int)trm.f;
+					int x = floorf(trm.e);
+					int y = floorf(trm.f);
 					draw_glyph(NULL, state[1].mask, glyph, x, y, &bbox, 0);
 					if (state[1].shape)
 						draw_glyph(NULL, state[1].shape, glyph, x, y, &bbox, 0);
@@ -1346,8 +1351,8 @@ fz_draw_clip_stroke_text(fz_context *ctx, fz_device *devp, const fz_text *text, 
 				glyph = fz_render_stroked_glyph(ctx, span->font, gid, &trm, ctm, model, stroke, &state->scissor, aa);
 				if (glyph)
 				{
-					int x = (int)trm.e;
-					int y = (int)trm.f;
+					int x = floorf(trm.e);
+					int y = floorf(trm.f);
 					draw_glyph(NULL, mask, glyph, x, y, &bbox, 0);
 					if (shape)
 						draw_glyph(NULL, shape, glyph, x, y, &bbox, 0);
@@ -1468,7 +1473,8 @@ fz_draw_fill_shade(fz_context *ctx, fz_device *devp, fz_shade *shade, fz_matrix 
 			/* Disable OPM */
 			color_params.opm = 0;
 
-			eop = resolve_color(ctx, &op, shade->background, colorspace, alpha, color_params, colorbv, state->dest, dev->overprint_possible);
+			/* Cove: opaque, since the whole picture is faded once below. */
+			eop = resolve_color(ctx, &op, shade->background, colorspace, 1, color_params, colorbv, state->dest, dev->overprint_possible);
 
 			/* Without full opacity, dest, shape and group_alpha are only as big as bbox. */
 			n = dest->n;
@@ -2200,7 +2206,8 @@ fz_draw_end_mask(fz_context *ctx, fz_device *devp, fz_function *tr)
 		fz_throw(ctx, FZ_ERROR_ARGUMENT, "unexpected end mask");
 
 	state = convert_stack(ctx, dev, "mask");
-	state[1].in_smask = 0;
+	/* Cove: this mask may be inside another. */
+	state[1].in_smask = state[0].in_smask;
 
 	{
 		/* convert to alpha mask */
@@ -2498,17 +2505,35 @@ fz_tile_size(fz_context *ctx, tile_record *tile)
 	return sizeof(*tile) + fz_pixmap_size(ctx, tile->dest) + fz_pixmap_size(ctx, tile->shape) + fz_pixmap_size(ctx, tile->group_alpha);
 }
 
+/* Cove: the same pixels at the corner of the box. */
+static fz_pixmap *
+pixmap_at(fz_context *ctx, fz_pixmap *pix, fz_irect box)
+{
+	fz_pixmap *moved = fz_new_pixmap_from_pixmap(ctx, pix, NULL);
+	if (moved)
+	{
+		moved->x = box.x0;
+		moved->y = box.y0;
+	}
+	return moved;
+}
+
 static int
 fz_draw_begin_tile(fz_context *ctx, fz_device *devp, fz_rect area, fz_rect view, float xstep, float ystep, fz_matrix in_ctm, int id, int doc_id)
 {
 	fz_draw_device *dev = (fz_draw_device*)devp;
 	fz_matrix ctm = fz_concat(in_ctm, dev->transform);
 	fz_pixmap *dest = NULL;
-	fz_pixmap *shape, *group_alpha;
+	fz_pixmap *shape = NULL;
+	fz_pixmap *group_alpha = NULL;
 	fz_irect bbox;
 	fz_draw_state *state = &dev->stack[dev->top];
 	fz_colorspace *model = state->dest->colorspace;
 	fz_rect local_view;
+
+	fz_var(dest);
+	fz_var(shape);
+	fz_var(group_alpha);
 
 	if (dev->top == 0 && dev->resolve_spots)
 		state = push_group_for_separations(ctx, dev, fz_default_color_params /* FIXME */, dev->default_cs);
@@ -2561,11 +2586,31 @@ fz_draw_begin_tile(fz_context *ctx, fz_device *devp, fz_rect area, fz_rect view,
 		tk.display = ctx->cove_display;
 
 		tile = fz_find_item(ctx, fz_drop_tile_record_imp, &tk, &fz_tile_store_type);
+		/* Cove: where the cell was first drawn it may have covered a pixel more or less. */
+		if (tile && (tile->dest->w != fz_irect_width(bbox) || tile->dest->h != fz_irect_height(bbox)))
+		{
+			fz_drop_tile_record(ctx, tile);
+			tile = NULL;
+		}
 		if (tile)
 		{
-			state[1].dest = fz_keep_pixmap(ctx, tile->dest);
-			state[1].shape = fz_keep_pixmap(ctx, tile->shape);
-			state[1].group_alpha = fz_keep_pixmap(ctx, tile->group_alpha);
+			fz_try(ctx)
+			{
+				dest = pixmap_at(ctx, tile->dest, bbox);
+				shape = pixmap_at(ctx, tile->shape, bbox);
+				group_alpha = pixmap_at(ctx, tile->group_alpha, bbox);
+			}
+			fz_always(ctx)
+				fz_drop_tile_record(ctx, tile);
+			fz_catch(ctx)
+			{
+				fz_drop_pixmap(ctx, dest);
+				fz_drop_pixmap(ctx, shape);
+				fz_rethrow(ctx);
+			}
+			state[1].dest = dest;
+			state[1].shape = shape;
+			state[1].group_alpha = group_alpha;
 			state[1].blendmode |= FZ_BLEND_ISOLATED;
 			state[1].xstep = xstep;
 			state[1].ystep = ystep;
@@ -2577,7 +2622,6 @@ fz_draw_begin_tile(fz_context *ctx, fz_device *devp, fz_rect area, fz_rect view,
 			state[1].scissor = bbox;
 
 
-			fz_drop_tile_record(ctx, tile);
 			return 1;
 		}
 	}
@@ -2610,6 +2654,16 @@ fz_draw_begin_tile(fz_context *ctx, fz_device *devp, fz_rect area, fz_rect view,
 
 
 	return 0;
+}
+
+#define TILE_MOST_COPIES (1 << 22)
+
+/* Cove: as many whole steps as fit in one pixel, at least one. */
+static float
+whole_steps_in_a_pixel(float step, float along, float across)
+{
+	double pixels = fabs((double)step) * fz_max(fabsf(along), fabsf(across));
+	return pixels < 1 ? step * floor(1 / pixels) : step;
 }
 
 static void
@@ -2666,6 +2720,13 @@ fz_draw_end_tile(fz_context *ctx, fz_device *devp)
 	extra_y = tile_tmp.y1 - tile_tmp.y0 - ystep;
 	if (extra_y < 0)
 		extra_y = 0;
+	/* Cove: steps far below a pixel put millions of copies on the same pixels.
+	 * One a pixel still covers them all. */
+	if (((double)area.x1 - area.x0 + extra_x) / xstep * (((double)area.y1 - area.y0 + extra_y) / ystep) > TILE_MOST_COPIES)
+	{
+		xstep = whole_steps_in_a_pixel(xstep, ctm.a, ctm.b);
+		ystep = whole_steps_in_a_pixel(ystep, ctm.c, ctm.d);
+	}
 	x0 = floorf((area.x0 - tile_tmp.x0 - extra_x) / xstep);
 	y0 = floorf((area.y0 - tile_tmp.y0 - extra_y) / ystep);
 	x1 = ceilf((area.x1 - tile_tmp.x0 + extra_x) / xstep);

@@ -5,14 +5,17 @@ use std::collections::{HashMap, HashSet};
 pub(crate) fn read_annotations(page: &PdfPage) -> Result<Vec<Annotation>> {
     let space = Space::of(page)?;
     let mut annotations = Vec::new();
-    for annot in page.annotations() {
+    for (place, annot) in page.annotations().enumerate() {
         let Ok(annotation_type) = annot.r#type() else {
             continue;
         };
         if hidden_type(annotation_type) {
             continue;
         }
-        annotations.push(read_annotation(&annot, annotation_type, space)?);
+        if let Ok(mut annotation) = read_annotation(&annot, annotation_type, space) {
+            annotation.id = annotation_id(&page.object(), place, &annot.object());
+            annotations.push(annotation);
+        }
     }
     Ok(annotations)
 }
@@ -108,12 +111,7 @@ pub(super) fn read_annotation(
             Some(Rgb::new(rgb[0]?, rgb[1]?, rgb[2]?))
         });
     }
-    let contents = annot
-        .contents()
-        .ok()
-        .flatten()
-        .unwrap_or_default()
-        .to_owned();
+    let contents = annot.readable_contents().ok().flatten().unwrap_or_default();
     // Rich text only counts when it styles some of the text; its text
     // then stands, as the one Acrobat shows.
     let runs = if kind == Kind::FreeText {
@@ -134,7 +132,7 @@ pub(super) fn read_annotation(
         rich::plain(&runs)
     };
     Ok(Annotation {
-        id: annotation_id(&object),
+        id: String::new(),
         named: string_entry(&object, "NM").is_some(),
         kind,
         rect,
@@ -143,11 +141,10 @@ pub(super) fn read_annotation(
         runs,
         subject: string_entry(&object, "Subj"),
         author: annot
-            .author()
+            .readable_author()
             .ok()
             .flatten()
-            .filter(|author| !author.trim().is_empty())
-            .map(str::to_owned),
+            .filter(|author| !author.trim().is_empty()),
     })
 }
 
@@ -235,7 +232,7 @@ pub(crate) fn read_fields<'a>(
 
 /// The dictionary holding a widget's value. A named widget owns its value.
 /// Unnamed widgets share their parent's.
-pub(super) fn value_owner(widget: &PdfObject) -> Result<PdfObject> {
+pub(crate) fn value_owner(widget: &PdfObject) -> Result<PdfObject> {
     match widget.get_dict("Parent")? {
         Some(parent) if widget.get_dict("T")?.is_none() => Ok(parent),
         _ => widget.try_clone().map_err(Error::from),

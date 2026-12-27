@@ -392,6 +392,11 @@ impl PdfDocument {
             .map(|inner| unsafe { PdfObject::from_raw(inner) })
     }
 
+    /// Reads the settings for which layers show again.
+    pub fn reload_layers(&mut self) {
+        unsafe { mupdf_pdf_reload_layers(context(), self.inner) }
+    }
+
     pub fn permissions(&self) -> Permission {
         let bits = unsafe { pdf_document_permissions(context(), self.inner) };
         // PDF sets reserved high bits in /P. Keep the known permission

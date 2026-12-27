@@ -342,6 +342,7 @@ pages-reading-stopped = reading stopped
 pages-read-failed = Could not read the file: { $error }
 pages-insert-cancelled = Page insertion was canceled because the document's pages changed.
 pages-insert-busy = Wait for the current page change to finish before dropping more pages.
+pages-insert-half-redacted = No pages were added. Redacting stopped partway in the PDF you dragged, so its pages may still hold what you meant to remove.
 pages-at-least-one = A document needs at least one page.
 pages-crop-needs-area = Choose an area with the rectangular selection tool first.
 pages-change-failed = Could not change the pages: { $error }
@@ -351,10 +352,12 @@ pages-redactions-applied = { $count ->
    *[other] Applied { $count } redactions.
 }
 pages-forget-versions-failed = Could not delete earlier versions: { $error }
+pages-redact-wait = Cove is still finishing another change to this PDF. Apply the redactions again in a moment.
+pages-redact-held = Nothing was redacted. This file is open in another program, so Cove can't save it yet. Close it there, then apply the redactions again.
 pages-redact-title = Apply redactions?
 pages-redact-body = { $count ->
-    [one] Text, images and drawings under the mark are removed from the document for good, and the mark becomes a solid box. This can't be undone, and the earlier versions of this file that Cove keeps are deleted.
-   *[other] Text, images and drawings under the { $count } marks are removed from the document for good, and the marks become solid boxes. This can't be undone, and the earlier versions of this file that Cove keeps are deleted.
+    [one] Text, images and drawings under the mark are removed from the document for good, along with any comments, markup and form answers it touches. The mark becomes a solid box. This can't be undone, and the earlier versions of this file that Cove keeps are deleted.
+   *[other] Text, images and drawings under the { $count } marks are removed from the document for good, along with any comments, markup and form answers they touch. The marks become solid boxes. This can't be undone, and the earlier versions of this file that Cove keeps are deleted.
 }
 # Button that applies redactions.
 pages-redact-apply = Apply
@@ -799,6 +802,7 @@ error-pdf-closed = document closed
 error-pdf-saved-unreadable = the saved document no longer opens
 error-pdf-saved-lost-notes = the saved document was missing notes, so Cove kept the file as it was
 error-pdf-writes-stopped-failed = an earlier save of this file failed, so Cove does not try again: saving again could damage it. Your changes are still in this window; export a copy to keep them.
+pdf-half-redacted = Redacting stopped partway, so Cove will not save this window over your file. The file still has everything up to its last save: close this window and open it again. A copy exported from here may still hold what you meant to remove.
 error-image-read = cannot read the file: { $detail }
 error-image-invalid = the image is damaged or invalid: { $detail }
 error-image-too-large = this image is too large to open in Cove (over the 512 MB memory limit)

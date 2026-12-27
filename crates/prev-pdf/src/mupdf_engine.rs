@@ -20,7 +20,9 @@ use crate::text::{TextChar, TextLayout, TextLine};
 use crate::worker::FileStamp;
 use crate::{mupdf_annotations, mupdf_pages};
 
+mod offset;
 mod photo;
+use offset::{offset_quad, offset_rect};
 pub use photo::{PhotoEngine, ScreenColours};
 
 pub struct MupdfEngine;
@@ -313,6 +315,10 @@ impl Document for MupdfDocument {
             .collect()
     }
 
+    fn page_places(&self) -> Result<Vec<(i32, i32)>> {
+        mupdf_pages::page_places(&self.document)
+    }
+
     fn page_label(&self, index: usize) -> Option<String> {
         self.document
             .page_label(index)
@@ -389,7 +395,10 @@ impl Document for MupdfDocument {
         }
         let bounds = page.bounds()?;
         let list = crate::sharpen::page_list(&page, bounds)?;
+        let hides_pictures = mupdf_pages::has_hidden_layers(&self.document)?
+            && !crate::sharpen::tells_apart(&self.document, index, &list)?;
         let mut display = MupdfPage::new(list, bounds, false);
+        display.hides_pictures = hides_pictures;
         display.page_transparency = Some(page.has_transparency());
         if let Some(photo) = &self.photo {
             let marks = Device::recording(bounds)?;
@@ -421,6 +430,7 @@ impl Document for MupdfDocument {
         annotation: &Annotation,
         content: Option<&StampContent>,
     ) -> Result<()> {
+        mupdf_annotations::number_marks(&mut self.document, page)?;
         let mut pdf_page = self.load_pdf_page(page)?;
         mupdf_annotations::update_annotation(
             &mut self.document,
@@ -433,6 +443,7 @@ impl Document for MupdfDocument {
     }
 
     fn remove_annotation(&mut self, page: usize, id: &str) -> Result<Removed> {
+        mupdf_annotations::number_marks(&mut self.document, page)?;
         let mut pdf_page = self.load_pdf_page(page)?;
         let removed = mupdf_annotations::remove_annotation(&mut pdf_page, id)?;
         pdf_page.update()?;
@@ -605,7 +616,7 @@ impl Document for MupdfDocument {
     }
 
     fn apply_redactions(&mut self) -> Result<usize> {
-        mupdf_pages::apply_redactions(&self.document, &mut self.rewrite)
+        mupdf_pages::apply_redactions(&mut self.document, &mut self.rewrite)
     }
 
     fn export(&mut self, options: &ExportOptions) -> Result<Vec<u8>> {
@@ -666,6 +677,7 @@ fn page_display(document: &PdfDocument, transparent: bool) -> Result<Arc<dyn Pag
 
 struct MupdfPage {
     page_transparency: Option<bool>,
+    hides_pictures: bool,
     photo: Option<(Arc<photo::Background>, DisplayList)>,
     /// One cached variant per source display, shared across tiles and panes.
     enhanced: crate::sharpen::Cache,
@@ -683,6 +695,7 @@ impl MupdfPage {
     fn new(list: DisplayList, bounds: mupdf::Rect, transparent: bool) -> Self {
         MupdfPage {
             page_transparency: None,
+            hides_pictures: false,
             photo: None,
             enhanced: Default::default(),
             figures: OnceLock::new(),
@@ -736,25 +749,6 @@ impl MupdfPage {
     }
 }
 
-fn offset_rect(rect: mupdf::Rect, origin: mupdf::Rect) -> Rect {
-    Rect::new(
-        rect.x0 - origin.x0,
-        rect.y0 - origin.y0,
-        rect.x1 - origin.x0,
-        rect.y1 - origin.y0,
-    )
-}
-
-fn offset_quad(quad: mupdf::Quad, origin: &mupdf::Rect) -> Quad {
-    let point = |point: mupdf::Point| Point::new(point.x - origin.x0, point.y - origin.y0);
-    Quad {
-        ul: point(quad.ul),
-        ur: point(quad.ur),
-        ll: point(quad.ll),
-        lr: point(quad.lr),
-    }
-}
-
 impl PageDisplay for MupdfPage {
     fn page_transparency(&self) -> Option<bool> {
         self.page_transparency
@@ -788,6 +782,9 @@ impl PageDisplay for MupdfPage {
     }
 
     fn sharpened(&self, edits: &[crate::sharpen::Enhancement]) -> Result<Arc<dyn PageDisplay>> {
+        if self.hides_pictures && !edits.is_empty() {
+            return Err(crate::sharpen::mismatch());
+        }
         self.enhanced.get(edits, || {
             let (list, bytes) = crate::sharpen::enhanced(&self.list, self.bounds, edits)?;
             Ok((
@@ -1100,12 +1097,10 @@ mod text_order_tests {
     }
 
     #[test]
-    fn partial_redaction_requires_a_whole_save_even_when_a_later_page_fails() {
+    fn redacting_changes_no_page_when_a_later_page_cannot_be_read() {
         let bytes = pdf_with_stream("BT /F1 18 Tf 72 600 Td (SECRET-1234) Tj ET");
         let mut doc = MupdfDocument::new(PdfDocument::from_bytes(&bytes).unwrap());
-        let mut root = doc.document.catalog().unwrap();
-        root.dict_put("Perms", doc.document.new_dict().unwrap())
-            .unwrap();
+        let root = doc.document.catalog().unwrap();
         let mut pages = root.get_dict("Pages").unwrap().unwrap();
         // The page tree advertises a second page it cannot load.
         let mut kids = pages.get_dict("Kids").unwrap().unwrap();
@@ -1119,27 +1114,23 @@ mod text_order_tests {
             Rect::new(60., 160., 250., 210.),
         );
         doc.add_annotation(0, &mark, None).unwrap();
-        assert!(doc.apply_redactions().is_err());
-        assert!(doc.annotations(0).unwrap().is_empty());
-        // Check Cove's independent safeguard even when MuPDF itself also
-        // refuses incremental writes after a successful page redaction.
-        assert!(doc.rewrite);
+        assert!(matches!(doc.apply_redactions(), Err(Error::Engine(_))));
+        assert!(!doc.rewrite);
         kids.array_delete(1).unwrap();
         pages
             .dict_put("Count", PdfObject::new_int(1).unwrap())
             .unwrap();
-        let saved = doc.save().unwrap();
-        let secret = b"SECRET-1234";
-        assert!(!saved.windows(secret.len()).any(|s| s == secret));
-        let reopened = MupdfEngine.open_bytes(&saved).unwrap();
-        assert!(
-            reopened
-                .display(0)
-                .unwrap()
-                .search("SECRET")
-                .unwrap()
-                .is_empty()
-        );
+        let mut saved = MupdfEngine.open_bytes(&doc.save().unwrap()).unwrap();
+        let found = |doc: &dyn Document| {
+            let text = doc.display(0).unwrap().text().unwrap();
+            (
+                doc.annotations(0).unwrap().len(),
+                text.search("SECRET").len(),
+            )
+        };
+        assert_eq!(found(&*saved), (1, 1));
+        assert_eq!(saved.apply_redactions(), Ok(1));
+        assert_eq!(found(&*saved), (0, 0));
     }
 
     #[test]

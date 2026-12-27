@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Não foi possível apagar as versões anteriores: { $error }
 pages-redact-title = Aplicar as tarjas?
 pages-redact-body = { $count ->
-    [one] O texto, as imagens e os desenhos sob a marca são removidos do documento para sempre, e a marca vira uma caixa preta. Isso não pode ser desfeito, e as versões anteriores deste arquivo que o Cove guarda são apagadas.
-   *[other] O texto, as imagens e os desenhos sob as { $count } marcas são removidos do documento para sempre, e as marcas viram caixas pretas. Isso não pode ser desfeito, e as versões anteriores deste arquivo que o Cove guarda são apagadas.
+    [one] O texto, as imagens, os desenhos, as anotações e os campos de formulário sob a marca são removidos do documento para sempre, e a marca vira uma caixa preta. Isso não pode ser desfeito, e as versões anteriores deste arquivo que o Cove guarda são apagadas.
+   *[other] O texto, as imagens, os desenhos, as anotações e os campos de formulário sob as { $count } marcas são removidos do documento para sempre, e as marcas viram caixas pretas. Isso não pode ser desfeito, e as versões anteriores deste arquivo que o Cove guarda são apagadas.
 }
 pages-redact-apply = Aplicar
 

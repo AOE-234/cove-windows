@@ -796,10 +796,42 @@ impl Prev {
             },
         };
         self.cancel_page_move(is_page_move && !accepted);
+        let task = if is_page_move && accepted {
+            self.move_pages_once_in(task)
+        } else {
+            task
+        };
         // Updates that start drags or change windows run as usual.
         let after = self.with_pdf(doc, |_| Task::none());
         duplicates.extend(files);
         Task::batch([task, after, self.open_from(duplicates, OpenFrom::Strip(id))])
+    }
+
+    /// `insert` puts the dragged pages in another PDF. Theirs gives them up
+    /// only when they are there.
+    fn move_pages_once_in(&mut self, insert: Task<Message>) -> Task<Message> {
+        use prev::pdf::viewer::PdfMessage;
+        let Some((from, pages)) = self
+            .drag_origin
+            .and_then(|from| Some((from, self.pdf_mut(from)?.pages_leaving()?)))
+        else {
+            return insert;
+        };
+        insert.then(move |message| {
+            let answer = match &message {
+                Message::Pdf(
+                    _,
+                    pdf_window::Message::Viewer(PdfMessage::Restructured(_, result)),
+                ) => Some(Message::PagesArrived(from, pages.clone(), result.is_ok())),
+                _ => None,
+            };
+            Task::batch(
+                [Some(message), answer]
+                    .into_iter()
+                    .flatten()
+                    .map(Task::done),
+            )
+        })
     }
 
     fn cancel_page_move(&mut self, moving: bool) {

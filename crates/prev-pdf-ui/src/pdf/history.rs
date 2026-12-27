@@ -324,6 +324,13 @@ impl History {
         log.last_edit
     }
 
+    /// Counts on from the document shown before, so that what was saved of
+    /// that one never covers an edit of this one.
+    pub(in crate::pdf) fn number_edits_after(&self, sent: u64) {
+        let mut log = self.0.borrow_mut();
+        log.last_edit = log.last_edit.max(sent);
+    }
+
     /// Rewind only the failed step. Grouped edits can answer out of order,
     /// and a later command may already have moved or cleared this entry.
     pub fn failed(&mut self, entry: Entry, replay: Option<Replay>) {

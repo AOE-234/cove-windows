@@ -179,8 +179,12 @@ impl PdfWindow {
     }
 
     pub fn mark_save_failed_for_rename(&mut self) {
-        self.save_failed = true;
-        self.lasting_notice = Some(crate::fl!("pdf-save-stopped"));
+        if self.half_redacted() {
+            self.show_half_redacted();
+        } else {
+            self.save_failed = true;
+            self.lasting_notice = Some(crate::fl!("pdf-save-stopped"));
+        }
         self.set_name_popover_error(crate::fl!("rename-save-failed"));
     }
 }

@@ -967,6 +967,47 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
     let _ = v.update(PdfMessage::DisplayReady(1, None));
     assert!(v.pending_copy.is_some());
 
+    // A mark waits the same way, then covers every page, and other text
+    // selected meanwhile stays selected.
+    for redact in [true, false] {
+        let (_d, mut v) = navigation_pdf();
+        v.live_text_enabled = false;
+        for page in 0..3 {
+            let mut note = grade_box(100.);
+            note.contents = "Grade".into();
+            let edited = block_on(v.handle.edit(page, Edit::Add(note, None)));
+            let shown = flatten(edited).unwrap().snapshot.unwrap().unwrap();
+            v.displays.insert(page, shown.display);
+        }
+        v.select_all();
+        let task = if redact {
+            v.redact_selection()
+        } else {
+            v.highlight_selection(prev_pdf::annotation::TextMarkup::Highlight)
+        };
+        assert!(v.pending_copy.is_some() && v.selection().is_some());
+        if redact {
+            select(&mut v, 1);
+        }
+        let other = v.selection().filter(|_| redact);
+        drain(&mut v, task, &mut None);
+        assert_eq!(v.edits_sent(), 3);
+        assert!(v.selection() == other);
+    }
+    // A mark says so too, and marks no page at all.
+    let (_d9, mut v) = navigation_pdf();
+    v.select_all();
+    let sent = v.edits_sent();
+    let _ = v.redact_selection();
+    let _ = v.update(PdfMessage::DisplayReady(1, None));
+    assert_eq!(v.edits_sent(), sent);
+    assert!(v.selection().is_some() && v.pending_copy.is_none());
+    let said = v.take_requests();
+    assert!(
+        said.iter()
+            .any(|r| matches!(r, Request::Notice(n) if n.contains("page 2")))
+    );
+
     // 3. Stale text/markup/display/preview/edit replies never overwrite newer edits.
     let (_d8, mut v) = parsed_pdf();
     let _ = v.update(PdfMessage::ViewChanged(v.view));

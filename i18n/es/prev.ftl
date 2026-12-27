@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = No se han podido eliminar las versiones anteriores: { $error }
 pages-redact-title = ¿Aplicar las censuras?
 pages-redact-body = { $count ->
-    [one] El texto, las imágenes y los dibujos bajo la marca se eliminan del documento para siempre, y la marca se convierte en un recuadro negro. Esta acción no se puede deshacer, y se eliminan las versiones anteriores de este archivo que Cove conserva.
-   *[other] El texto, las imágenes y los dibujos bajo las { $count } marcas se eliminan del documento para siempre, y las marcas se convierten en recuadros negros. Esta acción no se puede deshacer, y se eliminan las versiones anteriores de este archivo que Cove conserva.
+    [one] El texto, las imágenes, los dibujos, las anotaciones y los campos de formulario bajo la marca se eliminan del documento para siempre, y la marca se convierte en un recuadro negro. Esta acción no se puede deshacer, y se eliminan las versiones anteriores de este archivo que Cove conserva.
+   *[other] El texto, las imágenes, los dibujos, las anotaciones y los campos de formulario bajo las { $count } marcas se eliminan del documento para siempre, y las marcas se convierten en recuadros negros. Esta acción no se puede deshacer, y se eliminan las versiones anteriores de este archivo que Cove conserva.
 }
 pages-redact-apply = Aplicar
 

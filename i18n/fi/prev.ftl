@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Aiempien versioiden poistaminen epäonnistui: { $error }
 pages-redact-title = Toteutetaanko mustaukset?
 pages-redact-body = { $count ->
-    [one] Mustausmerkinnän alla olevat tekstit, kuvat ja piirrokset poistetaan asiakirjasta pysyvästi, ja merkinnästä tulee musta laatikko. Tätä ei voi kumota, ja Coven säilyttämät tämän tiedoston aiemmat versiot poistetaan.
-   *[other] { $count } mustausmerkinnän alla olevat tekstit, kuvat ja piirrokset poistetaan asiakirjasta pysyvästi, ja merkinnöistä tulee mustia laatikoita. Tätä ei voi kumota, ja Coven säilyttämät tämän tiedoston aiemmat versiot poistetaan.
+    [one] Mustausmerkinnän alla olevat tekstit, kuvat, piirrokset, huomautukset ja lomakekentät poistetaan asiakirjasta pysyvästi, ja merkinnästä tulee musta laatikko. Tätä ei voi kumota, ja Coven säilyttämät tämän tiedoston aiemmat versiot poistetaan.
+   *[other] { $count } mustausmerkinnän alla olevat tekstit, kuvat, piirrokset, huomautukset ja lomakekentät poistetaan asiakirjasta pysyvästi, ja merkinnöistä tulee mustia laatikoita. Tätä ei voi kumota, ja Coven säilyttämät tämän tiedoston aiemmat versiot poistetaan.
 }
 pages-redact-apply = Toteuta
 

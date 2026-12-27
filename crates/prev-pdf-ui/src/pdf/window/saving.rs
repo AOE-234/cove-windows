@@ -1,4 +1,5 @@
 use super::*;
+use crate::pdf::viewer::Redaction;
 
 pub(super) fn file_identity(stamp: &FileStamp) -> FileIdentity {
     FileIdentity {
@@ -119,7 +120,7 @@ impl PdfWindow {
     /// about yet included, as it takes requests in order. With nothing
     /// to write it writes nothing.
     pub fn save_everything(&mut self) -> Task<Message> {
-        if self.rename_in_progress() {
+        if self.rename_in_progress() || self.half_redacted() {
             return Task::none();
         }
         let commit = self.commit_typing();
@@ -141,6 +142,10 @@ impl PdfWindow {
     /// Save, as asked for: once the file could not be written it is written no
     /// more, so this offers the copy that keeps every edit instead of nothing.
     pub(super) fn save_or_export(&mut self) -> Task<Message> {
+        if self.half_redacted() {
+            self.show_half_redacted();
+            return Task::none();
+        }
         if self.save_failed && !self.image_mode && self.export_dialog.is_none() {
             let commit = self.commit_typing();
             return Task::batch([commit, self.unsaved_choice(UnsavedChoice::Export)]);
@@ -169,6 +174,105 @@ impl PdfWindow {
             self.viewer_update(PdfMessage::Editing(EditMessage::CommitText)),
             self.viewer_update(PdfMessage::Editing(EditMessage::CommitField)),
         ])
+    }
+
+    /// Applies the redactions once the file holds every edit made before
+    /// them. If they stop partway nothing more is written, and with a save
+    /// that failed the edits and the versions kept are all the reader has.
+    pub(super) fn save_and_redact(&mut self) -> Task<Message> {
+        if self.redacting_refused() {
+            return Task::none();
+        }
+        let commit = self.commit_typing();
+        if let Some(viewer) = self.viewer_mut() {
+            viewer.redaction = Redaction::AfterSave(viewer.edits_sent());
+        }
+        Task::batch([commit, self.redact_once_saved()])
+    }
+
+    /// Runs what waits for the file to hold every edit, after each message.
+    pub(super) fn once_saved(&mut self, task: Task<Message>) -> Task<Message> {
+        if self.revert.is_none() && !matches!(self.redaction(), Redaction::AfterSave(_)) {
+            return task;
+        }
+        Task::batch([task, self.list_versions(), self.redact_once_saved()])
+    }
+
+    pub(super) fn redact_once_saved(&mut self) -> Task<Message> {
+        use crate::saving::SaveState;
+        let Redaction::AfterSave(edits) = self.redaction() else {
+            return Task::none();
+        };
+        let Some(viewer) = self.viewer_mut() else {
+            return Task::none();
+        };
+        let changed = viewer.edits_sent() != edits || viewer.circle_edit_owed();
+        if changed && viewer.has_edits_in_flight() {
+            return Task::none();
+        }
+        viewer.redaction = Redaction::Idle;
+        let refuses =
+            viewer.figures_dirty() || viewer.edit.text.is_some() || viewer.edit.field.is_some();
+        if self.redacting_refused() {
+            return Task::none();
+        }
+        if changed {
+            return self.request_redact_confirm();
+        }
+        let state = self.write_state(self.save_failed);
+        let Some(viewer) = self.viewer_mut() else {
+            return Task::none();
+        };
+        if !refuses && state != SaveState::Saved {
+            if state == SaveState::Failed {
+                if self.held.is_some() {
+                    self.notice = Some(crate::fl!("pages-redact-held"));
+                }
+                return Task::none();
+            }
+            viewer.redaction = Redaction::AfterSave(edits);
+            if state == SaveState::Owed {
+                return self.write(self.save_generation, false);
+            }
+            return Task::none();
+        }
+        let task = viewer.apply_redactions();
+        self.viewer_task(task)
+    }
+
+    fn redacting_refused(&mut self) -> bool {
+        if self.half_redacted() {
+            self.show_half_redacted();
+        } else if self.save_failed {
+            self.lasting_notice = Some(crate::fl!("pdf-save-stopped"));
+        } else if self.discarded
+            || self.rename_in_progress()
+            || self.live_reload_pending.is_some()
+            || self.pending_note_colors > 0
+        {
+            self.notice = Some(crate::fl!("pages-redact-wait"));
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn redaction(&self) -> Redaction {
+        self.viewer()
+            .map_or(Redaction::Idle, |viewer| viewer.redaction)
+    }
+
+    /// Whether the window holds a PDF with only some redactions made. The file
+    /// has every edit from before them, so closing loses nothing.
+    pub fn half_redacted(&self) -> bool {
+        self.redaction() == Redaction::Half
+    }
+
+    pub(super) fn show_half_redacted(&mut self) {
+        self.save_failed = false;
+        self.unsaved_prompt = false;
+        self.notice = None;
+        self.lasting_notice = Some(crate::fl!("pdf-half-redacted"));
     }
 
     /// Commits any live typing/form entry and snapshots the open document's
@@ -203,6 +307,9 @@ impl PdfWindow {
     /// `None` when dragging the file takes everything along.
     pub fn file_gap(&self) -> Option<String> {
         use crate::saving::SaveState;
+        if self.half_redacted() {
+            return Some(crate::fl!("pdf-half-redacted"));
+        }
         match self.write_state(self.save_failed) {
             SaveState::Failed => Some(crate::fl!(
                 "drag-pdf-save-failed",
@@ -229,11 +336,15 @@ impl PdfWindow {
         let State::Ready(viewer) = &self.state else {
             return SaveState::Saved;
         };
-        if self.image_mode || self.discarded {
+        if self.image_mode || self.discarded || viewer.redaction == Redaction::Half {
             return SaveState::Saved;
         }
         if self.rename_in_progress()
             || self.saves_running > 0
+            // Its answer can leave more to do, such as deleting the earlier
+            // versions a redaction makes unsafe.
+            || viewer.page_change_pending()
+            || self.pages_leaving > 0
             || (self.has_sibling_tabs() && (self.peer_saving || viewer.has_edits_in_flight()))
             || self.pending_note_colors > 0
             || !self.pending_inserts.is_empty()
@@ -373,7 +484,7 @@ impl PdfWindow {
         }
         // After a failed write the document thread writes the file no
         // more.
-        if self.save_failed {
+        if self.save_failed || self.half_redacted() {
             return Task::none();
         }
         let path = self.path.clone();
@@ -420,7 +531,7 @@ impl PdfWindow {
     /// goes in or the reader closes without it.
     pub(super) fn save_held(&mut self, explicit: bool) -> Task<Message> {
         self.saves_running = self.saves_running.saturating_sub(1);
-        if self.save_failed || self.discarded {
+        if self.save_failed || self.discarded || self.half_redacted() {
             return Task::none();
         }
         let first = self.held.is_none();
@@ -446,7 +557,7 @@ impl PdfWindow {
         held.waiting = false;
         let explicit = held.explicit;
         // A save under way answers for this one too.
-        if self.save_failed || self.discarded || self.saves_running > 0 {
+        if self.save_failed || self.discarded || self.half_redacted() || self.saves_running > 0 {
             return Task::none();
         }
         let write = self.write(self.save_generation, explicit);

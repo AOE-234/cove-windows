@@ -18,6 +18,7 @@ mod continuity;
 mod damaged_files;
 mod documents;
 mod field_box;
+mod hand_release;
 /// Laser scroll bars, flight, and option-C icon pin.
 mod laser_bar_drag;
 /// A link's hint waits as long as other hover help.

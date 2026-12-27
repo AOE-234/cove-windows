@@ -295,6 +295,20 @@ fn window_drop_onto_add_card_or_pages_gap_copies_pages_with_grades() {
 }
 
 #[test]
+fn a_window_gone_mid_drag_drops_nothing() {
+    let mut s = setup("Student A.pdf", None);
+    let add = s.card(true);
+    s.move_on(add);
+    s.settle();
+    let before = std::fs::read(&s.target_path).unwrap();
+    s.driver.prev.windows.remove(&s.source);
+    s.move_to(add);
+    s.let_go();
+    assert_eq!(s.pages(s.target), 1);
+    assert_eq!(std::fs::read(&s.target_path).unwrap(), before);
+}
+
+#[test]
 fn tab_and_multi_tab_window_drops_join_target_windows() {
     // 1. Single tab pulled onto Open in New Tab card
     let mut s = setup("Student A.pdf", None);

@@ -32,6 +32,12 @@ void pdf_repair_xref_aux(fz_context *ctx, pdf_document *doc, void (*mid)(fz_cont
 
 pdf_obj *pdf_lookup_mcid_in_mcids(fz_context *ctx, int id, pdf_obj *mcids);
 
-void pdf_process_image_instances(fz_context *ctx, pdf_processor *proc, pdf_obj *contents, pdf_obj *res, fz_buffer **out_buf, pdf_obj **out_res, pdf_cycle_list *cycle_up);
+fz_irect pdf_redacted_pixels(fz_quad q, fz_matrix ctm, int w, int h);
+
+void pdf_set_filter_ancestors(pdf_processor *proc, pdf_cycle_list *cycle_up);
+int pdf_xref_has_room(pdf_document *doc, int64_t limit);
+int pdf_match_tag_text(const char *text, size_t len, int uni);
+
+void pdf_process_image_instances(fz_context *ctx, pdf_processor *proc, pdf_obj *contents, pdf_obj *res, fz_buffer **out_buf, pdf_obj **out_res);
 
 #endif /* MUPDF_PDF_PDF_IMP_H */

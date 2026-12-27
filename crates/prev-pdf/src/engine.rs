@@ -43,10 +43,10 @@ pub enum Error {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteStop {
     Repaired,
-    /// A write of it failed, or what it would have written did not open
-    /// as it should. The engine counts a save as made once it has the
-    /// bytes, so a later save would build on bytes the file never got.
+    /// A write failed or would not open. A later one would build on bytes
+    /// the file never got.
     Failed,
+    HalfRedacted,
 }
 
 impl From<mupdf::Error> for Error {
@@ -73,6 +73,7 @@ impl std::fmt::Display for Error {
             Self::WritesStopped(WriteStop::Repaired) => {
                 formatter.write_str("repaired PDF requires a recovery copy")
             }
+            Self::WritesStopped(WriteStop::HalfRedacted) => formatter.write_str("half redacted"),
             Self::WritesStopped(WriteStop::Failed) => {
                 formatter.write_str("an earlier save failed, so the file is not written again")
             }
@@ -110,12 +111,13 @@ pub trait Document {
     fn page_count(&self) -> Result<usize>;
     /// Page size in points after the page's own rotation.
     fn page_size(&self, index: usize) -> Result<Size>;
-    /// Every page's size; engines can do this faster than page by page.
     fn page_sizes(&self) -> Result<Vec<Size>> {
         (0..self.page_count()?)
             .map(|index| self.page_size(index))
             .collect()
     }
+    /// Each page's object number and turn.
+    fn page_places(&self) -> Result<Vec<(i32, i32)>>;
     fn page_label(&self, index: usize) -> Option<String>;
     fn title(&self) -> Option<String>;
     /// The document information, as MuPDF reads it: title, author and so
@@ -159,7 +161,7 @@ pub trait Document {
     fn set_field(&mut self, page: usize, id: i32, value: &str) -> Result<Vec<usize>>;
     fn has_changes(&self) -> bool;
     /// Whether the engine had to rebuild the file's structure to open it,
-    /// as for a damaged file. Asked of a document just opened.
+    /// as for a damaged file.
     fn was_repaired(&self) -> bool;
     /// The document with its changes, written whole with only what it
     /// still uses, so no earlier copy of a changed or removed value (a
@@ -197,8 +199,8 @@ pub trait Document {
     fn crop_page(&mut self, page: usize, rect: Rect) -> Result<CropBox>;
     /// Gives a page a crop box it had before. Returns the one it replaces.
     fn set_crop_box(&mut self, page: usize, crop: &CropBox) -> Result<CropBox>;
-    /// Applies every redaction mark on every page: text, images and
-    /// drawings under them are removed and the areas filled black. Returns
+    /// Applies every redaction mark: text, images, drawings, marks and form
+    /// values under them are removed and filled black. Returns
     /// how many marks were applied. Cannot be undone.
     fn apply_redactions(&mut self) -> Result<usize>;
     /// Displays for moving an annotation on screen: the page without it,
@@ -270,10 +272,10 @@ pub struct RemovedPage {
     /// The form fields that went with it, in the order they
     /// were taken off the form, to put back where they were.
     pub(crate) fields: Vec<DetachedField>,
-    /// The page's own objects as they were, kept here only: a save leaves
-    /// them out of the file, and undoing the removal after that puts them
-    /// back under their own numbers.
+    /// The page's own objects, kept here only: a save leaves them out of
+    /// the file, and undoing it puts them back under their own numbers.
     pub(crate) kept: KeptObjects,
+    pub(crate) labels: Option<String>,
 }
 
 /// Objects written out as PDF text with their numbers (and a stream's

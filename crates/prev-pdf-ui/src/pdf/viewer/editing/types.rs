@@ -43,6 +43,10 @@ pub enum EditMessage {
     SetTool(Tool),
     Style(StyleChange),
     ToolSetting(ToolSetting, bool),
+    /// The same while its control is still being dragged: the tools follow,
+    /// and the selected mark only on [`EditMessage::ApplyPreview`].
+    PreviewToolSetting(ToolSetting, bool),
+    ApplyPreview,
     Delete,
     Deselect,
     Undo,

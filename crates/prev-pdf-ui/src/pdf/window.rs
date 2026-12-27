@@ -53,8 +53,9 @@ pub use paired::{Comparison, PaneAction};
 mod drag_ui;
 pub use drag_ui::{
     CardLook, DropTarget, Fade, JOIN_HINT, JOIN_LINE, JOIN_LINES, JOIN_TITLE, JOIN_TITLES,
-    NEW_WINDOW_HINT, NEW_WINDOW_LINE, NEW_WINDOW_TITLE, PAGES_REVEAL_WIDTH, SidebarStamp,
-    WindowCards, drop_card_bounds, join_card, join_card_bounds, join_overlay, new_window_overlay,
+    NEW_WINDOW_HINT, NEW_WINDOW_LINE, NEW_WINDOW_TITLE, OutgoingPages, PAGES_REVEAL_WIDTH,
+    SidebarStamp, WindowCards, drop_card_bounds, join_card, join_card_bounds, join_overlay,
+    new_window_overlay,
 };
 mod laser_ui;
 use crate::ui::reading::frame::SIDEBAR_DIVIDER;
@@ -875,6 +876,8 @@ pub struct PdfWindow {
     thumbnails_bounds: std::cell::Cell<iced::Rectangle>,
     /// Pages being dragged out of any view of this document, shared by them all.
     outgoing_pages: std::rc::Rc<std::cell::RefCell<Option<drag_ui::OutgoingPages>>>,
+    /// Moves out of this window that another PDF has not answered yet.
+    pages_leaving: usize,
     /// A drag started since the app last asked.
     drag_started: bool,
     /// Where the next inserted pages go, instead of after the selection.
@@ -951,6 +954,8 @@ pub struct PdfWindow {
     reloaded_from: Option<DocumentHandle>,
     /// Optional secondary pane showing the same PDF at an independent page/zoom.
     split_viewer: Option<Box<PdfViewer>>,
+    /// Text was last pressed in the second pane, so Copy starts there.
+    copy_from_split: bool,
     split_canvas_id: Id,
     split_canvas_bounds: std::cell::Cell<iced::Rectangle>,
     width_margins: prev_store::settings::WidthMargins,

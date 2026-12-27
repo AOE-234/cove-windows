@@ -241,10 +241,10 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Nie można usunąć wcześniejszych wersji: { $error }
 pages-redact-title = Zastosować zaczernienia?
 pages-redact-body = { $count ->
-    [one] Tekst, obrazy i rysunki pod oznaczeniem zostaną trwale usunięte z dokumentu, a oznaczenie stanie się czarnym prostokątem. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
-    [few] Tekst, obrazy i rysunki pod { $count } oznaczeniami zostaną trwale usunięte z dokumentu, a oznaczenia staną się czarnymi prostokątami. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
-    [many] Tekst, obrazy i rysunki pod { $count } oznaczeniami zostaną trwale usunięte z dokumentu, a oznaczenia staną się czarnymi prostokątami. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
-   *[other] Tekst, obrazy i rysunki pod { $count } oznaczeniami zostaną trwale usunięte z dokumentu, a oznaczenia staną się czarnymi prostokątami. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
+    [one] Tekst, obrazy, rysunki, adnotacje i pola formularzy pod oznaczeniem zostaną trwale usunięte z dokumentu, a oznaczenie stanie się czarnym prostokątem. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
+    [few] Tekst, obrazy, rysunki, adnotacje i pola formularzy pod { $count } oznaczeniami zostaną trwale usunięte z dokumentu, a oznaczenia staną się czarnymi prostokątami. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
+    [many] Tekst, obrazy, rysunki, adnotacje i pola formularzy pod { $count } oznaczeniami zostaną trwale usunięte z dokumentu, a oznaczenia staną się czarnymi prostokątami. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
+   *[other] Tekst, obrazy, rysunki, adnotacje i pola formularzy pod { $count } oznaczeniami zostaną trwale usunięte z dokumentu, a oznaczenia staną się czarnymi prostokątami. Tej operacji nie można cofnąć. Zostaną też usunięte wcześniejsze wersje tego pliku przechowywane przez Cove.
 }
 pages-redact-apply = Zastosuj
 

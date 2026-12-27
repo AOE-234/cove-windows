@@ -143,7 +143,7 @@ impl PdfViewer {
                 self.touch_display(page);
                 let copy_text = if self
                     .pending_copy
-                    .is_some_and(|copy| copy.pages().contains(&page))
+                    .is_some_and(|(copy, _)| copy.pages().contains(&page))
                 {
                     self.request_text(page, &display)
                 } else {

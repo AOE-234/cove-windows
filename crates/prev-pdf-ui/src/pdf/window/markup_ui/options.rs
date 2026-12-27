@@ -57,8 +57,12 @@ pub(super) fn pen_thickness_slider<'a>(
     activate: bool,
 ) -> Element<'a, Message> {
     slider(0..=1000u16, slider_pos_for_width(width), move |next| {
-        setting(ToolSetting::PenWidth(width_for_slider_pos(next)), activate)
+        edit(EditMessage::PreviewToolSetting(
+            ToolSetting::PenWidth(width_for_slider_pos(next)),
+            activate,
+        ))
     })
+    .on_release(edit(EditMessage::ApplyPreview))
     .step(1u16)
     .width(track_width)
     .height(thumb_diameter.max(16.0))

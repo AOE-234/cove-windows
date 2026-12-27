@@ -1472,6 +1472,10 @@ pdf_read_new_xref(fz_context *ctx, pdf_document *doc)
 		w1 = w1 < 0 ? 0 : w1 > 8 ? 8 : w1;
 		w2 = w2 < 0 ? 0 : w2 > 8 ? 8 : w2;
 
+		/* Cove: entries that take no bytes never run out. */
+		if (w0 + w1 + w2 == 0)
+			fz_throw(ctx, FZ_ERROR_FORMAT, "xref stream entries have no width");
+
 		index = pdf_dict_get(ctx, trailer, PDF_NAME(Index));
 
 		stm = pdf_open_stream_with_offset(ctx, doc, num, trailer, stm_ofs);
@@ -1513,11 +1517,31 @@ pdf_read_new_xref(fz_context *ctx, pdf_document *doc)
 	return trailer;
 }
 
+/* Cove: a tiny file can name millions of objects in every one of a long row of
+ * tables, each of which takes hundreds of megabytes. Whether the tables read so
+ * far have fewer than limit entries together. */
+#define MAX_XREF_ENTRIES (4 * (int64_t)PDF_MAX_OBJECT_NUMBER)
+
+int pdf_xref_has_room(pdf_document *doc, int64_t limit)
+{
+	pdf_xref_subsec *sub;
+	int64_t total = 0;
+	int i;
+
+	for (i = 0; i < doc->num_xref_sections; i++)
+		for (sub = doc->xref_sections[i].subsec; sub; sub = sub->next)
+			total += sub->len;
+	return total < limit;
+}
+
 static pdf_obj *
 pdf_read_xref(fz_context *ctx, pdf_document *doc, int64_t ofs)
 {
 	pdf_obj *trailer;
 	int c;
+
+	if (!pdf_xref_has_room(doc, MAX_XREF_ENTRIES))
+		fz_throw(ctx, FZ_ERROR_LIMIT, "too many entries in the xref tables");
 
 	fz_seek(ctx, doc->file, doc->bias + ofs, SEEK_SET);
 

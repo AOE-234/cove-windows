@@ -1,5 +1,31 @@
+//! Cropping and redacting pages.
+//!
+//! A redacted page also loses the copies other programs keep of it as it was:
+//! its thumbnail, `PieceInfo` and `Metadata`. MuPDF draws a mark's overlay
+//! (`RO`) in place of the black box, but without its fonts or position, so
+//! another app's could leave nothing there; only Cove's own colored box stays.
+//! Property lists get numbers of their own first, so that one no page uses any
+//! more can be found and taken out of a list that pages share.
+
 use super::*;
+use crate::engine::WriteStop;
 use crate::mupdf_annotations::number_array;
+use mupdf::pdf::PdfPage;
+
+mod covered;
+mod drawn;
+use drawn::Drawn;
+
+fn number(object: &PdfObject) -> i32 {
+    object.as_indirect().unwrap_or(0)
+}
+
+fn dict(object: &PdfObject, key: &str) -> Result<Option<PdfObject>> {
+    Ok(match object.get_dict(key)? {
+        Some(value) if value.is_dict()? => Some(value),
+        _ => None,
+    })
+}
 
 fn rect_entry(object: &PdfObject, key: &str) -> Result<Option<[f32; 4]>> {
     let Some(array) = object.get_dict(key)? else {
@@ -80,20 +106,82 @@ const REDACT: PdfRedactOptions = PdfRedactOptions {
     text: PdfRedactTextMethod::Remove,
 };
 
-pub(crate) fn apply_redactions(document: &PdfDocument, rewrite: &mut bool) -> Result<usize> {
+pub(crate) fn apply_redactions(document: &mut PdfDocument, rewrite: &mut bool) -> Result<usize> {
+    let mut marked = Vec::new();
     let mut applied = 0;
+    // Read every page first: one that fails then leaves the document whole.
     for index in 0..page_count(document)? {
-        let mut page = document.load_pdf_page(index as i32)?;
+        let page = document.load_pdf_page(index as i32)?;
         let marks = page
             .annotations()
             .filter(|annot| annot.r#type().ok() == Some(PdfAnnotationType::Redact))
             .count();
         if marks > 0 {
-            page.redact_with_options(REDACT)?;
-            // A later page can fail after this one has already changed.
-            *rewrite = true;
+            let found = covered::find(&page)?;
+            marked.push((page, found));
             applied += marks;
         }
     }
+    if applied > 0 {
+        *rewrite = true;
+        redact_pages(document, marked)
+            .map_err(|_| Error::WritesStopped(WriteStop::HalfRedacted))?;
+    }
     Ok(applied)
+}
+
+const PRIVATE_COPIES: [&str; 3] = ["Thumb", "PieceInfo", "Metadata"];
+
+fn redact_pages(document: &mut PdfDocument, marked: Vec<(PdfPage, covered::Found)>) -> Result<()> {
+    let mut covered = covered::Covered::default();
+    let mut replaced = HashSet::new();
+    for (mut page, found) in marked {
+        for mark in page.annotations() {
+            drop_foreign_overlay(mark.object())?;
+        }
+        let mut object = page.object();
+        number_tag_properties(document, &object)?;
+        let before = Drawn::on(&object)?;
+        page.redact_with_options(REDACT)?;
+        let after = Drawn::on(&object)?;
+        replaced.extend(before.difference(&after));
+        for key in PRIVATE_COPIES {
+            object.dict_delete(key)?;
+        }
+        covered.take_off(document, &page, found)?;
+    }
+    document.catalog()?.dict_delete("PieceInfo")?;
+    if !replaced.is_empty() {
+        let kept = Drawn::anywhere(document)?;
+        replaced.retain(|number| !kept.contains(number));
+        let_go(document, &replaced)?;
+    }
+    covered.forget(document)
+}
+
+fn drop_foreign_overlay(mut mark: PdfObject) -> Result<()> {
+    if name(&mark, "Subtype").as_deref() == Some(b"Redact")
+        && mark.get_dict("RO")?.is_some()
+        && !dict(&mark, "RO")?.is_some_and(|form| matches!(form.get_dict("CoveFill"), Ok(Some(_))))
+    {
+        mark.dict_delete("RO")?;
+    }
+    Ok(())
+}
+
+fn number_tag_properties(document: &mut PdfDocument, page: &PdfObject) -> Result<()> {
+    let list = page.get_dict_inheritable("Resources")?;
+    let Some(mut properties) = list
+        .map(|list| dict(&list, "Properties"))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(());
+    };
+    for (key, value) in dict_entries(&properties)? {
+        if let Some(value) = value.filter(|value| number(value) == 0) {
+            properties.dict_put(key, document.add_object(&value)?)?;
+        }
+    }
+    Ok(())
 }

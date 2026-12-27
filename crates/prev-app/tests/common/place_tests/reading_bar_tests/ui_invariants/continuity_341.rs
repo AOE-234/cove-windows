@@ -253,6 +253,7 @@ fn command_hand_tracks_the_first_point_and_stops_on_new_input() {
     let jpeg = App::open("portrait.jpg", |path| {
         ImageFixture::rgb(path, 600, 1200, [42, 80, 160]);
     });
+    let mut glided = false;
     for mut app in [fixture(900.), jpeg, photo_app(900.), svg_app(900.), md] {
         for _ in 0..12 {
             let (view, content, offset) = app.scroller();
@@ -280,9 +281,11 @@ fn command_hand_tracks_the_first_point_and_stops_on_new_input() {
         ));
         let start = app.pass(&[key, PRESS[0].clone()]);
         app.deliver(start);
+        let mut moved = Instant::now();
         for dy in [1., 18., 35.] {
             let point = iced::Point::new(at.x, at.y - dy);
             app.pointer = mouse::Cursor::Available(point);
+            moved = Instant::now();
             let messages = app.pass(&[Event::Mouse(mouse::Event::CursorMoved { position: point })]);
             app.deliver(messages);
             assert!(
@@ -291,6 +294,9 @@ fn command_hand_tracks_the_first_point_and_stops_on_new_input() {
             );
         }
         let release = app.pass(std::slice::from_ref(&PRESS[1]));
+        // A page held still for 35 ms stays where it is let go, and a busy
+        // computer can take that long from the last move to the release.
+        let thrown = moved.elapsed() < Duration::from_millis(35);
         app.deliver(release);
         let now = Instant::now();
         let tick = |ms| {
@@ -301,12 +307,14 @@ fn command_hand_tracks_the_first_point_and_stops_on_new_input() {
         let glide = app.pass(&[tick(10)]);
         app.deliver(glide);
         let after = app.offset();
-        assert!(after.y > before.y + 35.);
+        assert!(after.y > before.y + 35. || !thrown);
+        glided |= thrown;
         let stop = app.pass(&[PRESS[0].clone(), tick(20), tick(30)]);
         app.deliver(stop);
         assert_eq!(app.offset(), after);
         app.mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
     }
+    assert!(glided, "too slow to see any page glide");
 }
 
 #[test]

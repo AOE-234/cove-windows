@@ -1,4 +1,19 @@
-## New in this build
+## Cove 0.14.32
+
+### Bug fixes
+
+- **Customize Share Menu opens as it should.** Opening it from Settings could close Cove.
+- **Pages glide on when you let go.** Drag a page with Ctrl or the Hand and let go while it is moving, and it glides on instead of stopping dead.
+- **Redactions take notes, marks and form answers too.** Any note, highlight, stamp, drawing, link or form box a redaction touches now leaves the file for good, even if only part of it is covered. Its replies and hidden copies go with it. Before, their words could stay in the saved PDF. If you shared a redacted PDF that had any of these under a mark, redact the original once more and send the new file.
+- **Form answers that repeat are cleared together.** If a redacted box shares its answer with other boxes, those turn blank, so the answer is not left on another page. You can type in them as before.
+- **Redactions remove more of what they cover.** A drawing completely under a mark leaves the file too. So do hidden copies of a covered picture, the page's stored thumbnail, and the words that describe a covered drawing.
+- **A redaction that cannot finish stays out of your file.** Cove now saves your other changes first, then redacts. If a damaged PDF stops it partway, Cove says so and the file stays as that save left it. If another program has the file open, nothing is redacted and Cove tells you.
+- **Damaged PDFs and pictures are safer to open.** Many broken files that could freeze or close Cove now open or are turned away. One damaged mark no longer hides the rest of a page's notes.
+- **Moved pages are never lost on the way.** A page you drag to another PDF leaves the first one only when the second one has it.
+- **Every save checks more.** Before Cove replaces your PDF, it checks that each page kept its place, turn and size. A picture that cannot be sharpened no longer keeps your grades from being saved.
+- **Find in PDFs is quicker the next time.** Cove keeps the words it has read.
+
+## Cove 0.14.31
 
 ### New features
 
@@ -45,7 +60,7 @@
 - **Split View edges answer.** A click near a page’s edge reaches the page when there is no scroll bar there.
 - **Your turned SVG stays turned.** If another program changes an SVG you have rotated but not saved, Cove keeps your rotation.
 
-## Also new since Cove 0.14.29
+## Cove 0.14.30
 
 - **First test version for Windows.** Nearly everything Cove does on a Mac works here now, with a few things done Windows’ own way. Keep a copy of files that matter while you try it, and tell us what goes wrong at github.com/AOE-234/cove-windows/issues. Where this page calls something faster, that was measured on a Mac.
 - **Every word of a Markdown file shows.** Paragraphs indented with spaces or a tab, words inside HTML tags, words beside a picture and line breaks in a table no longer go missing. A long indented line wraps, so it prints and exports whole. Formulas inside a sentence and emphasized words look the way they should.

@@ -139,8 +139,7 @@ fn name_of(language: &LanguageIdentifier) -> String {
     loader.get("language-name")
 }
 
-/// The name of the language the system asks for, as prev would show it
-/// when following the system.
+/// The name of the language the system asks for, as prev shows it.
 pub fn system_language_name() -> String {
     let loader = fluent_language_loader!();
     let _ = i18n_embed::select(
@@ -152,8 +151,7 @@ pub fn system_language_name() -> String {
 }
 
 /// Text that must outlive the view showing it, such as a placeholder iced
-/// borrows. Each distinct text is kept once for the life of prev, so after
-/// a language change the new text is kept too.
+/// borrows. Each distinct text is kept once for the life of prev.
 pub fn lasting(text: String) -> &'static str {
     static KEPT: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -212,7 +210,7 @@ pub trait Describe {
 
 impl Describe for prev_pdf::engine::Error {
     fn describe(&self) -> String {
-        use prev_pdf::engine::Error;
+        use prev_pdf::engine::{Error, WriteStop};
         match self {
             Error::Open(detail) => crate::fl!("error-pdf-open", detail = detail.as_str()),
             Error::Engine(detail) | Error::Write(detail) => detail.clone(),
@@ -230,9 +228,10 @@ impl Describe for prev_pdf::engine::Error {
             Error::WritesStopped(prev_pdf::engine::WriteStop::Repaired) => {
                 crate::fl!("pdf-repaired-copy")
             }
-            Error::WritesStopped(prev_pdf::engine::WriteStop::Failed) => {
+            Error::WritesStopped(WriteStop::Failed) => {
                 crate::fl!("error-pdf-writes-stopped-failed")
             }
+            Error::WritesStopped(WriteStop::HalfRedacted) => crate::fl!("pdf-half-redacted"),
         }
     }
 }

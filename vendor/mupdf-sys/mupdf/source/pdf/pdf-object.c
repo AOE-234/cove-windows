@@ -3368,6 +3368,10 @@ static void fmt_name(fz_context *ctx, struct fmt *fmt, pdf_obj *obj)
 		}
 	}
 
+	/* Cove: right after an empty name, a value would become the name. */
+	if (i == 0)
+		fmt_putc(ctx, fmt, ' ');
+
 	fmt->sep = 1;
 }
 

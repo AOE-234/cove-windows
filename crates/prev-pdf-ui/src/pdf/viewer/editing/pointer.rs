@@ -6,12 +6,23 @@ impl PdfViewer {
         1.0 / layout::points_to_pixels(self.layout.zoom)
     }
 
+    /// The mark as it was last left, even if the page does not show that yet.
     pub fn annotation(&self, page: usize, id: &str) -> Option<&Annotation> {
-        self.markup
+        let shown = self
+            .markup
             .get(&page)?
             .annotations
             .iter()
-            .find(|annotation| annotation.id == id)
+            .find(|annotation| annotation.id == id)?;
+        Some(self.latest(page, shown))
+    }
+
+    fn latest<'a>(&'a self, page: usize, shown: &'a Annotation) -> &'a Annotation {
+        self.edit
+            .sent_marks
+            .iter()
+            .find(|(on, _, sent)| *on == page && sent.id == shown.id)
+            .map_or(shown, |(_, _, sent)| sent)
     }
 
     pub fn selected_annotation(&self) -> Option<(usize, &Annotation)> {
@@ -456,7 +467,7 @@ impl PdfViewer {
                         markup
                             .hit(point, slop)
                             .filter(|annotation| annotation.kind == Kind::Note)
-                            .cloned()
+                            .map(|annotation| self.latest(page, annotation).clone())
                     }) {
                         self.edit.selected = Some((page, existing.id.clone()));
                         self.open_text(page, &existing);
@@ -529,7 +540,8 @@ impl PdfViewer {
             let found = self
                 .markup
                 .get(&page)
-                .and_then(|markup| markup.hit(point, slop).cloned());
+                .and_then(|markup| markup.hit(point, slop))
+                .map(|annotation| self.latest(page, annotation).clone());
             if let Some(annotation) = found {
                 self.edit.selected = Some((page, annotation.id.clone()));
                 // A note moves when dragged, and opens when clicked, once
@@ -689,7 +701,7 @@ impl PdfViewer {
         }
         let (page, point) = self.layout.hit(x, y)?;
         let slop = markup::HIT_SLOP * per_pixel.max(1.0);
-        let mark = self.markup.get(&page)?.hit(point, slop)?;
+        let mark = self.latest(page, self.markup.get(&page)?.hit(point, slop)?);
         (mark.kind == *kind).then_some((page, mark, Handle::Body, point))
     }
 

@@ -115,7 +115,7 @@ impl PdfViewer {
             let keep = wanted_pages.contains(page)
                 || self
                     .pending_copy
-                    .is_some_and(|copy| copy.pages().contains(page));
+                    .is_some_and(|(copy, _)| copy.pages().contains(page));
             if !keep {
                 ticket.cancel();
             }
@@ -147,7 +147,7 @@ impl PdfViewer {
             // A Copy or manual recognition started during a zoom must
             // resume even if its page is no longer on screen.
             if let Some(copy) = self.pending_copy {
-                tasks.push(self.copy_text(copy));
+                tasks.push(self.use_text(copy));
             }
             if !self.ocr_manual_waiting.is_empty() {
                 for page in std::mem::take(&mut self.ocr_manual_waiting) {

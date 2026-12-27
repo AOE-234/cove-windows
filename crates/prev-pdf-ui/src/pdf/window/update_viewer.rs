@@ -73,6 +73,7 @@ impl PdfWindow {
             }
             self.pages_focus = false;
             self.search_focused = false;
+            self.copy_from_split = false;
         }
         let inserted = match &message {
             PdfMessage::Restructured(_, Ok(change)) => match &change.outcome {
@@ -318,6 +319,10 @@ impl PdfWindow {
             }
             Request::Notice(notice) => {
                 self.notice = Some(notice);
+                Task::none()
+            }
+            Request::HalfRedacted => {
+                self.show_half_redacted();
                 Task::none()
             }
             Request::RedactionsApplied(count) if self.image_mode => {

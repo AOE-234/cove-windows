@@ -48,8 +48,7 @@ impl PdfWindow {
         Some(shown.finish())
     }
 
-    /// The notice the window shows: a passing one, or else the one that
-    /// stays until dismissed.
+    /// The passing notice, or else the one that stays until dismissed.
     pub fn shown_notice(&self) -> Option<&str> {
         self.notice.as_deref().or(self.lasting_notice.as_deref())
     }
@@ -389,9 +388,11 @@ impl PdfWindow {
                 + u64::from(self.viewer().is_some_and(PdfViewer::figures_dirty))
                 + u64::from(typing)
                 + u64::from(in_flight)
-                + self.pending_note_colors as u64,
+                + self.pending_note_colors as u64
+                + self.pending_inserts.len() as u64
+                + u64::from(self.active_insert.is_some()),
             saved: self.saved_generation,
-            draft: self.rename_in_progress() || self.has_sibling_draft(),
+            draft: self.rename_in_progress() || self.has_sibling_draft() || self.half_redacted(),
             stale: false,
         }
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::pdf::viewer::{TextSelection, TextUse};
 
 pub(super) struct BoxSnapshot {
     text: String,
@@ -212,38 +213,65 @@ impl PdfViewer {
 
     /// Marks the selected text for redaction, one mark per line.
     pub fn redact_selection(&mut self) -> Task<PdfMessage> {
-        let Some(selection) = self.selection() else {
-            return Task::none();
-        };
+        match self.selection() {
+            Some(selection) if !self.marks_wait() => self.use_text((selection, TextUse::Redact)),
+            _ => Task::none(),
+        }
+    }
+
+    pub(in crate::pdf::viewer) fn redact_text(
+        &mut self,
+        selection: TextSelection,
+    ) -> Task<PdfMessage> {
+        // Pages can have started to change since this was asked for.
         if self.marks_wait() {
             return Task::none();
         }
         let mut tasks = Vec::new();
         for page in selection.pages() {
-            let (Some(range), Some(text)) = (self.page_selection(page), self.texts.get(&page))
-            else {
+            let (Some(range), Some(text)) = (
+                self.page_selection_in(selection, page),
+                self.texts.get(&page),
+            ) else {
                 continue;
             };
             for rect in text.highlight(range) {
                 tasks.push(self.add(page, redaction(rect, self.edit.tools.redact_fill), None));
             }
         }
-        self.replace_selection(None);
+        self.drop_selection(selection);
         Task::batch(tasks)
     }
 
     /// Turns the text selection into highlight, underline or strikethrough
     /// annotations, one per page.
     pub fn highlight_selection(&mut self, style: TextMarkup) -> Task<PdfMessage> {
-        let Some(selection) = self.selection() else {
-            return Task::none();
-        };
+        match self.selection() {
+            Some(selection) if !self.marks_wait() => {
+                self.use_text((selection, TextUse::Mark(style)))
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// The marked text is no longer selected, unless other text is by now.
+    fn drop_selection(&mut self, marked: TextSelection) {
+        if self.selection() == Some(marked) {
+            self.replace_selection(None);
+        }
+    }
+
+    pub(in crate::pdf::viewer) fn highlight_text(
+        &mut self,
+        selection: TextSelection,
+        style: TextMarkup,
+    ) -> Task<PdfMessage> {
         if self.marks_wait() {
             return Task::none();
         }
         let mut tasks = Vec::new();
         for page in selection.pages() {
-            let Some((text, range, quads)) = self.selection_with_quads(page) else {
+            let Some((text, range, quads)) = self.quads_in(selection, page) else {
                 continue;
             };
             if quads.is_empty() {
@@ -268,7 +296,7 @@ impl PdfViewer {
             );
             tasks.push(self.add(page, annotation, None));
         }
-        self.replace_selection(None);
+        self.drop_selection(selection);
         Task::batch(tasks)
     }
 
@@ -338,7 +366,7 @@ impl PdfViewer {
         {
             edit.annotation.style.color = Some(color);
         }
-        if before.style.color == Some(color) {
+        if before.style.color == Some(color) || self.marks_wait() {
             return Task::none();
         }
         let mut after = before.clone();

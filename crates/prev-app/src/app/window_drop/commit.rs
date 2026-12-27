@@ -334,14 +334,19 @@ impl Prev {
         let Some(source) = self.pdf_mut(doc) else {
             return (Task::none(), None);
         };
+        let half_redacted = source.half_redacted();
         let (commit_there, bytes) = source.export_document();
         let commit_there = commit_there.map(move |message| Message::Pdf(doc, message));
         let Some(bytes) = bytes else {
-            // The dragged PDF is busy with a page change: say so where it
-            // was let go, rather than nothing happening.
+            // The dragged PDF is busy with a page change, or half redacted:
+            // say so where it was let go, rather than nothing happening.
             if let Some(pdf) = self.pdf_mut(target_doc) {
                 pdf.cancel_pending_insert(id);
-                pdf.set_notice(prev::fl!("pages-insert-busy"));
+                pdf.set_notice(if half_redacted {
+                    prev::fl!("pages-insert-half-redacted")
+                } else {
+                    prev::fl!("pages-insert-busy")
+                });
             }
             return (commit_there, None);
         };

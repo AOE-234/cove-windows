@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Kunne ikke slette tidligere versjoner: { $error }
 pages-redact-title = Vil du bruke sladdingen?
 pages-redact-body = { $count ->
-    [one] Tekst, bilder og tegninger under merket fjernes fra dokumentet for godt, og merket blir en svart boks. Dette kan ikke angres, og de tidligere versjonene av filen som Cove tar vare på, slettes.
-   *[other] Tekst, bilder og tegninger under de { $count } merkene fjernes fra dokumentet for godt, og merkene blir svarte bokser. Dette kan ikke angres, og de tidligere versjonene av filen som Cove tar vare på, slettes.
+    [one] Tekst, bilder, tegninger, merknader og skjemafelt under merket fjernes fra dokumentet for godt, og merket blir en svart boks. Dette kan ikke angres, og de tidligere versjonene av filen som Cove tar vare på, slettes.
+   *[other] Tekst, bilder, tegninger, merknader og skjemafelt under de { $count } merkene fjernes fra dokumentet for godt, og merkene blir svarte bokser. Dette kan ikke angres, og de tidligere versjonene av filen som Cove tar vare på, slettes.
 }
 pages-redact-apply = Bruk
 

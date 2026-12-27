@@ -3,7 +3,8 @@
 use crate::common::{assemble_pdf, stream_object};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use futures::executor::block_on;
 use prev_pdf::annotation::{Annotation, Kind, Removed, new_id};
@@ -238,6 +239,25 @@ pub fn export_handle(handle: &DocumentHandle, options: ExportOptions, target: &P
         Box::new(move |bytes| std::fs::write(&dest, bytes).map_err(|e| e.to_string())),
     )))
     .unwrap();
+}
+
+pub fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, wait) = mpsc::channel();
+    std::thread::spawn(move || done.send(work()));
+    wait.recv_timeout(Duration::from_secs(30))
+        .expect("ends in time")
+}
+
+pub fn render_page(bytes: &[u8], width: u32, height: u32) -> Vec<[u8; 4]> {
+    let (_dir, document) = open_doc(bytes);
+    let area = PixelRect {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    let drawn = document.display(0).unwrap().render(1.0, area).unwrap();
+    drawn.pixels.as_chunks().0.to_vec()
 }
 
 pub fn render_pixel(display: &dyn PageDisplay, x: i32, y: i32) -> [u8; 4] {

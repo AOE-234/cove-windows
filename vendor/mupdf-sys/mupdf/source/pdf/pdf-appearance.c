@@ -564,6 +564,7 @@ struct cloud_list {
 	int first;
 	int fill;
 	float spacing, radius, phase;
+	int left; /* Cove: how many more clouds this mark may have */
 };
 
 static float intersect_cloud(fz_point p0, fz_point p1, float r, int sel)
@@ -602,6 +603,7 @@ static void start_cloud(fz_context *ctx, struct cloud_list *list, fz_buffer *buf
 	list->len = 0;
 	list->first = 1;
 	list->fill = fill;
+	list->left = 40000;
 	fz_append_string(ctx, buf, "2 j\n"); // bevel join
 }
 
@@ -618,6 +620,8 @@ static void emit_cloud(fz_context *ctx, struct cloud_list *list, fz_buffer *buf,
 
 static void add_cloud(fz_context *ctx, struct cloud_list *list, fz_buffer *buf, float x, float y)
 {
+	if (list->left-- <= 0)
+		return;
 	if (list->len < 5)
 	{
 		list->data[list->len].x = x;
@@ -653,7 +657,7 @@ static void add_cloud_line(fz_context *ctx, struct cloud_list *list, fz_buffer *
 	if (list->phase == 0)
 		add_cloud(ctx, list, buf, x0, y0);
 
-	while (total - used > spacing - list->phase)
+	while (total - used > spacing - list->phase && list->left > 0)
 	{
 		used += spacing - list->phase;
 		t = used / total;
@@ -1265,6 +1269,7 @@ pdf_write_squiggly_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
 	float h, x, w, step;
 	pdf_obj *qp;
 	int i, n;
+	int left = 100000; /* Cove: how many more steps this mark may have */
 
 	*rect = fz_empty_rect;
 
@@ -1287,13 +1292,14 @@ pdf_write_squiggly_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
 			 * the line would never end. */
 			if (!(h > 0 && w > 0))
 				continue;
-			step = fz_max(h/7, w/2000);
+			step = left > 0 ? fz_max(h/7, w/2000) : w;
 
 			fz_append_printf(ctx, buf, "%g w\n", h/16);
 			fz_append_printf(ctx, buf, "%g %g m\n", quad[LL].x, quad[LL].y);
 			while (x < w)
 			{
 				x += step;
+				left--;
 				a = lerp_point(quad[LL], quad[LR], x/w);
 				if (up)
 				{
@@ -3269,7 +3275,9 @@ static void pdf_update_button_appearance(fz_context *ctx, pdf_annot *annot)
 			else
 				as = pdf_resolve_indirect_chain(ctx, as);
 
-			if (as == PDF_NAME(Off))
+			/* Cove: (Yes) in place of /Yes is no name for a look, and stopped
+			 * the whole page. */
+			if (as == PDF_NAME(Off) || !pdf_is_name(ctx, as))
 				as_yes = pdf_keep_obj(ctx, pdf_button_field_on_state(ctx, annot->obj));
 			else
 				as_yes = pdf_keep_obj(ctx, as);

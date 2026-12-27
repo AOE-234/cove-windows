@@ -9,7 +9,8 @@ use super::*;
 type Content = (Vec<u8>, Vec<i32>);
 
 /// Deduplicates equal indirect objects in `copy`, keeping streams, pages, and
-/// page annotations (with their owned sub-objects) separate.
+/// page annotations (with their owned sub-objects) separate, and layers: two
+/// of one name can differ in whether they show.
 pub(super) fn merge_equal_objects(copy: &PdfDocument) -> Result<()> {
     let mut apart = HashSet::new();
     for index in 0..page_count(copy)? {
@@ -23,6 +24,7 @@ pub(super) fn merge_equal_objects(copy: &PdfDocument) -> Result<()> {
     let found = walk_objects(copy, |number, object| {
         if !apart.contains(&number)
             && !is_page_node(object)?
+            && name(object, "Type").is_none_or(|kind| kind != b"OCG")
             && !copy.new_indirect(number, 0)?.is_stream()?
         {
             let mut content = Content::default();

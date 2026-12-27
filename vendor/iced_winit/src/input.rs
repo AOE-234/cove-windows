@@ -59,6 +59,14 @@ impl Batch {
             self.ends.push((self.events.len(), anchor));
             self.anchor = None;
         }
+        // The last move of a drag often comes with its release. Deliver what
+        // came first while the button still counts as down.
+        if matches!(event, Event::Mouse(mouse::Event::ButtonReleased(_)))
+            && self.ends.last().map_or(0, |end| end.0) < self.events.len()
+        {
+            self.ends.push((self.events.len(), cursor));
+            self.anchor = None;
+        }
         if matches!(
             event,
             Event::Mouse(

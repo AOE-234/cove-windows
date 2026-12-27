@@ -364,6 +364,10 @@ impl PdfWindow {
             std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<u8>, String>> + Send>>,
         >,
     ) {
+        if self.half_redacted() {
+            self.show_half_redacted();
+            return (Task::none(), None);
+        }
         if self.image_mode || self.page_commands_wait() {
             return (Task::none(), None);
         }
@@ -520,10 +524,11 @@ impl PdfWindow {
                     );
                 }
                 let task = viewer.insert_document(gap, bytes);
+                let sent = viewer.page_change_pending();
                 (
                     Task::batch([commit, self.viewer_task(task)]),
                     Vec::new(),
-                    true,
+                    sent,
                 )
             }
             Dropped::Pages(_) => {

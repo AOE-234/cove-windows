@@ -1,4 +1,4 @@
-#![allow(clippy::disallowed_methods, reason = "Only disposable test files")]
+#![allow(clippy::disallowed_methods, reason = "Test files only")]
 use super::*;
 use crate::{
     engine::{Bitmap, Engine, Figure, PageDisplay},
@@ -156,7 +156,7 @@ impl ImageAt for dyn PageDisplay + '_ {
 fn enhancement_at(page: &dyn PageDisplay, x: f32, y: f32, strength: Strength) -> Enhancement {
     let image = page
         .image_at(Point::new(x, y))
-        .unwrap_or_else(|| panic!("no image at ({x}, {y})"));
+        .unwrap_or_else(|| panic!("none at {x} {y}"));
     Enhancement {
         image,
         settings: with(strength),
@@ -1095,4 +1095,5 @@ fn figure_layer_survives_save_new_grade_export_print_and_inverse() {
 
 mod copy;
 mod coverage;
+mod layers;
 mod superseded;

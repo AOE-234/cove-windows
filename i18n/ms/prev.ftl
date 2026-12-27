@@ -223,7 +223,7 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Tidak dapat memadam versi terdahulu: { $error }
 pages-redact-title = Gunakan penghitaman?
 pages-redact-body = { $count ->
-   *[other] Teks, imej dan lukisan di bawah { $count } tanda penghitaman akan dialih keluar daripada dokumen secara kekal, dan tanda itu menjadi kotak hitam. Tindakan ini tidak boleh dibuat asal, dan versi terdahulu fail ini yang disimpan oleh Cove akan dipadam.
+   *[other] Teks, imej, lukisan, anotasi dan medan borang di bawah { $count } tanda penghitaman akan dialih keluar daripada dokumen secara kekal, dan tanda itu menjadi kotak hitam. Tindakan ini tidak boleh dibuat asal, dan versi terdahulu fail ini yang disimpan oleh Cove akan dipadam.
 }
 pages-redact-apply = Guna
 

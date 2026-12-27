@@ -1132,9 +1132,8 @@ static void gen2_col(fz_context *ctx, struct genstate *g, fz_html_box *root_box,
 	const char *span = fz_xml_att(node, "span");
 	col_style cs = { 0 };
 	int i;
-	int n = span ? fz_atoi(span) : 1;
-	if (n < 1)
-		n = 1;
+	/* Cove: as many as rowspan and colspan may be. */
+	int n = fz_clampi(span ? fz_atoi(span) : 1, 1, 1000);
 
 	/* Get the col styles. */
 	fz_css_colstyle(&cs, match);

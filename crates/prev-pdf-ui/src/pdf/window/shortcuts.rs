@@ -195,11 +195,21 @@ impl PdfWindow {
             }
             Action::Tips if !self.image_mode => self.update(Message::Tips(true)),
             Action::Inspector => self.toggle_inspector(),
-            Action::Copy => match viewer.copy_area() {
-                Some(task) => task.map(Message::Viewer),
-                None => viewer.copy_selection().map(Message::Viewer),
-            },
+            Action::Copy => {
+                let split = self
+                    .split_viewer
+                    .as_deref_mut()
+                    .filter(|split| self.copy_from_split && split.selection().is_some());
+                match split {
+                    Some(split) => split.copy_selection().map(Message::SplitViewer),
+                    None => match viewer.copy_area() {
+                        Some(task) => task.map(Message::Viewer),
+                        None => viewer.copy_selection().map(Message::Viewer),
+                    },
+                }
+            }
             Action::SelectAll => {
+                self.copy_from_split = false;
                 viewer.select_all();
                 Task::none()
             }

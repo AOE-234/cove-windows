@@ -265,6 +265,7 @@ fn worker<T: Default + Send + 'static>(
     let (tx, rx) = iced::futures::channel::oneshot::channel();
     let _ = std::thread::Builder::new()
         .name("prev-start-preview".into())
+        .stack_size(prev_pdf::worker::WORKER_STACK)
         .spawn(move || {
             let _ = tx.send(work());
         });
@@ -298,4 +299,22 @@ pub fn recheck(
             })
             .collect()
     })
+}
+
+#[test]
+#[allow(unsafe_code, reason = "Asks Windows how large a thread's stack is")]
+fn a_preview_has_as_much_stack_as_an_open_document() {
+    unsafe extern "system" {
+        fn GetCurrentThreadStackLimits(low: *mut usize, high: *mut usize);
+    }
+    let stack = || {
+        let (mut low, mut high) = (0, 0);
+        // SAFETY: fills in two numbers about the thread that runs it.
+        unsafe { GetCurrentThreadStackLimits(&raw mut low, &raw mut high) };
+        high - low
+    };
+    let preview = iced::futures::executor::block_on(worker(stack));
+    assert!(preview >= 16 << 20, "{preview}");
+    let folder = iced::futures::executor::block_on(prev::bg::spawn(stack)).unwrap();
+    assert!(folder >= 16 << 20, "{folder}");
 }

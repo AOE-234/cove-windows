@@ -339,6 +339,9 @@ struct fz_device
 	int container_len;
 	int container_cap;
 	fz_device_container_stack *container;
+
+	/* Cove: how many forms and patterns have been drawn (pdf-op-run.c). */
+	int content_runs;
 };
 
 /**

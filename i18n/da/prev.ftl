@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Tidligere versioner kunne ikke slettes: { $error }
 pages-redact-title = Anvend sværtninger?
 pages-redact-body = { $count ->
-    [one] Tekst, billeder og tegninger under markeringen fjernes permanent fra dokumentet, og markeringen bliver til en sort boks. Det kan ikke fortrydes, og de tidligere versioner af filen, som Cove gemmer, slettes.
-   *[other] Tekst, billeder og tegninger under de { $count } markeringer fjernes permanent fra dokumentet, og markeringerne bliver til sorte bokse. Det kan ikke fortrydes, og de tidligere versioner af filen, som Cove gemmer, slettes.
+    [one] Tekst, billeder, tegninger, annoteringer og formularfelter under markeringen fjernes permanent fra dokumentet, og markeringen bliver til en sort boks. Det kan ikke fortrydes, og de tidligere versioner af filen, som Cove gemmer, slettes.
+   *[other] Tekst, billeder, tegninger, annoteringer og formularfelter under de { $count } markeringer fjernes permanent fra dokumentet, og markeringerne bliver til sorte bokse. Det kan ikke fortrydes, og de tidligere versioner af filen, som Cove gemmer, slettes.
 }
 pages-redact-apply = Anvend
 

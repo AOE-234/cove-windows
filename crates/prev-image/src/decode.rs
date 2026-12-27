@@ -52,6 +52,9 @@ pub fn tiff_page_count(file: std::fs::File) -> Option<usize> {
     Some(count)
 }
 
+/// How a JPEG 2000 photo begins: in its box, or bare.
+const JPEG_2000_STARTS: [&[u8]; 2] = [b"\0\0\0\x0cjP  \r\n\x87\n", b"\xff\x4f\xff\x51"];
+
 /// Frames shorter than this are shown for this long, as browsers do.
 const MIN_FRAME_DELAY: Duration = Duration::from_millis(20);
 const DEFAULT_FRAME_DELAY: Duration = Duration::from_millis(100);
@@ -194,6 +197,14 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<Decoded> {
             }
         }
         Jpeg | Bmp | Ico | Tiff => still(bytes, format),
+        // MuPDF goes by the bytes, whatever the file is called.
+        Jpeg2000
+            if !JPEG_2000_STARTS
+                .iter()
+                .any(|start| bytes.starts_with(start)) =>
+        {
+            Err(DecodeError::Invalid("not a JPEG 2000 photo".into()))
+        }
         Jpeg2000 => crate::mupdf_image::decode(bytes),
         Avif | Heif => crate::system::decode(bytes, format),
         Raw => crate::system::raw::decode(bytes.to_vec()),
@@ -405,6 +416,16 @@ mod tests {
         assert!(message.contains("too large"), "{message}");
         assert!(!message.contains("damaged"), "{message}");
         assert!(!message.contains("invalid"), "{message}");
+    }
+
+    /// MuPDF goes by the bytes, and would read a TIFF or PSD with this name.
+    #[test]
+    fn another_kind_of_photo_named_jp2_is_refused() {
+        let tiff = encode(&gradient(5, 3), image::ImageFormat::Tiff);
+        assert!(matches!(
+            decode(&tiff, ImageFormat::Jpeg2000),
+            Err(DecodeError::Invalid(_))
+        ));
     }
 
     fn gradient(width: u32, height: u32) -> RgbaImage {

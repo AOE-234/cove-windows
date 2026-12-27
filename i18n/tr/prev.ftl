@@ -229,8 +229,8 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Önceki sürümler silinemedi: { $error }
 pages-redact-title = Karartmalar uygulansın mı?
 pages-redact-body = { $count ->
-    [one] İşaretin altındaki metin, resimler ve çizimler belgeden kalıcı olarak kaldırılır ve işaret siyah bir kutuya dönüşür. Bu işlem geri alınamaz ve Cove'un sakladığı bu dosyanın önceki sürümleri silinir.
-   *[other] { $count } işaretin altındaki metin, resimler ve çizimler belgeden kalıcı olarak kaldırılır ve işaretler siyah kutulara dönüşür. Bu işlem geri alınamaz ve Cove'un sakladığı bu dosyanın önceki sürümleri silinir.
+    [one] İşaretin altındaki metin, resimler, çizimler, ek açıklamalar ve form alanları belgeden kalıcı olarak kaldırılır ve işaret siyah bir kutuya dönüşür. Bu işlem geri alınamaz ve Cove'un sakladığı bu dosyanın önceki sürümleri silinir.
+   *[other] { $count } işaretin altındaki metin, resimler, çizimler, ek açıklamalar ve form alanları belgeden kalıcı olarak kaldırılır ve işaretler siyah kutulara dönüşür. Bu işlem geri alınamaz ve Cove'un sakladığı bu dosyanın önceki sürümleri silinir.
 }
 pages-redact-apply = Uygula
 

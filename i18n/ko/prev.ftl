@@ -217,7 +217,7 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = 이전 버전을 삭제할 수 없습니다: { $error }
 pages-redact-title = 가림 표시를 적용하겠습니까?
 pages-redact-body = { $count ->
-   *[other] 표시 아래의 텍스트, 이미지 및 그림이 문서에서 영구적으로 제거되고, 표시는 검은색 상자로 바뀝니다. 이 작업은 실행 취소할 수 없으며, Cove가 보관하는 이 파일의 이전 버전도 삭제됩니다.
+   *[other] 표시 아래의 텍스트, 이미지, 그림, 주석 및 양식 필드가 문서에서 영구적으로 제거되고, 표시는 검은색 상자로 바뀝니다. 이 작업은 실행 취소할 수 없으며, Cove가 보관하는 이 파일의 이전 버전도 삭제됩니다.
 }
 pages-redact-apply = 적용
 

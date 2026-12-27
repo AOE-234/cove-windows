@@ -223,7 +223,7 @@ pages-redactions-applied = { $count ->
 pages-forget-versions-failed = Không thể xóa các phiên bản trước: { $error }
 pages-redact-title = Áp dụng vùng che?
 pages-redact-body = { $count ->
-   *[other] Văn bản, hình ảnh và nét vẽ bên dưới { $count } vùng che sẽ bị xóa vĩnh viễn khỏi tài liệu, và vùng che sẽ trở thành ô màu đen. Không thể hoàn tác thao tác này, và các phiên bản trước của tệp này mà Cove lưu giữ sẽ bị xóa.
+   *[other] Văn bản, hình ảnh, nét vẽ, chú thích và trường biểu mẫu bên dưới { $count } vùng che sẽ bị xóa vĩnh viễn khỏi tài liệu, và vùng che sẽ trở thành ô màu đen. Không thể hoàn tác thao tác này, và các phiên bản trước của tệp này mà Cove lưu giữ sẽ bị xóa.
 }
 pages-redact-apply = Áp dụng
 

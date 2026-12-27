@@ -342,3 +342,49 @@ fn decoded_drop_share_binding_and_strip_miss_guards() {
     );
     assert_eq!(std::fs::read(&first).unwrap(), before);
 }
+
+/// The first PDF gives its page up only once the second one has it.
+#[test]
+fn a_page_moved_to_another_pdf_leaves_the_first_once_it_has_arrived() {
+    use prev::drag::{Action, Dropped};
+    for arrives in [false, true] {
+        let (_dir, first, _, mut driver, _, a, b) = two_pdfs();
+        let page = std::fs::read(&first).unwrap();
+        let task = driver
+            .prev
+            .shortcut(a, prev::shortcuts::Action::InsertBlankPage);
+        driver.add(task);
+        let pages = |d: &mut Driver, doc| {
+            let pdf = d.prev.pdf_mut(doc).unwrap();
+            pdf.viewer().unwrap().page_count()
+        };
+        let settled = |d: &Driver| {
+            [a, b].map(|doc| d.prev.save_state(doc)) == [SaveState::Saved, SaveState::Saved]
+        };
+        assert!(driver.run_until(LIMIT, settled));
+        assert_eq!([pages(&mut driver, a), pages(&mut driver, b)], [2, 1]);
+
+        driver.prev.pdf_mut(a).unwrap().set_outgoing_pages(vec![0]);
+        driver.prev.drag_origin = Some(a);
+        let bytes = if arrives { page } else { b"no pages".to_vec() };
+        let dropped = driver.prev.update(Message::DropDecodedTargeted(
+            b,
+            200.,
+            300.,
+            Action::Move,
+            Dropped::Pages(std::sync::Arc::new(bytes)),
+            true,
+            pdf_window::DropTarget::AddToThisPdf,
+        ));
+        driver.send(Message::External(External::Drag(DragEvent::SourceEnded {
+            action: Some(Action::Move),
+        })));
+        driver.run_for(Duration::from_millis(100));
+        assert_eq!(pages(&mut driver, a), 2);
+        assert_eq!(driver.prev.save_state(a), SaveState::Saving);
+        driver.add(dropped);
+        assert!(driver.run_until(LIMIT, settled));
+        let left = [pages(&mut driver, a), pages(&mut driver, b)];
+        assert_eq!(left, if arrives { [1, 2] } else { [2, 1] });
+    }
+}

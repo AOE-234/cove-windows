@@ -45,7 +45,7 @@ pub mod editing;
 #[path = "../../../test_rng.rs"]
 mod random;
 mod siblings;
-pub(super) use siblings::SharedChange;
+pub(super) use siblings::{Redaction, SharedChange};
 pub mod pages;
 mod sections;
 pub use editing::{Editing, FieldEdit, TextEdit};
@@ -166,6 +166,14 @@ pub struct TextSelection {
     pub anchor: (usize, Point),
     pub focus: (usize, Point),
     pub granularity: Granularity,
+}
+
+/// What selected text is wanted for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TextUse {
+    Copy,
+    Mark(prev_pdf::annotation::TextMarkup),
+    Redact,
 }
 
 impl TextSelection {
@@ -343,7 +351,7 @@ pub enum PdfMessage {
     EdgeScroll,
     /// Time to look whether a zoom by steps has come to rest.
     ZoomStill,
-    Restructured(pages::PagesSent, Result<Restructured, String>),
+    Restructured(pages::PagesSent, prev_pdf::engine::Result<Restructured>),
 }
 
 pub struct SelectionPillGeometry {
@@ -381,6 +389,7 @@ pub enum Request {
     Notice(String),
     /// Permanent redactions applied in memory; flush to disk before announcing.
     RedactionsApplied(usize),
+    HalfRedacted,
     /// Selected text or an area is being dragged out of the document.
     DragOut(editing::Outgoing),
 }
@@ -689,9 +698,9 @@ pub struct PdfViewer {
     press: Option<(f32, f32)>,
     pressed_link: Option<LinkTarget>,
     dragged: std::cell::Cell<bool>,
-    /// The selection a text Copy was asked for, waiting for its pages'
-    /// text; what is selected later does not change what it copies.
-    pending_copy: Option<TextSelection>,
+    /// The selection a text Copy or a mark was asked for, waiting for its
+    /// pages' text; what is selected later does not change what it covers.
+    pending_copy: Option<(TextSelection, TextUse)>,
     pub(super) place_to_restore: Option<prev_store::places::Place>,
     /// How the view fitted the page when its tab was moved to another
     /// window, put back once `place_to_restore` has been gone back to
@@ -746,6 +755,7 @@ pub struct PdfViewer {
     /// Bumped whenever page numbers change.
     epoch: u64,
     page_changes_in_flight: usize,
+    pub(super) redaction: Redaction,
     /// Pages chosen in the sidebar, for page edits.
     pub selected_pages: std::collections::BTreeSet<usize>,
     /// When true (e.g., secondary Split View reference pane), disables all
