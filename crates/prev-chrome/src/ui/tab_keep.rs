@@ -10,6 +10,7 @@ use std::hash::Hash;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, renderer};
+use iced::keyboard::{self, Modifiers};
 use iced::{Element, Event, Rectangle, Vector, mouse, window};
 
 /// The longest a page waits out of sight. After that it shows what it has.
@@ -25,17 +26,55 @@ pub struct Kept<'a, Key, Message, Theme, Renderer> {
     pub handed_over: bool,
 }
 
+/// What a page was last told of the window's focus and the keys held down.
+#[derive(Clone, Copy)]
+struct Heard {
+    focused: bool,
+    keys: Modifiers,
+}
+
+impl Heard {
+    /// As freshly built pages (`PageCanvas`, `ReadingScroll`, `text_field`) take it.
+    const NEW: Self = Self {
+        focused: true,
+        keys: Modifiers::empty(),
+    };
+
+    fn hear(&mut self, event: &Event) {
+        match event {
+            Event::Window(window::Event::Focused) => self.focused = true,
+            Event::Window(window::Event::Unfocused) => self.focused = false,
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keys)) => self.keys = *keys,
+            _ => {}
+        }
+    }
+
+    /// What a page that heard this must be told to know what `now` says.
+    fn missed(self, now: Self) -> impl Iterator<Item = Event> {
+        let focus = Event::Window(if now.focused {
+            window::Event::Focused
+        } else {
+            window::Event::Unfocused
+        });
+        let keys = Event::Keyboard(keyboard::Event::ModifiersChanged(now.keys));
+        [
+            (self.focused != now.focused).then_some(focus),
+            (self.keys != now.keys).then_some(keys),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
 struct Memory<Key> {
     current: Key,
-    /// Window focus state last observed on this window. Starts `true` to match
-    /// freshly constructed document widgets (`PageCanvas`, `ReadingScroll`, `text_field`).
-    window_focused: bool,
-    /// Stashed per-tab widget trees paired with the `window_focused` state each
-    /// tree last received before being hidden.
-    stash: HashMap<Key, (Tree, bool)>,
-    /// Set when the newly activated tab's last-seen focus disagrees with
-    /// `window_focused`; replayed at the start of the next `update`.
-    pending_focus_sync: Option<bool>,
+    /// What the window last said.
+    window: Heard,
+    /// What the page shown last heard. A tab just switched to may have missed
+    /// a key let go or the window left, and is told before its next event.
+    shown: Heard,
+    /// Each hidden tab's widget tree, and what it last heard.
+    stash: HashMap<Key, (Tree, Heard)>,
     next: layout::Node,
 }
 
@@ -81,9 +120,9 @@ where
     fn state(&self) -> tree::State {
         tree::State::new(Memory {
             current: self.key,
-            window_focused: true,
+            window: Heard::NEW,
+            shown: Heard::NEW,
             stash: HashMap::new(),
-            pending_focus_sync: None,
             next: layout::Node::default(),
         })
     }
@@ -91,22 +130,16 @@ where
     fn diff(&self, tree: &mut Tree) {
         let memory = tree.state.downcast_mut::<Memory<Key>>();
         if self.key != memory.current {
-            let current_tree_focused = memory
-                .pending_focus_sync
-                .map_or(memory.window_focused, |want| !want);
-            let (next, next_focused) = memory
+            let (next, heard) = memory
                 .stash
                 .remove(&self.key)
-                .unwrap_or_else(|| (Tree::new(&self.content), true));
+                .unwrap_or_else(|| (Tree::new(&self.content), Heard::NEW));
             let before = std::mem::replace(&mut tree.children[0], next);
+            let before = (before, std::mem::replace(&mut memory.shown, heard));
             if self.live.contains(&memory.current) {
-                memory
-                    .stash
-                    .insert(memory.current, (before, current_tree_focused));
+                memory.stash.insert(memory.current, before);
             }
             memory.current = self.key;
-            memory.pending_focus_sync =
-                (next_focused != memory.window_focused).then_some(memory.window_focused);
         }
         memory.stash.retain(|key, _| self.live.contains(key));
         if let Some((key, next)) = &self.next
@@ -128,7 +161,7 @@ where
             let (tree, _) = memory
                 .stash
                 .entry(*key)
-                .or_insert_with(|| (Tree::new(&*next), true));
+                .or_insert_with(|| (Tree::new(&*next), Heard::NEW));
             memory.next = next.as_widget_mut().layout(tree, renderer, limits);
         }
         self.content
@@ -195,35 +228,7 @@ where
         viewport: &Rectangle,
     ) {
         let memory = tree.state.downcast_mut::<Memory<Key>>();
-        match event {
-            Event::Window(window::Event::Focused) => {
-                memory.window_focused = true;
-                memory.pending_focus_sync = None;
-            }
-            Event::Window(window::Event::Unfocused) => {
-                memory.window_focused = false;
-                memory.pending_focus_sync = None;
-            }
-            _ => {
-                if let Some(focused) = memory.pending_focus_sync.take() {
-                    let sync = Event::Window(if focused {
-                        window::Event::Focused
-                    } else {
-                        window::Event::Unfocused
-                    });
-                    self.content.as_widget_mut().update(
-                        &mut tree.children[0],
-                        &sync,
-                        layout,
-                        cursor,
-                        renderer,
-                        clipboard,
-                        shell,
-                        viewport,
-                    );
-                }
-            }
-        }
+        memory.window.hear(event);
         let quiet = matches!(
             event,
             Event::Window(
@@ -238,12 +243,8 @@ where
         if let Some((key, next)) = &mut self.next
             && (quiet || over)
         {
-            let (tree, focused) = memory.stash.get_mut(key).unwrap();
-            match event {
-                Event::Window(window::Event::Focused) => *focused = true,
-                Event::Window(window::Event::Unfocused) => *focused = false,
-                _ => {}
-            }
+            let (tree, heard) = memory.stash.get_mut(key).unwrap();
+            heard.hear(event);
             next.as_widget_mut().update(
                 tree,
                 event,
@@ -256,6 +257,20 @@ where
             );
         }
         if quiet || !over {
+            let missed = memory.shown.missed(memory.window);
+            memory.shown = memory.window;
+            for missed in missed.filter(|missed| missed != event) {
+                self.content.as_widget_mut().update(
+                    &mut tree.children[0],
+                    &missed,
+                    layout,
+                    cursor,
+                    renderer,
+                    clipboard,
+                    shell,
+                    viewport,
+                );
+            }
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
                 event,

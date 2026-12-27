@@ -1,6 +1,9 @@
 use super::continuity::tall_reader;
 use super::*;
+use iced::Vector;
 use mouse::{Button::Left, Event::*, Interaction};
+use prev::ui::shortcuts::ToolKey;
+use prev_app::app::combine_ui::CombineDialog;
 
 fn grabbed(ext: &str) -> (App, iced::Point, f32) {
     let mut app = tall_reader(ext);
@@ -99,4 +102,116 @@ fn ctrl_let_go_of_over_settings_is_not_still_held_once_they_close() {
         app.mouse(ButtonReleased(Left));
         assert_eq!(app.scroller().2, before, "{ext}: the page moved");
     }
+}
+
+pub(super) fn keys(app: &mut App, held: Modifiers) {
+    app.settle(vec![Event::Keyboard(keyboard::Event::ModifiersChanged(
+        held,
+    ))]);
+    app.send(Message::Modifiers(app.id, held));
+}
+
+type Step = fn(&mut App);
+const BEHIND: [(&str, Step, Step); 5] = [
+    (
+        "Settings",
+        |a| a.shortcut(Action::Settings),
+        dispatch_real_escape,
+    ),
+    (
+        "Customize Share Menu",
+        |a| a.send(Message::OpenShareCustomizer(a.id)),
+        dispatch_real_escape,
+    ),
+    (
+        "Combine",
+        |a| {
+            a.prev.combine_dialog = Some(CombineDialog {
+                window: Some(a.id),
+                ..CombineDialog::default()
+            });
+        },
+        |a| a.prev.combine_dialog = None,
+    ),
+    (
+        "another tab",
+        |a| a.shortcut(Action::NextTab),
+        |a| a.shortcut(Action::PreviousTab),
+    ),
+    ("Find", |a| a.shortcut(Action::Find), dispatch_real_escape),
+];
+
+/// Whatever a shortcut puts in front of the page, the page still hears Ctrl come
+/// up, and Pen marks it instead of moving it.
+#[test]
+fn ctrl_let_go_of_behind_anything_never_leaves_the_hand_on_the_page() {
+    load_test_fonts();
+    let mut stuck = vec![];
+    for ext in ["pdf", "png", "svg", "md"] {
+        let mut app = tall_reader(ext);
+        paired_pdfs::add(&mut app, "Second.pdf", &[(612, 792)]);
+        app.shortcut(Action::PreviousTab);
+        if ext != "md" {
+            app.shortcut(Action::Tool(ToolKey::Pen));
+        }
+        finish(&mut app);
+        let at = app.scroller().0.center();
+        for (name, open, close) in BEHIND {
+            move_pointer(&mut app, at);
+            keys(&mut app, Modifiers::COMMAND);
+            assert_eq!(reading_cursor(&mut app), Interaction::Grab, "{ext}, {name}");
+            open(&mut app);
+            finish(&mut app);
+            keys(&mut app, Modifiers::empty());
+            close(&mut app);
+            finish(&mut app);
+            move_pointer(&mut app, at);
+            let cursor = reading_cursor(&mut app);
+            let start = app.scroller().2;
+            app.mouse(ButtonPressed(Left));
+            move_pointer(&mut app, at - Vector::new(0., 60.));
+            let moved = app.scroller().2 != start;
+            app.mouse(ButtonReleased(Left));
+            finish(&mut app);
+            if moved || cursor == Interaction::Grab {
+                stuck.push(format!("{ext}, {name}: {cursor:?}, moved {moved}"));
+            }
+            // What one route leaves held must not spoil the next.
+            keys(&mut app, Modifiers::COMMAND);
+            keys(&mut app, Modifiers::empty());
+        }
+    }
+    assert!(stuck.is_empty(), "{}", stuck.join("\n"));
+}
+
+/// On Start a Ctrl that never came up picks files instead of opening them.
+#[test]
+fn ctrl_let_go_of_behind_settings_or_in_another_window_does_not_pick_a_recent() {
+    let picks = |app: &mut App| {
+        let card = laid_out_labels(app)
+            .into_iter()
+            .find(|(label, _)| label.starts_with("Latin Vocabulary"))
+            .unwrap()
+            .1;
+        (app.mouse_click(card.center()).iter()).any(|m| matches!(m, Message::StartPick(..)))
+    };
+    let mut app = start_app(1100., true);
+    keys(&mut app, Modifiers::COMMAND);
+    app.shortcut(Action::Settings);
+    keys(&mut app, Modifiers::empty());
+    dispatch_real_escape(&mut app);
+    app.settle(vec![]);
+    assert!(!app.window().settings_open);
+    assert!(!picks(&mut app), "after Settings");
+
+    // Ctrl+N: the window left behind can still say Ctrl is down, and
+    // the new one covers it before it hears otherwise.
+    let mut app = start_app(1100., true);
+    let behind = window::Id::unique();
+    let tab = app.prev.new_tab(Content::Start(Default::default()));
+    (app.prev.windows).insert(behind, Window::new(tab, app.size));
+    app.send(Message::WindowUnfocused(behind));
+    app.send(Message::Modifiers(behind, Modifiers::COMMAND));
+    app.send(Message::WindowFocused(app.id));
+    assert!(!picks(&mut app), "after Ctrl+N");
 }

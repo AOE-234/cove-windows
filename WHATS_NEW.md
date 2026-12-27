@@ -2,7 +2,7 @@
 
 ### Bug fixes
 
-- **Settings no longer leaves the Hand stuck.** Opening Settings with Ctrl+comma and closing it used to leave the pointer stuck as a hand in PDFs, photos, SVG drawings and Markdown. Every drag moved the page, and Pen and Highlight left no mark until you pressed Ctrl again.
+- **The Hand no longer stays stuck.** Opening Settings with Ctrl+comma or switching tabs with Ctrl+Tab could leave the pointer a hand in PDFs, photos, SVG drawings and Markdown. Every drag moved the page, and Pen and Highlight left no mark until you pressed Ctrl again.
 - **Clicking beside a photo strip or note panel only closes it.** In a narrow window, the strip of photos and a note's Contents or Search Results lie over the page. Before, clicking beside them could also draw, move the picture or follow a link. Now that click only closes them, and Escape closes the strip of photos.
 - **Select words on the other page in Split View on the first drag.** In PDFs and Markdown, dragging over words on the page you are not using used to only bring that page into use. Now it selects the words at once, and the page comes into use when you let go.
 - **Markdown's split button turns only that note's split.** While you edit a Markdown note in Split, the button beside Preview used to open Split View with two files side by side. Now it turns only that note's split sideways or upright. In a window too narrow for it, the button is not shown.

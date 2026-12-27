@@ -267,8 +267,8 @@ impl Window {
 impl Prev {
     /// Only the active tab has a More menu, even in a comparison.
     pub(super) fn sync_pairing(&mut self) {
-        let command = prev_chrome::page_area::pan_command(self.modifiers);
         for window in self.windows.values_mut() {
+            let command = prev_chrome::page_area::pan_command(window.modifiers);
             let Some(tab) = window.tabs.get(window.active) else {
                 continue;
             };

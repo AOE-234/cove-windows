@@ -89,7 +89,6 @@ impl Prev {
             reading_app_picker: false,
             share_customizer_entries: Vec::new(),
             control: false,
-            modifiers: Modifiers::empty(),
             windows: BTreeMap::new(),
             next_doc: 0,
             recent_files: Vec::new(),

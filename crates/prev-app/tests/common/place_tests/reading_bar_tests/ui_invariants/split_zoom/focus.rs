@@ -1,13 +1,7 @@
 use super::*;
 use continuity::tall_reader;
+use hand_release::keys as modifiers;
 use prev::ui::reading::controls::Control;
-
-fn modifiers(app: &mut App, keys: Modifiers) {
-    app.settle(vec![Event::Keyboard(keyboard::Event::ModifiersChanged(
-        keys,
-    ))]);
-    app.send(Message::Modifiers(app.id, keys));
-}
 
 fn peer(app: &mut App) -> Rectangle {
     panes(app)[app.prev.menu_state().reading.pane.other() as usize].0
@@ -523,4 +517,23 @@ fn a_save_warning_is_never_hidden_by_the_zoom_notice() {
         app.prev.tab_mut(id).unwrap().notice = None;
     }
     assert!(label_bounds(&mut app, "Unlock Zoom").is_some());
+}
+
+#[test]
+fn ctrl_let_go_of_behind_settings_leaves_no_hand_on_either_page() {
+    each_page(|app, _, _| {
+        let cursor = |a: &mut App| reading_cursor(a) == mouse::Interaction::Grab;
+        modifiers(app, Modifiers::COMMAND);
+        if !cursor(app) {
+            return Err("Ctrl shows no hand".into());
+        }
+        app.shortcut(Action::Settings);
+        modifiers(app, Modifiers::empty());
+        dispatch_real_escape(app);
+        finish(app);
+        if cursor(app) {
+            return Err("the hand stays".into());
+        }
+        Ok(())
+    });
 }

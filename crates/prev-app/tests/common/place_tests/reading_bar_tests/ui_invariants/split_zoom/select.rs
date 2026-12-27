@@ -392,3 +392,40 @@ fn text_drag_beside_keeps_a_typed_grade_in_its_own_file() {
     );
     assert_eq!(std::fs::read(&paths[1]).unwrap(), before);
 }
+
+#[test]
+fn a_tab_left_with_ctrl_held_has_no_hand_when_it_comes_beside() {
+    let mut app = pdf_fixture_with(1240., "Other.pdf", sheet);
+    let front = app.doc();
+    let beside = add_with(&mut app, "Sheet.pdf", sheet);
+    let middle = app.scroller().0.center();
+    point(&mut app, middle);
+    hand_release::keys(&mut app, Modifiers::COMMAND);
+    app.shortcut(Action::PreviousTab);
+    finish(&mut app);
+    hand_release::keys(&mut app, Modifiers::empty());
+    assert_eq!(app.doc(), front);
+    app.shortcut(Action::ToggleSplitView);
+    let ticket = app.window().choosing().unwrap().ticket;
+    app.send(Message::Choose(ticket, paired::Choice::Tab(beside)));
+    finish(&mut app);
+    assert_eq!(app.doc(), front);
+    let mut split = Split { app, front, beside };
+    let (from, to) = split.across_line();
+    point(&mut split.app, from);
+    assert_ne!(reading_cursor(&mut split.app), mouse::Interaction::Grab);
+    split.drag(from, to);
+    assert_eq!(split.app.doc(), beside);
+    assert_eq!(split.selected(beside).as_deref(), Some(LINE));
+}
+
+#[test]
+fn a_tab_moved_with_ctrl_held_starts_without_it_in_its_new_window() {
+    let mut app = pdf_fixture_with(1240., "Other.pdf", sheet);
+    let moved = add_with(&mut app, "Sheet.pdf", sheet);
+    hand_release::keys(&mut app, Modifiers::COMMAND);
+    assert!(viewer(&app, moved).command());
+    let new = crate::app::tab_move::Destination::NewWindow(None);
+    let _ = app.prev.move_tab(moved, new);
+    assert!(!viewer(&app, moved).command());
+}

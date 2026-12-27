@@ -673,7 +673,7 @@ impl Prev {
                 fullscreen: self.windows[&id].fullscreen,
                 settings_open: self.windows[&id].settings_open,
             },
-            self.modifiers,
+            self.windows[&id].modifiers,
         )
     }
 

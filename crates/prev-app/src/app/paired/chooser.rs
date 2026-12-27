@@ -503,7 +503,7 @@ impl Prev {
         let page = ui::bound::Bound::new(other, page)
             .block_keyboard(true)
             .observe(move |event, cursor, bounds| {
-                let (action, capture) = win.peer_event(d, event, self.modifiers, cursor, bounds)?;
+                let (action, capture) = win.peer_event(d, event, win.modifiers, cursor, bounds)?;
                 Some((send(action), capture))
             });
         Some(Companion {

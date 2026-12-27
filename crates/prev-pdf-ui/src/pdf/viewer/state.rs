@@ -420,6 +420,12 @@ impl PdfViewer {
         Task::batch([peek, self.schedule()])
     }
 
+    /// A page out of sight, or built anew, hears of no key by itself.
+    pub(in crate::pdf) fn set_modifiers(&mut self, keys: iced::keyboard::Modifiers) {
+        self.shift = keys.shift();
+        self.command = prev_chrome::page_area::pan_command(keys);
+    }
+
     pub fn shift(&self) -> bool {
         self.shift
     }

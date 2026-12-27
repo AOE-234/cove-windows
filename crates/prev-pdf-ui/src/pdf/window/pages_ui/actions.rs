@@ -3,6 +3,12 @@ use super::*;
 impl PdfWindow {
     pub fn set_modifiers(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
+        if let Some(viewer) = self.viewer_mut() {
+            viewer.set_modifiers(modifiers);
+        }
+        if let Some(split) = &mut self.split_viewer {
+            split.set_modifiers(modifiers);
+        }
     }
 
     pub(in crate::pdf::window) fn viewer_mut(&mut self) -> Option<&mut PdfViewer> {

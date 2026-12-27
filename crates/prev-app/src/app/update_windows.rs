@@ -17,7 +17,6 @@ impl Prev {
             return Task::none();
         };
         if self.focused == Some(id) {
-            self.modifiers = Modifiers::empty();
             self.control = false;
             prev::dnd::set_prefer_move(false);
         }
@@ -566,7 +565,6 @@ impl Prev {
         // Shift moves dropped pages instead of copying them; Ctrl puts
         // drops in the sidebar.
         self.control = prev::dnd::sidebar_shortcut(modifiers);
-        self.modifiers = modifiers;
         prev::dnd::set_prefer_move(modifiers.shift());
         self.windows.get_mut(&id).unwrap().set_modifiers(modifiers);
         Task::none()

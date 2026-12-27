@@ -250,9 +250,6 @@ pub struct Prev {
     /// window's sidebar: among a document's pages, or with an image
     /// window's images.
     pub control: bool,
-    /// The modifier keys held, for Ctrl-click and Shift-click on the Start
-    /// screen's files.
-    modifiers: Modifiers,
     pub windows: BTreeMap<window::Id, Window>,
     next_doc: u64,
     /// The recent files the start window lists, newest first.

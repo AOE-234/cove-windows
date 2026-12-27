@@ -603,6 +603,7 @@ impl Prev {
                 let window = self.windows.get_mut(&target).unwrap();
                 tab.set_fullscreen(window.fullscreen);
                 tab.set_pointer_inside(window.pointer_inside);
+                tab.set_modifiers(window.modifiers);
                 tab.set_pdf_active(true);
                 window.tabs.push(tab);
                 if window.tabs.len() == 2 {
@@ -629,6 +630,7 @@ impl Prev {
                 let at = at.unwrap_or(window.tabs.len()).min(window.tabs.len());
                 tab.set_fullscreen(window.fullscreen);
                 tab.set_pointer_inside(window.pointer_inside);
+                tab.set_modifiers(window.modifiers);
                 tab.set_pdf_active(true);
                 window.tabs.insert(at, tab);
                 window.active = at;
@@ -646,6 +648,7 @@ impl Prev {
             Destination::NewWindow(corner) => {
                 tab.set_fullscreen(false);
                 tab.set_pointer_inside(true);
+                tab.set_modifiers(Modifiers::empty());
                 tab.set_pdf_active(true);
                 let (_, min_size) = window_sizes(&tab.content, self.recent().len());
                 let mut window = Window::new(tab, size);

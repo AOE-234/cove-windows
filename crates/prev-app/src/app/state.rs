@@ -116,6 +116,10 @@ pub struct Window {
     pub(super) confirmed_photo_closes: Vec<DocId>,
     pub(super) device_scale: f32,
     pub(super) pointer_inside: bool,
+    /// The keys this window last heard were held, as for Ctrl-click and
+    /// Shift-click on the Start screen's files. A window left behind by a
+    /// shortcut can hear of a key the one in front has not.
+    pub(super) modifiers: Modifiers,
     pub native_open: bool,
     pub focus_on_open: bool,
     pub settings_open: bool,
@@ -159,6 +163,7 @@ impl Window {
             confirmed_photo_closes: Vec::new(),
             device_scale: 1.0,
             pointer_inside: true,
+            modifiers: Modifiers::empty(),
             native_open: false,
             focus_on_open: false,
             settings_open: false,
@@ -285,16 +290,12 @@ impl Window {
         self.accepts_tabs() || matches!(self.active_tab().content, Content::Start(_))
     }
 
-    /// Tells both pages of a comparison which keys are down.
+    /// Tells every tab which keys are down, hidden ones too: the shortcut
+    /// that hides a tab is let go of over the next one.
     pub(super) fn set_modifiers(&mut self, modifiers: Modifiers) {
-        let active = self.active_tab().id;
-        let other = self.pair().and_then(|pair| pair.other(active));
+        self.modifiers = modifiers;
         for tab in &mut self.tabs {
-            if (tab.id == active || Some(tab.id) == other)
-                && let Content::Document(document) = &mut tab.content
-            {
-                document.set_modifiers(modifiers);
-            }
+            tab.set_modifiers(modifiers);
         }
     }
 
@@ -334,6 +335,12 @@ impl Tab {
     pub(super) fn set_pointer_inside(&mut self, inside: bool) {
         if let Content::Document(document) = &mut self.content {
             document.set_pointer_inside(inside);
+        }
+    }
+
+    pub(super) fn set_modifiers(&mut self, modifiers: Modifiers) {
+        if let Content::Document(document) = &mut self.content {
+            document.set_modifiers(modifiers);
         }
     }
 

@@ -8,7 +8,7 @@ How fast it is on Windows is not proven: there are only single measurements, fro
 
 ### New since beta 4
 
-- Opening Settings with **Ctrl+comma** and closing it no longer leaves the pointer stuck as a hand in PDFs, photos, SVG drawings or Markdown, where every drag moved the page and Pen and Highlight left no mark until you pressed Ctrl again.
+- Opening Settings with **Ctrl+comma** or switching tabs with **Ctrl+Tab** no longer leaves the pointer stuck as a hand. Before, every drag moved the page and Pen and Highlight left no mark until you pressed Ctrl again.
 - In a narrow window, clicking beside the photo strip or a note's Contents or Search Results now only closes it instead of drawing, moving the picture or following a link. **Escape** closes the photo strip.
 - In Split View, your first drag over words on the other page now selects them at once in PDFs and Markdown, and brings that page into use when you let go.
 - While editing Markdown in Split, the button beside Preview now turns only that note's split sideways or upright instead of opening Split View, and is hidden when the window is too narrow.
