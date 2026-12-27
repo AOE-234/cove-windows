@@ -102,7 +102,10 @@ pub fn finish(app: &mut App) {
         let idle = std::rc::Rc::strong_count(&app.held.as_ref().unwrap().sender) <= 1 + watching
             && app.ready.is_empty()
             && app.pending.is_empty();
-        if ready && (idle || quiet.elapsed() > quiet_limit) {
+        // A busy computer can take longer than that to look at files that
+        // are to open beside the one on show.
+        let opening = !app.prev.open_batches.is_empty();
+        if ready && (idle || !opening && quiet.elapsed() > quiet_limit) {
             return;
         }
         // Only a true hang fails here: under a full suite's load a

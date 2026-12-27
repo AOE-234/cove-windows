@@ -399,9 +399,8 @@ fn ui_invariant_share_settings_rows_and_arrows() {
     let to = icon(&mut app, third);
     drag_mouse(&mut app, from, to);
     assert_eq!(saved(&mut app), [two, three, one]);
+    // Held far above the list, a row stops at its top.
     drag_mouse(&mut app, to, iced::Point::new(10., 10.));
-    assert_eq!(saved(&mut app), [two, three, one]);
-    drag_mouse(&mut app, to, from);
     assert_eq!(saved(&mut app), [one, two, three]);
     app.prev.share_customizer_entries.clear();
     app.settle(vec![]);

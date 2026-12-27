@@ -16,16 +16,6 @@ fn add_pdfs(app: &mut App, names: &[&str]) -> Vec<DocId> {
     ]);
     app.settle(vec![]);
     finish(app);
-    // A busy computer can take longer to look at the files than `finish`
-    // waits for a window that shows a page already.
-    let started = Instant::now();
-    while !paths
-        .iter()
-        .all(|path| app.prev.tab_showing(path).is_some())
-    {
-        assert!(started.elapsed() < Duration::from_secs(30), "never opened");
-        finish(app);
-    }
     paths
         .iter()
         .map(|path| app.prev.tab_showing(path).unwrap())
