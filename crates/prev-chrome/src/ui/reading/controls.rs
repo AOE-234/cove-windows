@@ -408,22 +408,17 @@ impl Reading {
         ]
     }
 
-    /// One choice from a group, checked while it is in effect.
-    fn choice<'a, M: Clone + 'a>(
+    /// One way for linked panes to scroll, checked while it is in effect.
+    fn link_mode<'a, M: Clone + 'a>(
         self,
         control: Control,
-        enabled: bool,
         send: fn(Control) -> M,
     ) -> Element<'a, M> {
         let selected = self.selected(control);
         let icon = if selected {
             Icon::Check
         } else {
-            match control {
-                Link(_) => Icon::TwoPager,
-                Speed(_) => Icon::Speed,
-                _ => Icon::Lock,
-            }
+            Icon::TwoPager
         };
         explain(
             choice_row(
@@ -432,7 +427,7 @@ impl Reading {
                 &crate::shortcuts::label(crate::shortcuts::Action::Reading(control))
                     .unwrap_or_default(),
                 selected,
-                enabled.then(|| send(control)),
+                Some(send(control)),
             ),
             control.help(),
         )
@@ -734,7 +729,7 @@ impl Reading {
             ));
             if self.linked.enabled {
                 rows = rows
-                    .extend(MODES.map(|mode| self.choice(mode, true, send)))
+                    .extend(MODES.map(|mode| self.link_mode(mode, send)))
                     .push(document::divider());
                 for pane in [Pane::First, Pane::Second] {
                     let side = pane.name(orientation);

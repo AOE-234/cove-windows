@@ -37,6 +37,19 @@ fn drain(w: &mut PdfWindow, task: Task<Message>) {
     }
 }
 
+fn receive_export(window: &mut PdfWindow, done: Vec<Message>) {
+    assert!(
+        done.iter()
+            .any(|m| matches!(m, Message::Export(ExportMessage::Done(Ok(_))))),
+        "{done:?}"
+    );
+    assert_eq!(window.save_state(), SaveState::Saving);
+    for message in done {
+        let _ = window.update(message);
+    }
+    assert!(!window.has_exports_running());
+}
+
 fn load_display(v: &mut PdfViewer) -> prev_pdf::geometry::Size {
     let page = flatten(block_on(v.handle.display(0))).unwrap();
     let size = page.size();
@@ -58,30 +71,6 @@ fn open_pdf(name: &str, bytes: &[u8]) -> (tempfile::TempDir, PathBuf, PdfWindow)
 fn reopened_screen(path: &Path) -> Vec<u8> {
     let saved = MupdfEngine.open(path).unwrap();
     preview_then_screen(&*saved.display(0).unwrap())
-}
-
-#[test]
-fn sharpened_export_preserves_the_selected_figure_in_png() {
-    let (dir, _, mut w) = open_pdf("edge.pdf", &fixture());
-    let original = screen(w.viewer().unwrap(), PaperMode::Original);
-    let (id, _) = PdfWindow::image_menu(w.viewer().unwrap(), 0, Point::new(28., 35.)).unwrap();
-    let pending = w.image_action(0, id, ImageAction::Sharpen, false);
-    drain(&mut w, pending);
-    let sharp = screen(w.viewer().unwrap(), PaperMode::Original);
-    assert_ne!(original, sharp);
-    let path = dir.path().join("copy.png");
-    for message in [
-        Message::PageAction(PageAction::Export),
-        Message::Export(ExportMessage::Format(crate::pdf::export::Format::Png)),
-        Message::Export(ExportMessage::Dpi(144.)),
-        Message::Export(ExportMessage::Target(Ok(Some(path.clone())))),
-    ] {
-        let task = w.update(message);
-        drain(&mut w, task);
-    }
-    let out = ::image::open(path).unwrap().into_rgba8();
-    assert_eq!(out.dimensions(), (320, 160));
-    assert!(out.as_raw() == &sharp[160 * 80 * 4..]);
 }
 
 #[test]
@@ -295,11 +284,7 @@ fn sharpen_masked_figure_on_each_paper_and_reopen_both_copies() {
         let target = dir.path().join(format!("{name}.pdf"));
         let done =
             all_outputs(window.enhanced_target(ticket.clone(), epoch, Ok(Some(target.clone()))));
-        assert!(
-            done.iter()
-                .any(|m| matches!(m, Message::Export(ExportMessage::Done(Ok(_))))),
-            "{done:?}"
-        );
+        receive_export(&mut window, done);
         let saved = MupdfEngine.open(&target).unwrap().display(0).unwrap();
         assert_eq!(
             Sha256::digest(&saved.render(scale, area).unwrap().pixels),
@@ -356,12 +341,7 @@ fn sharpen_view_restore_and_save_copy_leave_close_and_quit_clean() {
     }
     let target = dir.path().join("Enhanced.pdf");
     let done = all_outputs(window.enhanced_target(ticket.clone(), epoch, Ok(Some(target.clone()))));
-    assert!(
-        done.iter()
-            .any(|m| matches!(m, Message::Export(ExportMessage::Done(Ok(_))))),
-        "{done:?}"
-    );
-    assert!(!window.has_exports_running());
+    receive_export(&mut window, done);
     assert!(
         reopened_screen(&target) == after,
         "reopened preview or full image differs"
@@ -661,12 +641,16 @@ fn the_last_of_several_quick_choices_wins_and_each_command_opens_one_panel() {
 /// instead of waiting for a save nobody began.
 #[test]
 fn rename_writes_a_sharpened_figure_first() {
-    let (_dir, _, mut w) = open_pdf("Figure.pdf", &fixture());
+    let (_dir, path, mut w) = open_pdf("Figure.pdf", &fixture());
     let (id, _) = PdfWindow::image_menu(w.viewer().unwrap(), 0, Point::new(28., 35.)).unwrap();
     let sharpen = w.image_action(0, id, ImageAction::Sharpen, false);
     drain(&mut w, sharpen);
     assert!(!w.is_settled());
+    let expected = screen(w.viewer().unwrap(), PaperMode::Original);
     let write = w.write_owed_for_rename();
     drain(&mut w, write);
     assert!(w.is_settled());
+    assert_eq!(reopened_screen(&path), expected);
 }
+
+mod exports;

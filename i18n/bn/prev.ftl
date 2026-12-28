@@ -388,7 +388,6 @@ image-saving-stopped = সংরক্ষণ থেমে গেছে
 image-markup-stopped = মার্কআপ থেমে গেছে
 image-no-version-store = সংস্করণ রাখার কোনো জায়গা নেই
 image-revert-failed = আগের সংস্করণে ফেরানো যায়নি: { $error }
-image-read-failed = { $path } পড়া যায়নি: { $error }
 image-keep-original-failed = মূল সংস্করণটি রাখা যায়নি: { $error }
 image-save-failed = { $path } সংরক্ষণ করা যায়নি: { $error }
 image-markup-start-failed = মার্কআপ শুরু করা যায়নি: { $error }

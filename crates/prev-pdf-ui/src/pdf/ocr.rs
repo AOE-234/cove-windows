@@ -9,6 +9,8 @@ use prev_pdf::geometry::{PixelRect, Point, Quad, Size};
 use prev_pdf::text::{TextChar, TextLayout, TextLine};
 use prev_windows::ocr::Word;
 
+use crate::i18n::Describe;
+
 /// The words in a picture, with coordinates as fractions of its size. Takes
 /// a moment, so not on the window's thread.
 pub fn recognize_image(bitmap: Bitmap) -> Result<TextLayout, String> {
@@ -126,7 +128,7 @@ pub fn recognize_page(display: &dyn PageDisplay) -> Result<TextLayout, String> {
                 height: ph,
             },
         )
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| err.describe())?;
     let width = bitmap.width as f32 / scale;
     let height = bitmap.height as f32 / scale;
     recognize(bitmap, size, width, height)

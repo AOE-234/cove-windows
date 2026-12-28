@@ -409,7 +409,6 @@ image-saving-stopped = zapisywanie przerwane
 image-markup-stopped = oznaczanie przerwane
 image-no-version-store = Brak miejsca na wersje
 image-revert-failed = Nie można przywrócić: { $error }
-image-read-failed = Nie można odczytać { $path }: { $error }
 image-keep-original-failed = Nie można zachować oryginalnej wersji: { $error }
 image-save-failed = Nie można zapisać { $path }: { $error }
 image-markup-start-failed = Nie można rozpocząć oznaczania: { $error }

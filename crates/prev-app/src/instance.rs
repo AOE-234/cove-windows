@@ -4,6 +4,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use prev_windows::pipe;
 
@@ -15,6 +16,15 @@ pub enum Role {
 }
 
 pub struct Listener(pipe::Listener);
+
+/// Cove is about to exit, and nobody would open what is still handed to it.
+static LEAVING: Mutex<bool> = Mutex::new(false);
+
+/// From here on a later launch is not answered, and becomes the primary
+/// instance itself.
+pub fn leave() {
+    *LEAVING.lock().unwrap_or_else(PoisonError::into_inner) = true;
+}
 
 /// The pipe's name: one for each reader and folder of settings, so a trial
 /// copy with a folder of its own stands apart.
@@ -77,11 +87,20 @@ fn decode(request: &[u8]) -> Vec<PathBuf> {
 }
 
 impl Listener {
-    /// Serves requests on a background thread, calling `on_request` for each.
+    /// Serves requests on a background thread, calling `on_request` for each,
+    /// until [`leave`].
     pub fn spawn(self, on_request: impl Fn(Vec<PathBuf>) + Send + 'static) {
         std::thread::Builder::new()
             .name("prev-instance".into())
-            .spawn(move || self.0.serve(|request| on_request(decode(request))))
+            .spawn(move || {
+                self.0.serve(|request| {
+                    let leaving = LEAVING.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !*leaving {
+                        on_request(decode(request));
+                    }
+                    !*leaving
+                });
+            })
             .expect("spawn instance listener thread");
     }
 }
@@ -124,6 +143,14 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+
+        // One that comes as Cove exits is not lost: it takes over.
+        leave();
+        assert!(matches!(
+            claim_or_forward(&name, &files).unwrap(),
+            Role::Primary(_)
+        ));
+        assert!(receiver.try_recv().is_err());
     }
 
     #[test]

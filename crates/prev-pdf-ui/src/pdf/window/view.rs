@@ -350,7 +350,7 @@ impl PdfWindow {
         let scroll = self
             .reading
             .reference()
-            .configure(scrollable(canvas), Message::Reading)
+            .configure(reading_scroll::styled(canvas), Message::Reading)
             .split_page(true)
             .id(self.split_canvas_id.clone())
             .initial_offset(scrollable::AbsoluteOffset {
@@ -408,7 +408,7 @@ impl PdfWindow {
         let pill = self.selection_pill_geometry();
         let scroll = self
             .reading
-            .configure(scrollable(canvas), Message::Reading)
+            .configure(reading_scroll::styled(canvas), Message::Reading)
             .id(self.canvas_id.clone())
             // Prime a split or an explicit handoff before its first
             // viewport report. Full-screen title changes must still use

@@ -1,7 +1,14 @@
 use super::*;
 
-fn caption(description: &str, keywords: &str) -> (Option<String>, Vec<String>) {
+fn caption(
+    description: &str,
+    keywords: &str,
+    original: &[String],
+) -> (Option<String>, Vec<String>) {
     let description = Some(description.trim().to_owned()).filter(|text| !text.is_empty());
+    if keywords == original.join(", ") {
+        return (description, original.to_vec());
+    }
     let keywords = keywords
         .split(',')
         .map(str::trim)
@@ -598,10 +605,16 @@ impl ImageWindow {
                 Task::none()
             }
             Message::InspectorLoaded(index, details, writable_xmp, versions) => {
-                if index == self.current
-                    && !self.has_unsaved_metadata()
-                    && self.metadata_running == 0
-                {
+                if index == self.current && self.metadata_running == 0 {
+                    if self.has_unsaved_metadata()
+                        && let Some(inspector) = &mut self.inspector
+                    {
+                        inspector.details.fields = details.fields;
+                        inspector.details.location = details.location;
+                        inspector.versions = versions;
+                        inspector.writable_xmp = writable_xmp;
+                        return Task::none();
+                    }
                     self.inspector = Some(Inspector {
                         saving: None,
                         save_failed: false,
@@ -637,7 +650,11 @@ impl ImageWindow {
                 else {
                     return Task::none();
                 };
-                let (description, keywords) = caption(&inspector.description, &inspector.keywords);
+                let (description, keywords) = caption(
+                    &inspector.description,
+                    &inspector.keywords,
+                    &inspector.details.keywords,
+                );
                 let submitted = (inspector.description.clone(), inspector.keywords.clone());
                 let task = self.metadata_edit(move |bytes| {
                     metadata::set_description_and_keywords(bytes, description.as_deref(), &keywords)
@@ -666,7 +683,7 @@ impl ImageWindow {
                     if result.is_ok() {
                         // Acknowledge only what was submitted, preserving later typing.
                         (i.details.description, i.details.keywords) =
-                            caption(&description, &keywords);
+                            caption(&description, &keywords, &i.details.keywords);
                         if i.description == description {
                             i.description = i.details.description.clone().unwrap_or_default();
                         }

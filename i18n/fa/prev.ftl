@@ -388,7 +388,6 @@ image-saving-stopped = ذخیره متوقف شد
 image-markup-stopped = حاشیه‌نویسی متوقف شد
 image-no-version-store = جایی برای نگه‌داشتن نسخه‌ها وجود ندارد
 image-revert-failed = بازگردانی ممکن نشد: { $error }
-image-read-failed = خواندن { $path } ممکن نشد: { $error }
 image-keep-original-failed = نگه‌داشتن نسخهٔ اصلی ممکن نشد: { $error }
 image-save-failed = ذخیرهٔ { $path } ممکن نشد: { $error }
 image-markup-start-failed = شروع حاشیه‌نویسی ممکن نشد: { $error }

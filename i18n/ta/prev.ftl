@@ -388,7 +388,6 @@ image-saving-stopped = சேமித்தல் நின்றுவிட�
 image-markup-stopped = மார்க்அப் நின்றுவிட்டது
 image-no-version-store = பதிப்புகளை வைத்திருக்க இடம் இல்லை
 image-revert-failed = மீட்டமைக்க முடியவில்லை: { $error }
-image-read-failed = { $path } ஐப் படிக்க முடியவில்லை: { $error }
 image-keep-original-failed = அசல் பதிப்பை வைத்திருக்க முடியவில்லை: { $error }
 image-save-failed = { $path } ஐச் சேமிக்க முடியவில்லை: { $error }
 image-markup-start-failed = மார்க்அப்பைத் தொடங்க முடியவில்லை: { $error }

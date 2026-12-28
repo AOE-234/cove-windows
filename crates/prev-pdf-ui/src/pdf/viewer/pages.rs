@@ -16,7 +16,7 @@ use super::{PdfMessage, PdfViewer, Redaction, Request, TileKey};
 use crate::i18n::Describe;
 use crate::pdf::history::{Change, Entry, Insertion, PageChange, Replay};
 
-/// How a click on a thumbnail changes the page selection.
+/// Page selection after a thumbnail click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
     /// Only this page, as a plain click.

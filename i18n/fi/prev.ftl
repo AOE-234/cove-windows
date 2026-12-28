@@ -388,7 +388,6 @@ image-saving-stopped = tallentaminen keskeytyi
 image-markup-stopped = merkintä keskeytyi
 image-no-version-store = Versioille ei ole tallennuspaikkaa
 image-revert-failed = Palauttaminen epäonnistui: { $error }
-image-read-failed = Tiedoston { $path } lukeminen epäonnistui: { $error }
 image-keep-original-failed = Alkuperäisen version säilyttäminen epäonnistui: { $error }
 image-save-failed = Tiedoston { $path } tallentaminen epäonnistui: { $error }
 image-markup-start-failed = Merkinnän aloittaminen epäonnistui: { $error }

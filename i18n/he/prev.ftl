@@ -393,7 +393,6 @@ image-saving-stopped = השמירה הופסקה
 image-markup-stopped = הסימון הופסק
 image-no-version-store = אין מקום לשמירת גרסאות
 image-revert-failed = לא ניתן לשחזר: { $error }
-image-read-failed = לא ניתן לקרוא את { $path }: { $error }
 image-keep-original-failed = לא ניתן לשמור את הגרסה המקורית: { $error }
 image-save-failed = לא ניתן לשמור את { $path }: { $error }
 image-markup-start-failed = לא ניתן להתחיל בסימון: { $error }

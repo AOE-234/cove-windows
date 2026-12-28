@@ -128,7 +128,7 @@ impl MarkdownWindow {
     }
 
     /// The pane that shows, and whether the window has room for Split.
-    fn edit_pane(&self, width: f32) -> (crate::edit::EditPane, bool) {
+    pub(crate) fn edit_pane(&self, width: f32) -> (crate::edit::EditPane, bool) {
         use crate::edit::EditPane;
         let allow_split = width >= 900.0
             || self.split_orientation == prev_store::settings::SplitOrientation::Horizontal;

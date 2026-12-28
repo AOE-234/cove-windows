@@ -28,7 +28,6 @@ impl ImageWindow {
                     self.shown().map_or(0, |s| s.turns),
                     self.shown().map_or(0, |s| s.pending_turns),
                 )
-                .lock_zoom(self.reading.locks.zoom)
                 .svg(self.is_svg())
                 .svg_tile(
                     self.shown()
@@ -56,7 +55,7 @@ impl ImageWindow {
         let split = !pane.primary || self.active_split().is_some();
         let scroll = pane
             .reading
-            .configure(scroll(canvas), Message::Reading)
+            .configure(reading_scroll::styled(canvas), Message::Reading)
             .grab_pan()
             .split_page(split)
             .id(pane.id)
@@ -621,10 +620,9 @@ impl ImageWindow {
                     crate::fl!("image-scale-proportionally"),
                     Type::BodyLarge
                 )),
-                toggler(self.keep_proportions)
+                crate::ui::toggle(self.keep_proportions)
                     .on_toggle(Message::KeepProportions)
-                    .size(28)
-                    .style(style::switch),
+                    .size(28),
             ]
             .align_y(Center),
             ui::button(Kind::Filled, crate::fl!("image-resize"))

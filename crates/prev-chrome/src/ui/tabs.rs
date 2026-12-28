@@ -833,7 +833,7 @@ fn plus_recents_menu<'a>(
         items = items.push(container(bar::rule()).padding([4, 0]));
     }
 
-    let explorer_label = "Open from File Explorer…".to_owned();
+    let explorer_label = crate::fl!("menu-open-from-explorer");
     let shortcut = crate::shortcuts::label(crate::shortcuts::Action::NewTab).unwrap_or_default();
     let explorer_row = button(
         IcedRow::new()

@@ -46,6 +46,8 @@ fn redacted(
     save_handle(&handle, &path);
     let written = qpdf_whole_file(&path);
     assert_eq!(words(&written, "SECRET"), BTreeSet::new());
+    let (saved, _, _) = open_handle(&dir, "read-back.pdf", &std::fs::read(&path).unwrap());
+    assert_eq!(cove_fields(&saved, 0), cove_fields(&handle, 0));
     (dir, handle, path, written)
 }
 

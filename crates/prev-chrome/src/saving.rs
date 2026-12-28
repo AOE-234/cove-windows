@@ -2,7 +2,29 @@
 //! file, for closing, quitting and sharing, which wait for the writes to
 //! finish.
 
+use prev_pdf::worker::FileStamp;
+use prev_store::atomic::FileIdentity;
 use std::path::Path;
+
+pub fn pdf_file_identity(stamp: FileStamp) -> FileIdentity {
+    FileIdentity {
+        len: stamp.len,
+        dev: stamp.dev,
+        ino: stamp.ino,
+        mtime_sec: stamp.mtime_sec,
+        mtime_nsec: stamp.mtime_nsec,
+    }
+}
+
+pub fn pdf_file_stamp(file: FileIdentity) -> FileStamp {
+    FileStamp {
+        len: file.len,
+        dev: file.dev,
+        ino: file.ino,
+        mtime_sec: file.mtime_sec,
+        mtime_nsec: file.mtime_nsec,
+    }
+}
 
 /// What a window's file lacks of what the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

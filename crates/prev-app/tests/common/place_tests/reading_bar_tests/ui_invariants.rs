@@ -17,6 +17,7 @@ mod context_menus;
 mod continuity;
 mod damaged_files;
 mod documents;
+mod enclosure;
 mod field_box;
 mod hand_release;
 /// Laser scroll bars, flight, and option-C icon pin.
@@ -113,6 +114,13 @@ fn inspect_geometry(app: &mut App) -> GeometryTree {
     let mut tree = GeometryTree::default();
     app.operate(&mut tree);
     tree
+}
+
+fn every_label(app: &mut App) -> Vec<String> {
+    laid_out_labels(app)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
 }
 
 /// Cove's smallest window.
@@ -788,6 +796,37 @@ fn ui_invariant_open_popover_suppresses_underlying_tooltips() {
     };
     assert!(!tip(Some(pdf_window::Bar::Main)), "a menu is open");
     assert!(tip(None), "nothing is open");
+}
+
+/// Whether resting the pointer at `at` brings up a name.
+fn names_itself(app: &mut App, at: iced::Point) -> bool {
+    app.pointer = mouse::Cursor::Unavailable;
+    app.settle(vec![]);
+    let before = laid_out_labels(app).len();
+    hover_until_tip(app, at);
+    laid_out_labels(app).len() > before
+}
+
+#[test]
+fn ui_invariant_open_menu_hides_names_on_a_photo_and_over_the_markup_row() {
+    let mut photo = photo_app(1200.);
+    let mut buttons = (0..600).step_by(4).filter(|&x| {
+        let sent = photo.mouse_click(iced::Point::new(x as f32, 27.));
+        sent.iter()
+            .any(|m| matches!(m, Message::Image(_, I::ToggleMarkup)))
+    });
+    let markup = iced::Point::new(buttons.next().unwrap() as f32 + 8., 27.);
+    assert!(names_itself(&mut photo, markup));
+    photo.send_image(I::ToggleOverflow);
+    assert!(!names_itself(&mut photo, markup));
+
+    let mut pdf = fixture(950.);
+    pdf.send_pdf(P::ToggleMarkupBar);
+    let eraser = label_bounds(&mut pdf, &prev::fl!("markup-tool-eraser"));
+    let eraser = eraser.unwrap().center();
+    assert!(names_itself(&mut pdf, eraser));
+    pdf.send_pdf(P::Overflow(Some(pdf_window::Bar::Main)));
+    assert!(!names_itself(&mut pdf, eraser));
 }
 
 #[test]
@@ -2602,7 +2641,6 @@ fn ui_invariant_markup_sheet_apple_colors_laser_and_markdown() {
 
     // 1. Pen dropdown opens compact (no spectrum), closes spectrum on reopen.
     let mut pdf = fixture(1100.);
-    let doc = pdf.doc();
     pdf.frame(TITLE_BAR, Size::new(1100., 800.), false);
     finish(&mut pdf);
     let pen_menu = P::MarkupOption(
@@ -2719,7 +2757,6 @@ fn ui_invariant_markup_sheet_apple_colors_laser_and_markdown() {
     ] {
         assert!(label_bounds(&mut md, &lbl).is_some());
     }
-    let _ = doc;
 }
 
 #[test]

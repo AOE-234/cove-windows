@@ -213,7 +213,6 @@ impl PdfWindow {
             tasks.push(self.sync_split_viewer());
             tasks.push(self.load_notes());
         }
-        // The save another tab was making may be all a redaction waited for.
         tasks.push(self.redact_once_saved());
         Task::batch(tasks)
     }

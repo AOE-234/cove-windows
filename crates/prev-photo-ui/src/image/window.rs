@@ -12,7 +12,7 @@ use iced::advanced::image::Allocation;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::image::Handle;
 use iced::widget::scrollable::{self, Direction};
-use iced::widget::{Id, container, operation, scrollable as scroll, slider, space, toggler};
+use iced::widget::{Id, container, operation, slider, space};
 use iced::{Center, Element, Fill, Padding, Task};
 use prev_image::ImageFormat;
 use prev_image::decode::{Frame, decode_owned};
@@ -58,6 +58,7 @@ mod commands;
 mod dispatch;
 mod export;
 mod loading;
+mod panels;
 mod saving;
 mod schedule;
 mod search;
@@ -598,12 +599,10 @@ pub struct ImageWindow {
     color_prefs: pdf_window::ColorPrefs,
     /// Shared markup tool preferences synced from app settings.
     markup_tools: prev_store::settings::MarkupTools,
-    /// Pending programmatic `scroll_to` from a zoom step `(from, to)` so stale
-    /// pre-scroll viewport reports never rewind `self.view` during rapid ticks.
+    /// Ignore stale scroll reports during zoom.
     pending_scroll_to: Option<((f32, f32), (f32, f32))>,
     forgotten_view_size: Option<(f32, f32)>,
-    /// Locked image fraction under the pointer `(screen_anchor, fraction)` so
-    /// multi-tick zooming across fit bounds never drifts away from the cursor.
+    /// Image fraction under the pointer across zoom ticks.
     zoom_anchor: Option<((f32, f32), (f32, f32))>,
     /// Where the Recycle Bin put the last photo, recorded only in unit tests
     /// so they clean up exclusively their own temporary file.
@@ -614,7 +613,8 @@ pub struct ImageWindow {
     split_bounds: std::cell::Cell<iced::Rectangle>,
     /// Monotonic counter guarding background live-reload replies against stale swaps.
     live_reload_generation: u64,
-    live_reload_in_flight: bool,
+    live_reload_in_flight: Option<prev_store::atomic::FileIdentity>,
+    live_reload_refused: Option<(usize, prev_store::atomic::FileIdentity)>,
     /// Number of open native Save dialogs spawned by Export, so background
     /// file-watch reloads never invalidate the item's load id before Save lands.
     export_picker_open: usize,

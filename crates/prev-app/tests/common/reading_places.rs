@@ -208,6 +208,34 @@ mod tests {
     }
 
     #[test]
+    fn cleared_markdown_place_stays_gone_after_a_queued_update_and_close() {
+        let (dir, path) = prev_test_kit::file_in_folder("essay.md", "# One\n\n# Two");
+        let file = dir.path().join("places.toml");
+        let mut d = Driver::new();
+        d.prev.places = prev_store::places::Places::new(Some(file.clone()));
+        let limit = Duration::from_secs(30);
+        let (w, id) = d.open_markdown(&path, limit);
+        d.send_markdown(id, prev::markdown::Message::Outline);
+        d.prev.flush_place(id, &path);
+        assert!(
+            prev_store::places::Places::new(Some(file.clone()))
+                .get(&path)
+                .is_some()
+        );
+        d.send_markdown(id, prev::markdown::Message::Outline);
+        let due = d.prev.dirty_places[&id].ticket;
+        d.send(Message::External(External::RecentsCleared));
+        d.send(Message::ReadingPlaceDue(id, due));
+        d.close_and_wait(w, limit);
+        let _ = d.prev.places.drain();
+        assert!(
+            prev_store::places::Places::new(Some(file))
+                .get(&path)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn clear_recents_aborts_every_dirty_tab_and_only_new_input_writes_a_place() {
         let dir = crate::app::test_folder();
         let place_file = dir.path().join("places.toml");

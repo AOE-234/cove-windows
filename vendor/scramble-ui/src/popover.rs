@@ -207,28 +207,32 @@ impl<Message: Clone> overlay::Overlay<Message, Theme, iced::Renderer>
     for PopoverOverlay<'_, '_, Message>
 {
     fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
-        let limits = layout::Limits::new(Size::ZERO, bounds);
+        // Below the anchor where it fits, else on the roomier side.
+        let below = bounds.height - (self.anchor.y + self.anchor.height + GAP);
+        let above = self.anchor.y - GAP;
+        let limits = layout::Limits::new(
+            Size::ZERO,
+            Size::new(bounds.width, below.max(above).max(0.0)),
+        );
         let node = self
             .content
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
         let size = node.size();
-        // Below the anchor, kept inside the window.
         // Lined up with the anchor's start: its right edge in right to left
         // languages.
         let x = if super::dir::rtl() {
-            (self.anchor.x + self.anchor.width - size.width).max(0.0)
+            self.anchor.x + self.anchor.width - size.width
         } else {
             self.anchor.x
         };
-        let mut position = Point::new(x, self.anchor.y + self.anchor.height + GAP);
-        if position.x + size.width > bounds.width {
-            position.x = (bounds.width - size.width).max(0.0);
-        }
-        if position.y + size.height > bounds.height {
-            position.y = (self.anchor.y - size.height - GAP).max(0.0);
-        }
-        node.move_to(position)
+        let x = x.min(bounds.width - size.width).max(0.0);
+        let y = if size.height <= below || below >= above {
+            self.anchor.y + self.anchor.height + GAP
+        } else {
+            self.anchor.y - GAP - size.height
+        };
+        node.move_to(Point::new(x, y.max(0.0)))
     }
 
     fn draw(

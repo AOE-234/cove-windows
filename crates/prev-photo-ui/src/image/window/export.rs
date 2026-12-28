@@ -225,9 +225,9 @@ impl ImageWindow {
         self.export_picker_open += 1;
         // Cancel any in-flight live reload so it cannot race with the native
         // save picker and replace `item.load` before Save returns.
-        if self.live_reload_in_flight {
+        if self.live_reload_in_flight.is_some() {
             self.live_reload_generation = self.live_reload_generation.wrapping_add(1).max(1);
-            self.live_reload_in_flight = false;
+            self.live_reload_in_flight = None;
         }
         Task::perform(
             dialog::save_file_in(crate::fl!("export-title"), name, folder),

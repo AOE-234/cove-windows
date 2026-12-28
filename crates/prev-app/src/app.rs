@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use iced::keyboard::{self, Key, Modifiers};
-use iced::widget::{container, space, stack, text, toggler};
+use iced::widget::{container, space, stack, text};
 use iced::window::{self, settings::PlatformSpecific};
 use iced::{Center, Color, Element, Event, Fill, Size, Subscription, Task, Theme, event};
 use prev::default_app;
@@ -15,7 +15,7 @@ use prev::filetype::{self, FileKind};
 use prev::image::window::{self as image_window, ImageWindow, Source};
 use prev::markdown::{self, MarkdownWindow};
 use prev::pdf::window::{self as pdf_window, Effect, PdfWindow};
-use prev::saving::SaveState;
+use prev::saving::{SaveState, pdf_file_identity};
 use prev::shortcuts::{self, Action};
 use prev::ui::button::{self, Kind as ButtonKind};
 use prev::ui::component::Backdrop;
@@ -90,16 +90,6 @@ fn start_list_key(key: &Key, modifiers: Modifiers) -> bool {
         Key::Named(Named::Backspace) => ctrl,
         Key::Character(character) => ctrl && character.eq_ignore_ascii_case("a"),
         _ => false,
-    }
-}
-
-fn pdf_file_identity(stamp: prev_pdf::worker::FileStamp) -> prev_store::atomic::FileIdentity {
-    prev_store::atomic::FileIdentity {
-        len: stamp.len,
-        dev: stamp.dev,
-        ino: stamp.ino,
-        mtime_sec: stamp.mtime_sec,
-        mtime_nsec: stamp.mtime_nsec,
     }
 }
 

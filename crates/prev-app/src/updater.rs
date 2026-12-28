@@ -427,39 +427,48 @@ impl Exchange<'_> {
 
     /// True when the new program is in place and, if it was started, runs.
     fn perform(&self) -> Result<bool> {
+        let (launch, before) = self.put_in_place().inspect_err(|_| {
+            // The reader asked for a restart, so the old one comes back.
+            if self.restart && !(self.busy)() {
+                let _ = self.expect(&self.ticket.old.release);
+                (self.start)();
+            }
+        })?;
+        self.started(&launch, &before)
+    }
+
+    /// Exchanges the programs, and gives where the old one is now.
+    fn put_in_place(&self) -> Result<(Launch, PathBuf)> {
         let Ticket { old, new, expires } = self.ticket;
         let candidate = self.stage.join(CANDIDATE);
         require((self.enabled)() && !(self.busy)())?;
         require(holds(self.program, old) && holds(&candidate, new))?;
         require(old.release.precedes(&new.release)? && *expires > now())?;
         let launch = self.expect(&new.release)?;
-        let before = match install::swap(&candidate, self.program) {
-            Ok(before) => before.ok_or(Failure::Invalid)?,
-            Err(error) => {
-                if self.restart {
-                    self.expect(&old.release)?;
-                    (self.start)();
-                }
-                return Err(error.into());
-            }
-        };
+        let before = install::swap(&candidate, self.program)?.ok_or(Failure::Invalid)?;
+        Ok((launch, before))
+    }
+
+    /// Starts the new program, and puts the old one back if it does not run.
+    fn started(&self, launch: &Launch, before: &Path) -> Result<bool> {
+        let Ticket { old, new, .. } = self.ticket;
         if !self.restart {
             return Ok(true);
         }
         let session = self.stage.join("relaunch.toml");
         let windows = read_regular(&session, 1 << 20).ok();
         (self.start)();
-        if (self.healthy)(&launch) {
+        // One that is slow but runs keeps its place.
+        if (self.healthy)(launch) || (self.busy)() {
             return Ok(true);
         }
-        // One that is slow but runs keeps its place.
-        require(holds(self.program, new) && holds(&before, old) && !(self.busy)())?;
+        require(holds(self.program, new) && holds(before, old))?;
         atomic::write(&self.root()?.join(blocked(&new.release)), b"")?;
         if let Some(windows) = windows.filter(|_| !session.exists()) {
             atomic::write_create_new(&session, &windows)?;
         }
         self.expect(&old.release)?;
-        install::swap(&before, self.program)?;
+        install::swap(before, self.program)?;
         (self.start)();
         Ok(false)
     }
@@ -493,7 +502,8 @@ pub fn run(words: &[std::ffi::OsString]) -> Result<()> {
     let root = stage.parent().ok_or(Failure::Invalid)?;
     let _lock = prev_store::catalog_lock(&root.join("install"))?;
     require(install::program().is_ok_and(|usual| prev_windows::files::same(&usual, program)))?;
-    require(cove.is_none_or(|cove| cove.ended(Duration::from_secs(60))))?;
+    // Long, as one that still writes would leave no Cove open when it ends.
+    require(cove.is_none_or(|cove| cove.ended(Duration::from_secs(600))))?;
     let done = Exchange {
         program,
         stage,

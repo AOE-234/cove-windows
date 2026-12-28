@@ -86,20 +86,15 @@ impl State {
                 self.finish_hsv(commit)
             }
             Action::HexChanged(draft) => {
-                self.hex_draft = draft.clone();
-                if let Some(rgb) = parse_hex(&draft) {
-                    self.hex_invalid = false;
-                    let (h, s, v) = rgb_to_hsv(rgb);
-                    if s > 0.001 {
-                        self.hue = h;
-                    }
-                    self.sat = s;
-                    self.val = v;
+                let outcome = if let Some(rgb) = parse_hex(&draft) {
+                    self.set_rgb(rgb);
                     Outcome::Preview(rgb)
                 } else {
                     self.hex_invalid = !draft.trim().is_empty();
                     Outcome::None
-                }
+                };
+                self.hex_draft = draft;
+                outcome
             }
             Action::HexSubmitted => {
                 if let Some(rgb) = parse_hex(&self.hex_draft) {

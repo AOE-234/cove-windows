@@ -2,28 +2,8 @@ use super::*;
 
 impl Prev {
     pub fn update_inner(&mut self, message: Message) -> Task<Message> {
-        // Recording takes precedence over Tab traversal, Escape, the Start
-        // list and menu commands, including events already queued.
-        if let Some(owner) = self.shortcut_editor.active() {
-            match &message {
-                Message::Key(id, key, modifiers) if *id == owner => {
-                    return self.record_shortcut(key.clone(), *modifiers);
-                }
-                Message::EscapeCaptured(id) if *id == owner => {
-                    self.shortcut_editor.cancel();
-                    return Task::none();
-                }
-                Message::External(External::Menu(_)) => return Task::none(),
-                Message::WindowUnfocused(id)
-                | Message::WindowClosed(id)
-                | Message::CloseSettings(id)
-                    if *id == owner =>
-                {
-                    self.shortcut_editor.cancel()
-                }
-                Message::SettingsTab(_) => self.shortcut_editor.cancel(),
-                _ => {}
-            }
+        if let Some(task) = self.record_shortcut_event(&message) {
+            return task;
         }
         // The worker can acknowledge a queued grade before the final
         // write fails. Keep the recovery copy's fields and undo up to date.
@@ -624,6 +604,12 @@ impl Prev {
                 self.on_markdown_renamed(id, from, result)
             }
             Message::Markdown(id, message) => self.on_markdown_message(id, message),
+            Message::MarkdownOutputFinished(id) => {
+                if let Some(doc) = self.document_mut(id) {
+                    doc.markdown_outputs = doc.markdown_outputs.saturating_sub(1);
+                }
+                Task::none()
+            }
             Message::SystemTheme(mode) => self.on_system_theme(mode),
             Message::SystemAccent(accent) => {
                 self.system_accent =

@@ -15,9 +15,10 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    ApplicationDestinations, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
-    FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FOLDERID_Programs, FOLDERID_UserProgramFiles,
-    FileOperation, IApplicationDestinations, IFileOperation, IFileOperationProgressSink,
+    ApplicationDestinations, COPYENGINE_E_SHARING_VIOLATION_SRC, COPYENGINE_E_USER_CANCELLED,
+    FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FOFX_EARLYFAILURE,
+    FOFX_RECYCLEONDELETE, FOLDERID_Programs, FOLDERID_UserProgramFiles, FileOperation,
+    IApplicationDestinations, IFileOperation, IFileOperationProgressSink,
     IFileOperationProgressSink_Impl, ILCreateFromPathW, ILFree, IShellItem, IShellItemImageFactory,
     IShellLinkW, KF_FLAG_CREATE, SHARD_PATHW, SHAddToRecentDocs, SHCreateItemFromParsingName,
     SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
@@ -230,9 +231,18 @@ pub(crate) fn item(path: &Path) -> io::Result<IShellItem> {
     unsafe { SHCreateItemFromParsingName(name.as_ptr(), None) }.map_err(io_error)
 }
 
-type Outcome = Arc<Mutex<(Option<PathBuf>, Option<HRESULT>)>>;
+/// What became of the file.
+#[derive(Default)]
+struct Heard {
+    /// Where it is in the Recycle Bin.
+    landed: Option<PathBuf>,
+    result: Option<HRESULT>,
+    /// There is no Recycle Bin to take it.
+    no_bin: bool,
+}
 
-/// Hears what became of the file: where it landed in the Recycle Bin.
+type Outcome = Arc<Mutex<Heard>>;
+
 #[implement(IFileOperationProgressSink)]
 struct Sink(Outcome);
 
@@ -301,7 +311,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     fn PreDeleteItem(&self, flags: u32, _: Ref<IShellItem>) -> windows::core::Result<()> {
         const TSF_DELETE_RECYCLE_IF_POSSIBLE: u32 = 0x80;
         if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE == 0 {
-            self.0.lock().unwrap().1 = Some(E_ABORT);
+            self.0.lock().unwrap().no_bin = true;
             return Err(E_ABORT.into());
         }
         Ok(())
@@ -314,8 +324,8 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         landed: Ref<IShellItem>,
     ) -> windows::core::Result<()> {
         let mut outcome = self.0.lock().unwrap();
-        outcome.0 = landed.as_ref().and_then(path_of);
-        outcome.1.get_or_insert(result);
+        outcome.landed = landed.as_ref().and_then(path_of);
+        outcome.result = Some(result);
         Ok(())
     }
     fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> windows::core::Result<()> {
@@ -355,7 +365,7 @@ pub fn recycle(path: &Path) -> io::Result<Option<PathBuf>> {
     let item = item(path)?;
     let outcome = Outcome::default();
     // SAFETY: ordinary COM calls on objects this function owns.
-    let done = unsafe {
+    let (done, kept) = unsafe {
         let operation: IFileOperation =
             CoCreateInstance(&FileOperation, None, CLSCTX_ALL).map_err(io_error)?;
         operation
@@ -374,22 +384,36 @@ pub fn recycle(path: &Path) -> io::Result<Option<PathBuf>> {
         }
         let sink: IFileOperationProgressSink = Sink(outcome.clone()).into();
         operation.DeleteItem(&item, &sink).map_err(io_error)?;
-        operation.PerformOperations()
+        let done = operation.PerformOperations();
+        let kept = operation.GetAnyOperationsAborted();
+        (done, kept.is_ok_and(|kept| kept.as_bool()))
     };
-    let (landed, result) = std::mem::take(&mut *outcome.lock().unwrap());
-    if result == Some(E_ABORT) {
+    let heard = std::mem::take(&mut *outcome.lock().unwrap());
+    if heard.no_bin {
         return Err(io::Error::other(
             "the Recycle Bin is off, or this drive has none, so the file would be gone for good",
         ));
     }
+    // The reader said No to Windows' question, or Windows stopped by itself.
+    if kept {
+        let no = [E_ABORT, COPYENGINE_E_USER_CANCELLED];
+        let why = heard.result.filter(|why| why.is_err() && !no.contains(why));
+        return Err(match why {
+            None => io::Error::other("left where it is"),
+            Some(COPYENGINE_E_SHARING_VIOLATION_SRC) => {
+                io::Error::other("another program has it open")
+            }
+            Some(why) => io_error(why.into()),
+        });
+    }
     done.map_err(io_error)?;
-    if let Some(result) = result {
+    if let Some(result) = heard.result {
         result.ok().map_err(io_error)?;
     }
     if path.symlink_metadata().is_ok() {
         return Err(io::Error::other("Windows left the file where it was"));
     }
-    Ok(landed)
+    Ok(heard.landed)
 }
 
 #[cfg(test)]
@@ -423,6 +447,20 @@ mod tests {
                 let _ = std::fs::remove_file(landed.with_file_name(name.replacen("$R", "$I", 1)));
             }
         }
+    }
+
+    #[test]
+    fn a_file_another_program_holds_stays_and_says_why() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("held.pdf");
+        std::fs::write(&path, "graded").unwrap();
+        let mut reading = std::fs::OpenOptions::new();
+        let held = reading.read(true).share_mode(1).open(&path).unwrap();
+        let said = recycle(&path).unwrap_err().to_string();
+        assert!(!said.is_empty() && said != "left where it is", "{said}");
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), b"graded");
     }
 
     #[test]

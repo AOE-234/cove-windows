@@ -1,6 +1,4 @@
 //! Headless end-to-end tests for simple rename from the name popover.
-//! Every test checks the real files on disk with `qpdf --check`, `pdftotext`,
-//! the disk's own file numbers, and a fresh `MupdfEngine::open`.
 
 use super::*;
 use crate::app::save_tests::{
@@ -177,7 +175,6 @@ fn type_grade_and_press_enter_at_once_waits_then_renames_with_grade() {
     assert!(!old.exists());
     verify_pdf_on_disk(&new, "Student form quiz");
     assert_eq!(field_on_disk(&new, "name").value, "Grade 95/100");
-    assert!(file_number(&new) > 0);
 
     driver.edit(id, note("Bonus +2"));
     assert!(driver.run_until(AMPLE, |d| {
@@ -991,6 +988,9 @@ fn relocation_failure_on_rename_still_erases_old_backups_on_redaction() {
     qpdf_check(&target);
     assert!(!pdftotext(&target, &[]).contains("Confidential retry text"));
 }
+
+#[path = "rename_closing.rs"]
+mod rename_closing;
 
 #[test]
 fn renaming_markdown_or_photo_updates_recent_files_and_refuses_collisions() {

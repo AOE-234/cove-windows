@@ -388,7 +388,6 @@ image-saving-stopped = η αποθήκευση διακόπηκε
 image-markup-stopped = η σήμανση διακόπηκε
 image-no-version-store = Δεν υπάρχει θέση για τη διατήρηση εκδόσεων
 image-revert-failed = Δεν ήταν δυνατή η επαναφορά: { $error }
-image-read-failed = Δεν ήταν δυνατή η ανάγνωση του { $path }: { $error }
 image-keep-original-failed = Δεν ήταν δυνατή η διατήρηση της αρχικής έκδοσης: { $error }
 image-save-failed = Δεν ήταν δυνατή η αποθήκευση του { $path }: { $error }
 image-markup-start-failed = Δεν ήταν δυνατή η έναρξη της σήμανσης: { $error }

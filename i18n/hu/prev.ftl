@@ -388,7 +388,6 @@ image-saving-stopped = a mentés leállt
 image-markup-stopped = a jelölés leállt
 image-no-version-store = Nincs hely a változatok tárolására
 image-revert-failed = Nem sikerült visszaállítani: { $error }
-image-read-failed = Nem sikerült beolvasni a fájlt ({ $path }): { $error }
 image-keep-original-failed = Nem sikerült megtartani az eredeti változatot: { $error }
 image-save-failed = Nem sikerült menteni a fájlt ({ $path }): { $error }
 image-markup-start-failed = Nem sikerült elindítani a jelölést: { $error }

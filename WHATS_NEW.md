@@ -1,3 +1,30 @@
+## Cove 0.14.34
+
+### Improvements
+
+- **Export Clean Copy is in Page Tools too.** The menu also says Copy Page or Copy Pages, depending on how many pages you picked.
+- **Paste a photo you copied in File Explorer.** Paste is now offered in the menu as well, not only with Ctrl+V.
+- **Large pages export as pictures.** Pages such as 11 x 17 inches no longer stop an export at 600 dpi. If one page is too large, Cove names it.
+- **Notes that cannot be saved.** If a Markdown note cannot be saved, Cove offers to save a copy in another folder.
+- **Export is clearer about redaction.** It now says that what lies under redaction marks you haven't applied yet stays visible.
+
+### Bug fixes
+
+- **Marks drawn while a window closes are not lost.** If you drew on a photo or SVG drawing while its window or tab was closing, those marks could go without a question. Now Cove asks about them too.
+- **Closing waits until your files are done.** Cove finishes exports, copies and renames before a window closes or Cove quits. If an export fails, the window stays open and says why. If Combine Files fails after you closed its window, another window tells you.
+- **Split View tells you about both files.** If the file on the side you are not using cannot be saved, Cove now says so. The divider also follows the pointer after you open a PDF into the empty side.
+- **Renamed files keep their type.** Leave out .md, .jpg or .svg when you rename a note, photo or drawing, and Cove adds it back. Earlier versions in Revert To also follow the new name if they could not be moved at once.
+- **A space you type stays in the field.** After you used a button with the keyboard and clicked into a field, a space could press that button again. In a photo's details that could remove its location.
+- **Delete leaves your mark alone while a menu is open.** With a menu open in Notes or Bookmarks, Delete no longer removes the mark selected on the page.
+- **Very old dates no longer close Cove.** A PDF or photo dated before 1601 could close Cove when its details were shown.
+- **Photo details are kept and shown.** A photo with a damaged color profile can be saved again. Keywords and places that Cove missed in some photos now appear.
+- **Share reaches the program you chose.** Click elsewhere while the file is still being saved, and it is handed over all the same.
+- **Opening a file just as Cove quits works far more often.** Before, the file could go unopened. Now a new Cove opens it.
+- **Menus behave.** They open where there is more room and close when you go to another program. Names of buttons no longer show over an open menu, and a key stops the glide of the mouse wheel.
+- **Selected words stay selected.** In Markdown, right-click the small bar beside them, and Copy is there. Turning a picture keeps your place in Find.
+- **Setup says when an older Cove is still open.** Close that one and open Cove again to use the new version.
+- **Copies made for sharing go sooner.** Cove removes them once they are a day old, the next time you share or start Cove.
+
 ## Cove 0.14.33
 
 ### Bug fixes

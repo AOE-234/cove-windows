@@ -200,7 +200,7 @@ pub fn read(file: &[u8]) -> Details {
         None => crate::xmp::extract(file),
     };
     if let Some(packet) = packet
-        && let Ok(text) = std::str::from_utf8(&packet)
+        && let Ok(text) = packet_text(&packet)
         && let Ok(document) = roxmltree::Document::parse(text)
     {
         details.keywords = xmp_list(&document, "subject");
@@ -214,7 +214,7 @@ pub fn read(file: &[u8]) -> Details {
     if details.location.is_none()
         && let Some(image) = image
         && let Ok(further) = crate::xmp::further_on(&image)
-        && let Ok(text) = str::from_utf8(&further)
+        && let Ok(text) = packet_text(&further)
         && let Ok(document) = roxmltree::Document::parse(text)
     {
         details.location = xmp_location(&document);
@@ -226,7 +226,7 @@ pub fn read(file: &[u8]) -> Details {
         let plain = crate::xmp::heif_packets(file);
         let plain = plain.into_iter().filter_map(|at| file.get(at));
         details.location = nested.chain(plain).find_map(|packet| {
-            let text = std::str::from_utf8(packet).ok()?.trim_end_matches('\0');
+            let text = packet_text(packet).ok()?;
             xmp_location(&roxmltree::Document::parse(text).ok()?)
         });
     }
@@ -435,12 +435,15 @@ fn remove_heif_location(mut file: Vec<u8>) -> Result<Vec<u8>, MetadataError> {
     Ok(file)
 }
 
+fn packet_text(packet: &[u8]) -> Result<&str, std::str::Utf8Error> {
+    std::str::from_utf8(packet).map(|s| s.trim_end_matches('\0'))
+}
+
 /// The packet without its GPS properties, if it has any. A packet that
 /// cannot be read is an error: it may still say where the photo was taken.
 fn without_location(packet: &[u8]) -> Result<Option<String>, MetadataError> {
     let malformed = || MetadataError::RemoveLocation(crate::exif_edit::ExifError);
-    let text = std::str::from_utf8(packet).map_err(|_| malformed())?;
-    let text = text.trim_end_matches('\0');
+    let text = packet_text(packet).map_err(|_| malformed())?;
     let cleaned =
         remove_properties(text, EXIF_NS, |name| name.starts_with("GPS")).ok_or_else(malformed)?;
     Ok((cleaned != text).then_some(cleaned))
@@ -542,10 +545,7 @@ pub fn set_description_and_keywords(
 /// The file's packet, or a new one, with `elements`. `None` if unreadable.
 fn packet_with(image: &DynImage, elements: &str) -> Option<String> {
     match crate::xmp::checked_packet(image).ok()? {
-        Some(existing) => {
-            let text = std::str::from_utf8(&existing).ok()?;
-            update_packet(text.trim_end_matches('\0'), elements)
-        }
+        Some(existing) => update_packet(packet_text(&existing).ok()?, elements),
         None => Some(new_packet(elements)),
     }
 }

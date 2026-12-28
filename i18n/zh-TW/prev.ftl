@@ -364,7 +364,6 @@ image-saving-stopped = 儲存已中斷
 image-markup-stopped = 標示已中斷
 image-no-version-store = 沒有可保留版本的位置
 image-revert-failed = 無法回復：{ $error }
-image-read-failed = 無法讀取 { $path }：{ $error }
 image-keep-original-failed = 無法保留原始版本：{ $error }
 image-save-failed = 無法儲存 { $path }：{ $error }
 image-markup-start-failed = 無法開始標示：{ $error }

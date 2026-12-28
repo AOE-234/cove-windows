@@ -53,7 +53,11 @@ pub fn catalog_lock(path: &std::path::Path) -> io::Result<StoreLock> {
     // Other Cove processes hold the lock only across a single merge, which a
     // slow disk and several in a row draw out. A window waits here only to
     // close and to clear a list.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    lock_file_within(file, std::time::Duration::from_secs(2))
+}
+
+fn lock_file_within(file: std::fs::File, wait: std::time::Duration) -> io::Result<StoreLock> {
+    let deadline = std::time::Instant::now() + wait;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(StoreLock(file)),
@@ -97,6 +101,9 @@ fn writes(path: &std::path::Path) -> usize {
 
 #[cfg(test)]
 mod real_folder_tests;
+
+#[cfg(test)]
+mod read_back_tests;
 
 #[cfg(test)]
 mod lock_tests {

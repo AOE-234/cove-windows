@@ -3,17 +3,10 @@
 
 use super::*;
 
-fn settings_labels(app: &mut App) -> Vec<String> {
-    laid_out_labels(app)
-        .into_iter()
-        .map(|(text, _)| text)
-        .collect()
-}
-
 #[test]
 fn reading_shows_default_paper_and_tucks_the_pdf_layout_behind_more() {
     let mut app = open_settings_tab(start_app(960., false), settings_view::SettingsTab::Reading);
-    let shown = settings_labels(&mut app);
+    let shown = every_label(&mut app);
     for label in ["Default Paper", "Original", "Night", "Hearth", "More…"] {
         assert!(
             shown.iter().any(|t| t == label),
@@ -23,7 +16,7 @@ fn reading_shows_default_paper_and_tucks_the_pdf_layout_behind_more() {
     assert!(!shown.iter().any(|t| t == "PDF Page Layout"));
     app.send(Message::MoreReadingOptions(true));
     app.settle(vec![]);
-    let shown = settings_labels(&mut app);
+    let shown = every_label(&mut app);
     for label in ["PDF Page Layout", "One Page", "Two Pages", "Fewer Options"] {
         assert!(
             shown.iter().any(|t| t == label),
@@ -33,7 +26,7 @@ fn reading_shows_default_paper_and_tucks_the_pdf_layout_behind_more() {
     let mut storage =
         open_settings_tab(start_app(960., false), settings_view::SettingsTab::Storage);
     assert!(
-        settings_labels(&mut storage)
+        every_label(&mut storage)
             .iter()
             .any(|t| *t == "Show in File Explorer")
     );

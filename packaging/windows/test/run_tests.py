@@ -127,14 +127,23 @@ def main() -> int:
     entries = [e for e in json.loads((root / "tests.json").read_text()) if re.search(only, e["name"])]
     for entry in entries:
         os.makedirs(entry["cwd"], exist_ok=True)
+    names = sys.argv[5].split("|") if len(sys.argv) > 5 and sys.argv[5] else []
+    # Asked of every part's programs: a name may well have no test in this part.
+    unknown = [name for name in names if not any(named([name], e, root) for e in entries)]
+    if unknown or not entries:
+        print(f"NOTHING TO RUN for {unknown or only}")
+        return 1
     if len(sys.argv) > 4 and sys.argv[4]:
         if sys.argv[4] not in ("rest", "pdf", "ui"):
             raise ValueError("Unknown test group")
         parts = {"pdf": r"prev-pdf(?!-ui)", "ui": r"prev-app-ui_invariants"}
         fits = next((part for part in parts if part == sys.argv[4]), None)
         entries = [e for e in entries if next((part for part, name in parts.items() if re.match(name, e["name"])), None) == fits]
-    if len(sys.argv) > 5 and sys.argv[5]:
-        entries = [found for e in entries if (found := named(sys.argv[5].split("|"), e, root))]
+    if names:
+        entries = [found for e in entries if (found := named(names, e, root))]
+        if not entries:
+            print("none of these tests is in this part")
+            return 0
     cores = os.cpu_count() or 4
     small = [e for e in entries if not e["heavy"]]
     heavy = [e for e in entries if e["heavy"]]
@@ -164,7 +173,7 @@ def main() -> int:
     lines += [f"UNFINISHED {r['name']}: {t}" for r in results for t in r["unfinished"]]
     print("\n".join(lines))
     (out / "summary.txt").write_text("\n".join(lines) + "\n", "utf-8")
-    return 1 if failures else 0
+    return 1 if failures or not passed else 0
 
 
 if __name__ == "__main__":

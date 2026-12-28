@@ -391,7 +391,6 @@ image-saving-stopped = kuhifadhi kumesimama
 image-markup-stopped = uwekaji alama umesimama
 image-no-version-store = Hakuna mahali pa kuhifadhi matoleo
 image-revert-failed = Imeshindwa kurejesha: { $error }
-image-read-failed = Imeshindwa kusoma { $path }: { $error }
 image-keep-original-failed = Imeshindwa kuhifadhi toleo asili: { $error }
 image-save-failed = Imeshindwa kuhifadhi { $path }: { $error }
 image-markup-start-failed = Imeshindwa kuanzisha uwekaji alama: { $error }

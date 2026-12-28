@@ -673,6 +673,11 @@ pub(crate) fn set_field(
             widget.update()?;
         }
     }
+    let drawn_before = *all_drawn;
     super::forms::refresh_fields(document, page, &widgets, &pages, all_drawn)?;
+    // NeedAppearances redraws even unrelated answers on the first edit.
+    if !drawn_before && *all_drawn {
+        return Ok((0..document.page_count()? as usize).collect());
+    }
     Ok(pages)
 }

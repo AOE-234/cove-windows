@@ -2,7 +2,7 @@
 //! dates, and the labeled sections they are drawn in.
 
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::{column, row};
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike};
@@ -221,12 +221,23 @@ fn size_in(width: f32, height: f32, metric: bool) -> String {
     }
 }
 
+/// `at` as Windows holds a time. It has none before 1601.
+fn system_time(at: DateTime<impl TimeZone>) -> Option<SystemTime> {
+    let seconds = Duration::from_secs(at.timestamp().unsigned_abs());
+    if at.timestamp() < 0 {
+        SystemTime::UNIX_EPOCH.checked_sub(seconds)
+    } else {
+        SystemTime::UNIX_EPOCH.checked_add(seconds)
+    }
+}
+
 /// When a photo was taken, `YYYY-MM-DD HH:MM:SS` where it was, as a readable
 /// date and time. Other text is shown as it is.
 pub fn photo_date(raw: &str) -> String {
     NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S")
         .ok()
         .and_then(|taken| Local.from_local_datetime(&taken).earliest())
+        .and_then(system_time)
         .map_or_else(|| raw.to_owned(), date_and_time)
 }
 
@@ -263,17 +274,17 @@ pub fn pdf_date(raw: &str) -> String {
         }
         _ => None,
     };
-    let when = |naive: NaiveDateTime| match offset
+    let when = match offset
         .and_then(chrono::FixedOffset::east_opt)
         .and_then(|zone| zone.from_local_datetime(&naive).single())
     {
-        Some(time) => Some(date_and_time(time)),
+        Some(time) => system_time(time),
         None => Local
             .from_local_datetime(&naive)
             .earliest()
-            .map(date_and_time),
+            .and_then(system_time),
     };
-    when(naive).unwrap_or_else(|| raw.to_owned())
+    when.map_or_else(|| raw.to_owned(), date_and_time)
 }
 
 /// Sections of facts, as the inspectors show them: a heading, then each
@@ -343,6 +354,17 @@ mod tests {
         assert_eq!(pdf_date("D:20240315143000+02'00'"), at(12));
         assert!(pdf_date("D:2024").contains("2024"));
         assert_eq!(pdf_date("sometime"), "sometime");
+    }
+
+    #[test]
+    fn dates_windows_cannot_hold_are_shown_as_they_stand() {
+        let first = chrono::Utc.with_ymd_and_hms(1, 1, 1, 0, 0, 0).unwrap();
+        assert_eq!(system_time(first), None);
+        for raw in ["D:00010101000000Z", "D:00010101000000", "D:16001231"] {
+            assert_eq!(pdf_date(raw), raw);
+        }
+        assert_eq!(photo_date("0001-01-01 00:00:00"), "0001-01-01 00:00:00");
+        assert!(pdf_date("D:19550315143000Z").contains("1955"));
     }
 
     #[test]

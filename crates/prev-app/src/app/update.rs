@@ -68,9 +68,35 @@ impl Prev {
             }
             self.folder_saved(path);
         }
+        let export_error = match &message {
+            Message::Pdf(
+                doc,
+                pdf_window::Message::Export(pdf_window::ExportMessage::Done(Err(_))),
+            )
+            | Message::Image(
+                doc,
+                image_window::Message::Exported(_, _, Err(_))
+                | image_window::Message::MarkupExported(_, _, _, Err(_)),
+            )
+            | Message::Markdown(
+                doc,
+                markdown::Message::Exported(Err(_))
+                | markdown::Message::SaveAsCopyFinished(markdown::edit::SaveCopyOutcome::Failed(_)),
+            ) if self.closing.contains_key(doc) || self.quit_wanted() => Some(*doc),
+            _ => None,
+        };
         let mut message = message;
         let view = self.check_session_load(&mut message);
         let task = self.update_inner(message);
+        let task = if let Some(doc) = export_error {
+            self.stop_closing(doc);
+            if self.quit_wanted() {
+                self.cancel_quit();
+            }
+            Task::batch([task, self.focus_doc(doc)])
+        } else {
+            task
+        };
         let task = if let Some((doc, view)) = view {
             Task::batch([task, self.restore_session_view(doc, view)])
         } else {
@@ -188,14 +214,9 @@ impl Prev {
                 .active_tab()
                 .content
                 .share_path(self.keyboard_layer(id, window) != KeyboardLayer::Reader)?;
-            // Asked after every message, which cannot wait for a server that
-            // has gone. Sharing looks at the file again.
-            let status = if prev_windows::files::own_disk(path) {
-                document.share_status()
-            } else {
-                document.held_share_status()
-            };
-            Some((window.surface?, path, status))
+            // Asked after every message, so without a look at the disk.
+            // Sharing looks at the file again.
+            Some((window.surface?, path, document.held_share_status()))
         }));
         for window in self.windows.values_mut() {
             if let Some(surface) = window.surface {
@@ -329,5 +350,32 @@ impl Prev {
             }
             document.dismiss_notice(notice);
         }
+    }
+}
+
+impl Prev {
+    pub(super) fn record_shortcut_event(&mut self, message: &Message) -> Option<Task<Message>> {
+        if let Some(owner) = self.shortcut_editor.active() {
+            match message {
+                Message::Key(id, key, modifiers) if *id == owner => {
+                    return Some(self.record_shortcut(key.clone(), *modifiers));
+                }
+                Message::EscapeCaptured(id) if *id == owner => {
+                    self.shortcut_editor.cancel();
+                    return Some(Task::none());
+                }
+                Message::External(External::Menu(_)) => return Some(Task::none()),
+                Message::WindowUnfocused(id)
+                | Message::WindowClosed(id)
+                | Message::CloseSettings(id)
+                    if *id == owner =>
+                {
+                    self.shortcut_editor.cancel()
+                }
+                Message::SettingsTab(_) => self.shortcut_editor.cancel(),
+                _ => {}
+            }
+        }
+        None
     }
 }

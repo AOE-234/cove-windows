@@ -108,34 +108,6 @@ impl ImageWindow {
         }
     }
 
-    pub(super) fn on_toggle_panel(&mut self, panel: Panel) -> Task<Message> {
-        let edits = matches!(panel, Panel::AdjustSize | Panel::AdjustColor);
-        if edits && self.panel != Some(panel) && !self.editable() {
-            return Task::none();
-        }
-        self.panel = if self.panel == Some(panel) {
-            None
-        } else {
-            Some(panel)
-        };
-        match self.panel {
-            Some(Panel::AdjustColor) => {
-                self.color = self
-                    .shown()
-                    .and_then(|shown| shown.editor.as_ref())
-                    .map_or_else(ColorAdjust::default, |editor| editor.stack.current_color());
-                Task::none()
-            }
-            Some(Panel::AdjustSize) => {
-                let (width, height) = self.items[self.current].size.unwrap_or((0, 0));
-                self.size_input = (width.to_string(), height.to_string());
-                Task::none()
-            }
-            Some(Panel::Inspector) => self.refresh_inspector(),
-            None => Task::none(),
-        }
-    }
-
     pub(super) fn on_version_restored(
         &mut self,
         index: usize,
@@ -352,6 +324,10 @@ impl ImageWindow {
                 {
                     return Task::none();
                 }
+                if !prev_image::decode::frame_fits(width, height) {
+                    self.notice = Some(crate::fl!("error-image-too-large"));
+                    return Task::none();
+                }
                 push(editor, Operation::Resize { width, height })
             }
         };
@@ -394,6 +370,9 @@ impl ImageWindow {
         shown.turn_by(turns);
         self.items[index].size = Some(output);
         if is_current {
+            if output != size {
+                self.refresh_size_input();
+            }
             // Finer pixels, the same photo: it stays as large as it was.
             let grown = self.finer() / finer;
             let split = self.split_pane.as_mut().map(|pane| &mut pane.fit);
@@ -443,6 +422,9 @@ impl ImageWindow {
     }
 
     fn after_turn(&mut self, turns: u8, center: Option<(f32, (f32, f32))>) -> Task<Message> {
+        if turns != 0 && !self.chrome.search.hits.is_empty() {
+            self.chrome.search.after_turn = Some(self.chrome.search.current);
+        }
         if turns != 0
             && let Some((_, (x, y))) = center
         {

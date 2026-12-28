@@ -307,7 +307,10 @@ pub fn carry_metadata(original: &[u8], encoded: Vec<u8>) -> Vec<u8> {
     // just the colour description, never the layout of the original.
     let source = crate::xmp::open(Bytes::copy_from_slice(original));
     let profile = if let Some(source) = &source {
-        source.icc_profile()
+        let truncated = matches!(source, DynImage::Jpeg(jpeg) if jpeg.segments().iter().any(|s|
+            s.marker() == img_parts::jpeg::markers::APP2
+                && s.contents().strip_prefix(b"ICC_PROFILE\0").is_some_and(|part| part.len() < 2)));
+        (!truncated).then(|| source.icc_profile()).flatten()
     } else if original.starts_with(b"BM") {
         bmp_profile(original).map(Bytes::copy_from_slice)
     } else {
@@ -368,6 +371,7 @@ pub fn carry_metadata(original: &[u8], encoded: Vec<u8>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    mod jpeg;
     use super::*;
     use crate::decode::decode;
     use image::RgbaImage;
@@ -416,25 +420,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn jpeg_is_close_and_flattens_alpha() {
-        let mut transparent = frame();
-        transparent
-            .pixels
-            .iter_mut()
-            .skip(3)
-            .step_by(4)
-            .for_each(|alpha| *alpha = 0);
-        let bytes = encode(&transparent, SaveFormat::Jpeg { quality: 95 }).unwrap();
-        let decoded = decode(&bytes, ImageFormat::Jpeg).unwrap();
-        assert!(
-            decoded.frames[0].pixels[..3]
-                .iter()
-                .all(|channel| *channel > 240),
-            "transparent becomes white"
-        );
-    }
-
     /// A photo is encoded in strips on several cores. It must decode to the
     /// very pixels one pass gives, in every decoder Cove meets, and keep its
     /// metadata when that is carried over.
@@ -478,16 +463,6 @@ mod tests {
             image.to_pixmap().unwrap().samples().to_vec()
         };
         assert!(mupdf(&strips) == mupdf(&whole));
-    }
-
-    #[test]
-    fn jpeg_preserves_opaque_neighbors_of_translucent_pixels() {
-        let mut photo = frame();
-        photo.pixels[..8].copy_from_slice(&[255, 0, 0, 128, 50, 60, 70, 255]);
-        let format = SaveFormat::Jpeg { quality: 85 };
-        let actual = encode_with_matte(&photo, format, [0, 0, 255]).unwrap();
-        photo.pixels[..4].copy_from_slice(&[128, 0, 127, 255]);
-        assert_eq!(actual, encode(&photo, format).unwrap());
     }
 
     #[test]

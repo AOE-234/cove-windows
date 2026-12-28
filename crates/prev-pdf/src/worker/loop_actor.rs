@@ -157,7 +157,7 @@ impl DocumentThread {
         self.displays
             .retain(|p, _| *p != page && !other_pages.contains(p));
         self.recent.retain(|p| self.displays.contains_key(p));
-        let words = words::lock(&self.words).after(&edit, page);
+        let words = words::lock(&self.words).after(page, &other_pages);
         self.words = words;
         Ok(Edited {
             other_pages,

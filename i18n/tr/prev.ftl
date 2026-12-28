@@ -388,7 +388,6 @@ image-saving-stopped = kaydetme durdu
 image-markup-stopped = işaretleme durdu
 image-no-version-store = Sürümlerin saklanacağı bir yer yok
 image-revert-failed = Geri döndürülemedi: { $error }
-image-read-failed = { $path } okunamadı: { $error }
 image-keep-original-failed = Orijinal sürüm saklanamadı: { $error }
 image-save-failed = { $path } kaydedilemedi: { $error }
 image-markup-start-failed = İşaretleme başlatılamadı: { $error }

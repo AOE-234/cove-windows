@@ -1,6 +1,7 @@
 //! Copies of shared files for programs that read them when it suits them:
 //! an email still being written, a paste long after Cove has closed. Each is
-//! checked as it is made and stays for a day.
+//! checked as it is made and stays for a day at least: a later copy, or the
+//! next start of Cove, takes it away.
 
 use std::fs;
 use std::io;
@@ -32,6 +33,7 @@ fn make_in(place: &Path, path: &Path, known: &FileIdentity) -> io::Result<PathBu
             .open(&copy)
             .and_then(|copy| copy.set_modified(modified));
     }
+    tidy_in(place, KEPT);
     Ok(copy)
 }
 
@@ -85,5 +87,27 @@ mod tests {
         tidy_in(&place, Duration::ZERO);
         assert!(!place.exists());
         assert_eq!(fs::read_to_string(&path).unwrap(), "Omar: C");
+    }
+
+    #[test]
+    fn a_new_copy_takes_away_those_older_than_a_day() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        let folder = tempfile::tempdir().unwrap();
+        let place = folder.path().join("shared");
+        let path = folder.path().join("Quiz.pdf");
+        fs::write(&path, "Blue: A").unwrap();
+        let known = FileIdentity::of_path(&path).unwrap();
+        let [old, recent] = [(); 2].map(|()| make_in(&place, &path, &known).unwrap());
+        fs::File::options()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(old.parent().unwrap())
+            .unwrap()
+            .set_modified(SystemTime::now() - 2 * KEPT)
+            .unwrap();
+        let new = make_in(&place, &path, &known).unwrap();
+        assert!(!old.exists() && recent.exists() && new.exists());
     }
 }

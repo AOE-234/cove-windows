@@ -414,7 +414,6 @@ image-saving-stopped = збереження перервано
 image-markup-stopped = розмітку перервано
 image-no-version-store = Немає де зберігати версії
 image-revert-failed = Не вдалося повернути версію: { $error }
-image-read-failed = Не вдалося прочитати { $path }: { $error }
 image-keep-original-failed = Не вдалося зберегти початкову версію: { $error }
 image-save-failed = Не вдалося зберегти { $path }: { $error }
 image-markup-start-failed = Не вдалося запустити розмітку: { $error }

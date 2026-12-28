@@ -334,7 +334,7 @@ fn recents_panel<'a, M: Clone + 'a>(
 
     items = items.push(container(bar::rule()).padding([3, 0]));
 
-    let explorer_label = "Open from File Explorer…".to_owned();
+    let explorer_label = crate::fl!("menu-open-from-explorer");
     let shortcut = if target == OpenTarget::NewTab {
         crate::shortcuts::label(crate::shortcuts::Action::NewTab).unwrap_or_default()
     } else {

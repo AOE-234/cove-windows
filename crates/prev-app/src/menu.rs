@@ -339,7 +339,6 @@ const ACTIONS: &[(&str, Action)] = &[
     ("select-pages", Action::Page(PageAction::SelectAll)),
     ("delete-pages", Action::Page(PageAction::Delete)),
     ("redact", Action::Page(PageAction::Redact)),
-    ("compare-tabs", Action::CompareTabs),
     ("link-scrolling", Action::LinkScrolling),
     ("scroll-slow", Action::Reading(SPEEDS[0])),
     ("scroll-normal", Action::Reading(SPEEDS[1])),

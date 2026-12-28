@@ -156,7 +156,7 @@ impl PdfWindow {
     /// thread on open, save, or rename.
     pub fn disk_identity_matches(&self) -> bool {
         self.last_known_stamp
-            .is_some_and(|expected| super::saving::file_identity(&expected).seems_at(&self.path))
+            .is_some_and(|expected| crate::saving::pdf_file_identity(expected).seems_at(&self.path))
     }
 
     pub fn apply_renamed_path(

@@ -1,5 +1,7 @@
 use super::*;
+use prev::pdf::window::PaneAction::Resize;
 use prev_store::settings::SplitOrientation;
+use ui::resize::Drag;
 
 fn open_beside(app: &mut App, name: &str, first: bool, write: impl FnOnce(&Path)) -> DocId {
     let path = app._dir.path().join(name);
@@ -92,5 +94,87 @@ fn the_note_editor_turns_its_own_split_and_leaves_split_view_alone() {
     for to in [before.toggled(), before] {
         assert_eq!(press_direction(&mut app), to);
         assert_eq!(app.prev.menu_state().split_active, Some(Horizontal));
+    }
+}
+
+#[test]
+fn a_pdf_opened_into_a_pane_resizes_with_the_pointer() {
+    for orientation in [SplitOrientation::Vertical, SplitOrientation::Horizontal] {
+        for first in [false, true] {
+            let mut app = named_fixture(1120., "Key.pdf");
+            let owner = app.doc();
+            let set = pdf_window::Message::SetSplitOrientation(orientation);
+            app.send(Message::Pdf(owner, set));
+            let write = |path: &Path| numbered_packet(path, &[(530, 720); 4]);
+            let other = open_beside(&mut app, "Response.pdf", first, write);
+            let size = |app: &App| {
+                [owner, other].map(|doc| {
+                    let view = super::paired_pdfs::viewer(app, doc).view;
+                    match orientation {
+                        SplitOrientation::Vertical => view.width,
+                        SplitOrientation::Horizontal => view.height,
+                    }
+                })
+            };
+            let length: f32 = size(&app).iter().sum();
+            let step = length / 10.;
+            let mut ratio = |drag| {
+                app.send(Message::Pair(app.id, owner, other, Resize(drag)));
+                draw_only(&mut app, &reading_theme(false));
+                app.settle(vec![]);
+                let [a, b] = size(&app);
+                (if first { b } else { a }) / (a + b)
+            };
+            ratio(Drag::Started);
+            for (moved, want) in [(step, 0.6), (2. * step, 0.7), (0., 0.5)] {
+                let got = ratio(Drag::Moved(moved));
+                assert!((got - want).abs() < 0.01, "{first}: {got}, not {want}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_pane_beside_shows_why_its_file_was_not_saved() {
+    let why = "Couldn’t save edits. The disk is full.";
+    for kind in ["pdf", "md", "png"] {
+        let mut app = named_fixture(1240., "Key.pdf");
+        let other = open_beside(
+            &mut app,
+            &format!("Response.{kind}"),
+            false,
+            |path| match kind {
+                "pdf" => numbered_packet(path, &[(530, 720)]),
+                "md" => std::fs::write(path, "Notes").unwrap(),
+                _ => ImageFixture::rgba(path, 320, 240, [220, 140, 110, 255]),
+            },
+        );
+        let shown = format!("Right pane · {why}");
+        assert!(label_bounds(&mut app, &shown).is_none());
+        let fail = match kind {
+            "pdf" => {
+                app.prev
+                    .pdf_mut(other)
+                    .unwrap()
+                    .mark_save_failed_for_rename();
+                Message::Pdf(other, pdf_window::Message::Saved(9, 0, Err(why.into())))
+            }
+            "md" => Message::Markdown(
+                other,
+                prev::markdown::Message::SaveFinished(prev::markdown::edit::SaveOutcome::Failed(
+                    why.into(),
+                )),
+            ),
+            _ => Message::Image(other, image_window::Message::PrintFinished(Err(why.into()))),
+        };
+        app.send(fail);
+        draw_only(&mut app, &reading_theme(false));
+        let labels = laid_out_labels(&mut app);
+        assert!(
+            labels.iter().any(|(text, _)| text == &shown),
+            "{kind}: {labels:?}"
+        );
+        app.prev.expire_notice(other, why);
+        assert!(label_bounds(&mut app, &shown).is_none(), "{kind}");
     }
 }

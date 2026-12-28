@@ -48,6 +48,11 @@ pub fn detect(header: &[u8], extension: Option<&str>) -> Option<FileKind> {
     let has_raw_extension = extension.is_some_and(|ext| RAW_EXTENSIONS.contains(&ext));
 
     if let Some(format) = sniff_image(header) {
+        if format == ImageFormat::Bmp
+            && extension.is_some_and(|ext| MARKDOWN_EXTENSIONS.contains(&ext))
+        {
+            return Some(FileKind::Markdown);
+        }
         // Most camera RAW formats are TIFF containers, so trust the extension.
         if format == ImageFormat::Tiff && has_raw_extension {
             return Some(FileKind::Image(ImageFormat::Raw));
@@ -222,6 +227,9 @@ mod tests {
 
     #[test]
     fn extension_only_formats() {
+        for note in [b"BMI\n".as_slice(), b"BMR and BMI notes\n"] {
+            assert_eq!(detect(note, Some("md")), Some(FileKind::Markdown));
+        }
         assert_eq!(detect(b"# Title\n", Some("md")), Some(Markdown));
         assert_eq!(detect(b"# Title\n", Some("MARKDOWN")), Some(Markdown));
         for quoted in ["Starts with %PDF-1.7", "<svg width=\"10\">"] {

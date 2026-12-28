@@ -1,7 +1,6 @@
-//! Closing, quitting, exporting and sharing with edits not yet written,
-//! through the real app, headless: what each
-//! leaves in the file is checked by opening the file again.
+//! Reopen files after closing, quitting, exporting and sharing with pending edits.
 
+mod closing;
 mod grading;
 mod native_close;
 mod outputs;
@@ -1025,32 +1024,6 @@ fn print_and_link_replies_preserve_a_real_save_failure() {
     ] {
         d.send_pdf(doc, reply);
         assert_eq!(d.pdf(w).unwrap().notice(), Some(notice.as_str()));
-    }
-}
-
-/// Another app's file under the same name is never shared, whatever it holds.
-#[test]
-fn a_photo_or_note_replaced_by_another_app_is_not_shared() {
-    for markdown in [false, true] {
-        for replaced in [false, true] {
-            let (dir, mut path) = png_in_folder(40, 20);
-            let mut d = Driver::new();
-            let id = if markdown {
-                path = dir.path().join("essay.md");
-                std::fs::write(&path, "# Essay").unwrap();
-                d.open_markdown(&path, LIMIT).0
-            } else {
-                d.open(&path)
-            };
-            d.send(Message::WindowFocused(id));
-            let _ = prev::share::take_settled();
-            if replaced {
-                replace_on_disk(&path, b"another student's work");
-            }
-            d.send(Message::External(External::SaveForShare));
-            assert!(d.run_until(LIMIT, |d| d.prev.share_wait.is_none()));
-            assert_eq!(prev::share::take_settled(), Some(!replaced));
-        }
     }
 }
 

@@ -414,7 +414,6 @@ image-saving-stopped = сохранение прервано
 image-markup-stopped = разметка прервана
 image-no-version-store = Негде хранить версии
 image-revert-failed = Не удалось вернуть версию: { $error }
-image-read-failed = Не удалось прочитать { $path }: { $error }
 image-keep-original-failed = Не удалось сохранить исходную версию: { $error }
 image-save-failed = Не удалось сохранить { $path }: { $error }
 image-markup-start-failed = Не удалось запустить разметку: { $error }

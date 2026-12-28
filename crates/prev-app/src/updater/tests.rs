@@ -122,9 +122,12 @@ struct Bench {
     program: PathBuf,
     stage: PathBuf,
     ticket: Ticket,
-    /// Which version each start found in place, and who it was told to be.
-    starts: RefCell<Vec<(String, String)>>,
+    /// Which version each start found in place, who it was told to be, and
+    /// whether there were windows to reopen.
+    starts: RefCell<Vec<(String, String, bool)>>,
     runs: Cell<bool>,
+    /// The new Cove runs, but says so too late.
+    slow: bool,
 }
 
 impl Bench {
@@ -154,6 +157,7 @@ impl Bench {
             ticket,
             starts: RefCell::default(),
             runs: Cell::new(false),
+            slow: false,
         }
     }
 
@@ -170,10 +174,11 @@ impl Bench {
                 let told: Launch =
                     serde_json::from_slice(&std::fs::read(&launch).unwrap()).unwrap();
                 // Starting takes the windows to reopen.
-                let _ = std::fs::remove_file(self.stage.join("relaunch.toml"));
+                let windows = std::fs::remove_file(self.stage.join("relaunch.toml")).is_ok();
                 self.starts
                     .borrow_mut()
-                    .push((self.installed(), told.version));
+                    .push((self.installed(), told.version, windows));
+                self.runs.set(self.slow);
             },
             healthy: &|_| healthy,
         }
@@ -184,7 +189,7 @@ impl Bench {
         std::fs::read_to_string(&self.program).unwrap()
     }
 
-    fn starts(&self) -> Vec<(String, String)> {
+    fn starts(&self) -> Vec<(String, String, bool)> {
         self.starts.take()
     }
 }
@@ -194,7 +199,10 @@ fn a_new_cove_takes_the_place_of_the_old_and_starts() {
     let bench = Bench::new();
     assert_eq!(bench.perform(true, true), Ok(true));
     assert_eq!(bench.installed(), "new program");
-    assert_eq!(bench.starts(), [("new program".into(), "0.15.0".into())]);
+    assert_eq!(
+        bench.starts(),
+        [("new program".into(), "0.15.0".into(), true)]
+    );
     // After a plain Quit nothing starts by itself.
     let bench = Bench::new();
     assert_eq!(bench.perform(false, false), Ok(true));
@@ -208,11 +216,33 @@ fn a_new_cove_that_does_not_start_gives_way_to_the_old_one() {
     assert_eq!(bench.perform(true, false), Ok(false));
     assert_eq!(bench.installed(), "old program");
     let starts = bench.starts();
-    assert_eq!(starts[0], ("new program".into(), "0.15.0".into()));
-    assert_eq!(starts[1], ("old program".into(), "0.14.9".into()));
+    assert_eq!(starts[0], ("new program".into(), "0.15.0".into(), true));
+    assert_eq!(starts[1], ("old program".into(), "0.14.9".into(), true));
     // Its windows wait for the old one, and it is not offered again.
     let root = bench.root.path().join("Updates");
     assert!(root.join("blocked-0.15.0").exists());
+}
+
+#[test]
+fn a_new_cove_that_is_slow_to_start_counts_as_started() {
+    let mut bench = Bench::new();
+    bench.slow = true;
+    assert_eq!(bench.perform(true, false), Ok(true));
+    assert_eq!(bench.installed(), "new program");
+    assert_eq!(bench.starts().len(), 1);
+}
+
+#[test]
+fn an_update_that_came_too_late_gives_the_reader_the_old_cove_back() {
+    let mut bench = Bench::new();
+    bench.ticket.expires = 1;
+    assert_eq!(bench.perform(false, true), Err(Failure::Invalid));
+    assert!(bench.starts().is_empty(), "after a plain Quit");
+    assert_eq!(bench.perform(true, true), Err(Failure::Invalid));
+    assert_eq!(
+        bench.starts(),
+        [("old program".into(), "0.14.9".into(), true)]
+    );
 }
 
 #[test]
@@ -220,6 +250,7 @@ fn nothing_is_replaced_that_changed_or_still_runs() {
     let bench = Bench::new();
     bench.runs.set(true);
     assert_eq!(bench.perform(true, true), Err(Failure::Invalid));
+    assert!(bench.starts().is_empty(), "beside one that runs");
     bench.runs.set(false);
     std::fs::write(bench.stage.join(CANDIDATE), "other program").unwrap();
     assert_eq!(bench.perform(true, true), Err(Failure::Invalid));
@@ -227,7 +258,6 @@ fn nothing_is_replaced_that_changed_or_still_runs() {
     std::fs::write(&bench.program, "reinstalled since").unwrap();
     assert_eq!(bench.perform(true, true), Err(Failure::Invalid));
     assert_eq!(bench.installed(), "reinstalled since");
-    assert!(bench.starts().is_empty());
 }
 
 #[test]

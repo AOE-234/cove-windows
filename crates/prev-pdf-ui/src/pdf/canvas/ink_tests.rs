@@ -4,13 +4,13 @@ use super::*;
 use iced::advanced::renderer::Headless;
 use iced_runtime::user_interface::{Cache, State as UiState, UserInterface};
 
-struct Rig {
-    cache: Cache,
-    renderer: iced::Renderer,
+pub(super) struct Rig {
+    pub(super) cache: Cache,
+    pub(super) renderer: iced::Renderer,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             cache: Cache::default(),
             renderer: iced::futures::executor::block_on(iced::Renderer::new(

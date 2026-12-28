@@ -219,7 +219,7 @@ impl PdfWindow {
         if !self.image_mode && self.customizing.is_some() {
             return space().width(Fill).height(arranging::HEIGHT).into();
         }
-        container(responsive(move |size| {
+        container(bar::responsive(move |size| {
             self.reading_marking_row(viewer, size.width)
         }))
         .width(Fill)

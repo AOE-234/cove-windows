@@ -88,9 +88,7 @@ impl PdfWindow {
         let State::Ready(viewer) = &self.state else {
             return Task::none();
         };
-        // Listing every page's annotations can be slow, so only while
-        // something shows them: the notes sidebar, the markup bar with
-        // its count of redaction marks, or the Page Tools submenu.
+        // Scan all pages only for visible notes or redaction counts.
         if self.sidebar != Some(Sidebar::Notes)
             && !self.markup_bar
             && self.export_dialog.is_none()

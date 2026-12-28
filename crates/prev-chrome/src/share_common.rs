@@ -66,18 +66,9 @@ fn there(path: &Path) -> bool {
     !crate::recents::gone(path)
 }
 
-/// The file to share: the reported document's, when it belongs to `key_view`,
-/// the window in use, exists, and its window's status permits it.
-pub(crate) fn front_file(
-    key_view: usize,
-    document: Option<&(usize, PathBuf, ShareStatus)>,
-) -> Option<&Path> {
-    let (surface, path, status) = document?;
-    (*surface == key_view && status.permits(there(path))).then_some(path.as_path())
-}
-
-/// The file to list services for: the front file, or the reported
-/// document's when its window has edits to write before it may be shared.
+/// The file to list services for: the reported document's, when it belongs to
+/// `key_view`, the window in use, exists, and may be shared, now or once its
+/// window has written its edits.
 pub(crate) fn listed_file(
     key_view: usize,
     document: Option<&(usize, PathBuf, ShareStatus)>,

@@ -123,15 +123,6 @@ const AUTOSAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(150
 /// reporting "Still saving. Try again in a moment.".
 const RENAME_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Decrements a PDF window's running-export counter when dropped.
-pub struct ExportGuard(Arc<std::sync::atomic::AtomicUsize>);
-
-impl Drop for ExportGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
 fn engine() -> Arc<dyn Engine> {
     static ENGINE: OnceLock<Arc<dyn Engine>> = OnceLock::new();
     Arc::clone(ENGINE.get_or_init(|| Arc::new(MupdfEngine)))
@@ -787,8 +778,8 @@ pub struct PdfWindow {
     last_known_stamp: Option<prev_pdf::worker::FileStamp>,
     /// Saves asked of the document thread whose answer has not come.
     saves_running: usize,
-    /// Whole-document or image exports currently in flight for this window.
-    exports_running: Arc<std::sync::atomic::AtomicUsize>,
+    /// Exports whose result the window has yet to receive.
+    exports_running: usize,
     /// The last save failed and none has written the file since, so the
     /// document may hold edits the file lacks even when the engine finds
     /// nothing more to write.
@@ -876,7 +867,6 @@ pub struct PdfWindow {
     thumbnails_bounds: std::cell::Cell<iced::Rectangle>,
     /// Pages being dragged out of any view of this document, shared by them all.
     outgoing_pages: std::rc::Rc<std::cell::RefCell<Option<drag_ui::OutgoingPages>>>,
-    /// Moves out of this window that another PDF has not answered yet.
     pages_leaving: usize,
     /// A drag started since the app last asked.
     drag_started: bool,
@@ -954,7 +944,6 @@ pub struct PdfWindow {
     reloaded_from: Option<DocumentHandle>,
     /// Optional secondary pane showing the same PDF at an independent page/zoom.
     split_viewer: Option<Box<PdfViewer>>,
-    /// Text was last pressed in the second pane, so Copy starts there.
     copy_from_split: bool,
     split_canvas_id: Id,
     split_canvas_bounds: std::cell::Cell<iced::Rectangle>,

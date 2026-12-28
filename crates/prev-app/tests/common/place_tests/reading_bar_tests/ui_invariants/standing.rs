@@ -332,6 +332,15 @@ fn more_saves_a_photo_description() {
         sent.iter().any(|m| matches!(m, Message::Image(_, I::Save))),
         "{sent:?}"
     );
+    app.deliver(sent);
+    prev_test_kit::reading::wait_for(&mut app, |a| {
+        a.prev.save_state(doc) == prev::saving::SaveState::Saved
+    });
+    let bytes = std::fs::read(app._dir.path().join("lab-bench.png")).unwrap();
+    assert_eq!(
+        prev_image::metadata::read(&bytes).description.as_deref(),
+        Some("Resubmit by Friday")
+    );
 }
 
 /// The blank end of a narrow window's Contents is still the list: a click

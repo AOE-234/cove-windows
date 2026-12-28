@@ -383,6 +383,7 @@ pub struct Document {
     pub pdf: Option<Box<PdfWindow>>,
     pub images: Option<Box<ImageWindow>>,
     pub markdown: Option<Box<MarkdownWindow>>,
+    pub markdown_outputs: usize,
 }
 
 macro_rules! on_reader {
@@ -420,6 +421,7 @@ impl Document {
             pdf: None,
             images: None,
             markdown: None,
+            markdown_outputs: 0,
         }
     }
 
@@ -622,45 +624,6 @@ impl Document {
             .as_ref()
             .is_some_and(|md| md.find_focusing(now))
     }
-
-    pub(super) fn save_state(&self) -> SaveState {
-        if let Some(pdf) = &self.pdf {
-            return pdf.save_state();
-        }
-        if let Some(md) = &self.markdown {
-            if md.is_saving() {
-                return SaveState::Saving;
-            }
-            return if !md.has_unsaved_edits() {
-                SaveState::Saved
-            } else if md.save_failed() {
-                SaveState::Failed
-            } else {
-                SaveState::Owed
-            };
-        }
-        self.images
-            .as_ref()
-            .map_or(SaveState::Saved, |images| images.save_state())
-    }
-
-    /// Whether the window shows anything its file does not hold.
-    pub(super) fn has_unsaved_edits(&self) -> bool {
-        self.save_state() != SaveState::Saved
-            || (self.images.as_ref()).is_some_and(|images| images.has_unexported_markup())
-    }
-
-    pub(super) fn ask_unsaved(&mut self) {
-        if let Some(pdf) = self.pdf.as_mut() {
-            pdf.ask_unsaved();
-        }
-        if let Some(images) = self.images.as_mut() {
-            images.ask_unsaved();
-        }
-        if let Some(md) = self.markdown.as_mut() {
-            md.request_close();
-        }
-    }
 }
 
 impl Prev {
@@ -786,7 +749,6 @@ pub enum Message {
         bool,
         pdf_window::DropTarget,
     ),
-    /// Whether pages moved out of a document are now in another one.
     PagesArrived(DocId, pdf_window::OutgoingPages, bool),
     ScaleFactor(window::Id, f32),
     Frame,
@@ -847,6 +809,7 @@ pub enum Message {
     Pdf(DocId, pdf_window::Message),
     Image(DocId, image_window::Message),
     Markdown(DocId, markdown::Message),
+    MarkdownOutputFinished(DocId),
     SystemTheme(iced::theme::Mode),
     Key(window::Id, Key, Modifiers),
     Modifiers(window::Id, Modifiers),

@@ -512,6 +512,15 @@ fn repeated_saves_undo_after_save_and_cross_page_radio_refresh() {
     save_handle(&handle, &path);
     assert_xref_chain_intact(&std::fs::read(&path).unwrap());
 
+    let saved = MupdfEngine.open(&path).unwrap().annotations(0).unwrap();
+    assert_eq!(
+        saved
+            .iter()
+            .filter(|a| a.id == kept.id && a.contents == "keep")
+            .count(),
+        1
+    );
+
     // Radio button change on page 0 invalidates cached display on page 1.
     let radio_pdf = assemble_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>".to_vec(),

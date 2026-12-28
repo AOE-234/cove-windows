@@ -127,6 +127,22 @@ fn rgb(bitmap: &Bitmap) -> Vec<u8> {
 
 /// The most memory the pixels of pages drawn side by side may take.
 const PIXELS_AT_ONCE: usize = 256 << 20;
+/// The most a single page may take.
+const LARGEST_PAGE: usize = 1 << 30;
+
+fn page_bytes(page: &Arc<dyn PageDisplay>, dpi: f32) -> usize {
+    let (width, height) = page_pixels(page.size(), dpi / 72.0);
+    (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4)
+}
+
+/// The place in `pages` of the first that is too large to draw at `dpi`.
+pub fn too_large(pages: &[Arc<dyn PageDisplay>], dpi: f32) -> Option<usize> {
+    pages
+        .iter()
+        .position(|page| page_bytes(page, dpi) > LARGEST_PAGE)
+}
 
 fn threads_per_page(pages: usize) -> usize {
     let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
@@ -142,17 +158,8 @@ fn each_page<T: Send>(
     pack: impl Fn(usize, Bitmap) -> Result<T, String> + Sync,
     mut take: impl FnMut(T) -> Result<(), String>,
 ) -> Result<(), String> {
-    let largest = pages.iter().map(|page| {
-        let (width, height) = page_pixels(page.size(), dpi / 72.0);
-        (width as usize)
-            .saturating_mul(height as usize)
-            .saturating_mul(4)
-    });
-    let largest = largest.max().unwrap_or(0);
-    if largest == 0 || largest > PIXELS_AT_ONCE || !dpi.is_finite() || dpi <= 0. {
-        return Err("Choose pages and a resolution that fit in memory.".into());
-    }
-    let fit = PIXELS_AT_ONCE / largest;
+    let largest = pages.iter().map(|page| page_bytes(page, dpi));
+    let fit = PIXELS_AT_ONCE / largest.max().unwrap_or(1);
     let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get() - 1);
     let together = fit.clamp(1, cores.max(1));
     for (group, pages) in pages.chunks(together).enumerate() {
@@ -314,7 +321,7 @@ pub fn write_images(
             return target.write(&bytes).map_err(|error| error.to_string());
         }
         let path = &paths[page];
-        let file = atomic::write_create_new(path, &bytes)
+        let file = write_picture(path, &bytes, &frame, format)
             .map_err(|error| format!("{}: {error}", path.display()))?;
         made.lock().unwrap().push((path, file));
         Ok(())
@@ -330,9 +337,50 @@ pub fn write_images(
     Ok(paths)
 }
 
+fn write_picture(
+    path: &Path,
+    bytes: &[u8],
+    frame: &Frame,
+    format: Format,
+) -> std::io::Result<atomic::FileIdentity> {
+    atomic::write_validated_new(path, bytes, |staged| {
+        let kind = match format {
+            Format::Jpeg => image::ImageFormat::Jpeg,
+            Format::WebP => image::ImageFormat::WebP,
+            _ => image::ImageFormat::Png,
+        };
+        // Cove's own picture, whose size `too_large` has allowed already.
+        let mut reader = image::ImageReader::with_format(std::io::Cursor::new(staged), kind);
+        reader.no_limits();
+        let picture = reader.decode().map_err(std::io::Error::other)?;
+        if (picture.width(), picture.height()) != (frame.width, frame.height) {
+            return Err(std::io::Error::other(
+                "The exported page has the wrong dimensions.",
+            ));
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_page_picture_is_never_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scan-2.png");
+        let frame = Frame {
+            width: 4,
+            height: 4,
+            pixels: vec![255; 64],
+            delay: std::time::Duration::ZERO,
+        };
+        let mut bytes = encode::encode_page(&frame, SaveFormat::Png, 1).unwrap();
+        bytes.truncate(bytes.len() / 2);
+        assert!(write_picture(&path, &bytes, &frame, Format::Png).is_err());
+        assert!(!path.exists());
+    }
 
     #[test]
     fn page_files_are_numbered() {
@@ -344,6 +392,38 @@ mod tests {
         ] {
             assert_eq!(page_path(target, index, count), Path::new(name));
         }
+    }
+
+    /// A page of this many points that draws only four pixels.
+    struct Sized(f32, f32);
+
+    impl PageDisplay for Sized {
+        fn size(&self) -> prev_pdf::geometry::Size {
+            prev_pdf::geometry::Size::new(self.0, self.1)
+        }
+        fn render(&self, scale: f32, area: PixelRect) -> prev_pdf::engine::Result<Bitmap> {
+            Drawn(Some(4)).render(scale, area)
+        }
+        fn shared_text(&self) -> prev_pdf::engine::Result<Arc<prev_pdf::text::TextLayout>> {
+            Ok(Arc::default())
+        }
+    }
+
+    #[test]
+    fn a_large_page_is_exported_and_one_beyond_measure_is_named() {
+        let letter: Arc<dyn PageDisplay> = Arc::new(Sized(612., 792.));
+        let tabloid: Arc<dyn PageDisplay> = Arc::new(Sized(792., 1224.));
+        let poster: Arc<dyn PageDisplay> = Arc::new(Sized(3000., 3000.));
+        let pages = [letter.clone(), tabloid];
+        assert_eq!(too_large(&pages, 600.), None);
+        let dir = tempfile::tempdir().unwrap();
+        for format in [Format::Png, Format::Tiff] {
+            let file = dir.path().join("scan").with_extension(format.extension());
+            let target = atomic::ExportTarget::capture(file);
+            let files = write_images(&target, &pages, format, 600., 90).unwrap();
+            assert!(files.iter().all(|file| file.is_file()));
+        }
+        assert_eq!(too_large(&[letter, poster], 600.), Some(1));
     }
 
     /// A page that draws this many pixels across, or fails to draw.

@@ -60,16 +60,16 @@ impl Pages {
         }
     }
 
-    /// A new list, for after `edit` on `page`. A reader still busy with that page
-    /// as it was adds its words to the old one. Filling in a field can draw the
-    /// fields of every page anew.
-    pub fn after(&self, edit: &Edit, page: usize) -> ReadWords {
-        if matches!(edit, Edit::SetField { .. }) {
-            return ReadWords::default();
-        }
+    /// In-flight searches can still write to their old list. Keep only pages
+    /// whose text is unchanged, including when a form value appears twice.
+    pub fn after(&self, page: usize, others: &[usize]) -> ReadWords {
         let mut pages = self.pages.clone();
-        let gone = pages.remove(&page).map_or(0, |words| words.bytes());
-        let kept = self.kept - gone;
+        let mut kept = self.kept;
+        for index in std::iter::once(&page).chain(others) {
+            if let Some(old) = pages.remove(index) {
+                kept -= old.bytes();
+            }
+        }
         Arc::new(Mutex::new(Self { pages, kept }))
     }
 }

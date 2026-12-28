@@ -18,6 +18,7 @@ use std::time::Duration;
 use super::aside;
 use super::motion::{self, Glide};
 use super::reading as bar;
+use super::{mix, mix_bounds};
 
 /// How long the chosen spot takes to fill its half, and to come back.
 pub const GROW: f32 = 0.24;
@@ -237,19 +238,6 @@ impl Spot {
         .map(|(large, lines, size)| Label::new(large, false, lines, size))
         .find(|label| label.fits(room))
         .unwrap_or_else(|| Label::new(false, false, &[], 12.0))
-    }
-}
-
-fn mix(from: f32, to: f32, t: f32) -> f32 {
-    from + (to - from) * t
-}
-
-fn mix_bounds(from: Rectangle, to: Rectangle, t: f32) -> Rectangle {
-    Rectangle {
-        x: mix(from.x, to.x, t),
-        y: mix(from.y, to.y, t),
-        width: mix(from.width, to.width, t),
-        height: mix(from.height, to.height, t),
     }
 }
 

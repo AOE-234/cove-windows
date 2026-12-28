@@ -174,7 +174,11 @@ fn engine() -> Option<OcrEngine> {
 /// window's thread.
 pub fn read(width: u32, height: u32, rgba: &[u8]) -> Result<Lines, String> {
     let engine = engine().ok_or("Windows has no language installed that it can read text in.")?;
-    let said = |error: windows::core::Error| error.message();
+    // Windows' own words are for the log.
+    let said = |error: windows::core::Error| {
+        eprintln!("Windows could not read a picture's words: {error}");
+        "Try again.".to_owned()
+    };
     let most = OcrEngine::MaxImageDimension().unwrap_or(2600) as usize;
     let mut picture = Grey::new(width as usize, height as usize, rgba, most);
     // Windows refuses pictures under 40 pixels a side.

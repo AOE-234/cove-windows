@@ -2,13 +2,12 @@
 //! languages the insides of panels, dialogs and menus are mirrored: rows
 //! run from the right, and columns and text start on the right. The
 //! window's own layout is not: its bars and the places of its side panels
-//! stay as in left to right languages (see [`fixed`]). Documents, images
+//! stay as in left to right languages. Documents, images
 //! and their thumbnails are never mirrored.
 //!
 //! Interface code builds rows and columns with this module's `row!`,
 //! `column!` and [`row`] instead of iced's.
 
-use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::alignment::Vertical;
@@ -22,74 +21,18 @@ pub fn set_right_to_left(right_to_left: bool) {
     RIGHT_TO_LEFT.store(right_to_left, Ordering::Relaxed);
 }
 
-thread_local! {
-    /// Set while a bar is made, whose layout is never mirrored.
-    static FIXED: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Whether the interface's language reads right to left. Text follows
-/// this everywhere, bars included.
+/// Whether the interface's language reads right to left. Text and
+/// layout follow it.
 pub fn rtl() -> bool {
     RIGHT_TO_LEFT.load(Ordering::Relaxed)
 }
 
-/// Whether layout made now is mirrored: in right to left languages,
-/// except inside [`fixed`]. For widgets that lay themselves out, such as
-/// pick lists.
-pub fn mirrored() -> bool {
-    rtl() && !FIXED.get()
-}
-
-/// Until the returned guard drops, rows, columns and paddings are made as
-/// in left to right languages, for bars and the window's arrangement of
-/// panels. Text keeps its alignment. Must be held while the elements are
-/// made, such as inside a `responsive` closure.
-#[must_use]
-pub fn fixed() -> Scope {
-    Scope::set(true)
-}
-
-/// Undoes [`fixed`] until the returned guard drops, for a menu made inside
-/// a bar, whose items read in the interface's direction.
-#[must_use]
-pub fn reading() -> Scope {
-    Scope::set(false)
-}
-
-/// Restores the layout direction when dropped.
-pub struct Scope {
-    previous: bool,
-}
-
-impl Scope {
-    fn set(fixed: bool) -> Self {
-        Self {
-            previous: FIXED.replace(fixed),
-        }
-    }
-}
-
-impl Drop for Scope {
-    fn drop(&mut self) {
-        FIXED.set(self.previous);
-    }
-}
-
 /// The side lines start on: left, or right in right to left languages.
 pub fn start() -> Alignment {
-    if mirrored() {
+    if rtl() {
         Alignment::End
     } else {
         Alignment::Start
-    }
-}
-
-/// The side lines end on.
-pub fn end() -> Alignment {
-    if mirrored() {
-        Alignment::Start
-    } else {
-        Alignment::End
     }
 }
 
@@ -155,11 +98,7 @@ pub fn input_align(value: &str) -> iced::alignment::Horizontal {
 
 /// Padding given by the start and end sides instead of left and right.
 pub fn padding(top: f32, end: f32, bottom: f32, start: f32) -> Padding {
-    let (left, right) = if mirrored() {
-        (end, start)
-    } else {
-        (start, end)
-    };
+    let (left, right) = if rtl() { (end, start) } else { (start, end) };
     Padding {
         top,
         right,
@@ -174,7 +113,7 @@ pub fn row<'a, Message>(
     children: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Row<'a, Message> {
     let mut children: Vec<Element<'a, Message>> = children.into_iter().collect();
-    if mirrored() {
+    if rtl() {
         children.reverse();
     }
     Row::with_children(children)

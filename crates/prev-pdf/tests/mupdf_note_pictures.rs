@@ -189,8 +189,6 @@ fn a_tiff_with_an_impossible_row_or_tile_is_refused() {
     }
 }
 
-/// Two kinds of photo are read with eight bits a sample, whatever the file
-/// says, and its row was measured before that change.
 #[test]
 fn a_tiff_whose_samples_grow_is_measured_again() {
     let file = tiff(&[
@@ -207,8 +205,6 @@ fn a_tiff_whose_samples_grow_is_measured_again() {
     assert!(refused.contains("too large"), "{refused}");
 }
 
-/// A gray JPEG 2000 picture in two parts. Its list of parts names only the
-/// first, and neither part says how many there are.
 fn jpeg_2000_with_an_unlisted_part() -> Vec<u8> {
     let mut file = vec![0xff, 0x4f, 0xff, 0x51, 0, 41, 0, 0];
     for value in [64_u32, 64, 0, 0, 64, 64, 0, 0] {
@@ -224,7 +220,6 @@ fn jpeg_2000_with_an_unlisted_part() -> Vec<u8> {
     file
 }
 
-/// A place was written for each part, in a list with room for those named.
 #[test]
 fn a_jpeg_2000_part_missing_from_the_list_makes_it_longer() {
     unsafe extern "C" fn note(notes: *mut c_void, words: *const c_char) {
@@ -234,11 +229,9 @@ fn a_jpeg_2000_part_missing_from_the_list_makes_it_longer() {
             (*notes.cast::<Vec<String>>()).push(words);
         }
     }
-    // The file ends before the place of the second part would be written.
     let file = jpeg_2000_with_an_unlisted_part();
     let mut notes: Vec<String> = Vec::new();
-    // SAFETY: one context on this thread, dropped after its last use, and the
-    // two calls that can fail hand their error over.
+    // SAFETY: one thread owns this context and both fallible calls report errors.
     unsafe {
         let ctx = mupdf_new_base_context();
         fz_set_warning_callback(ctx, Some(note), (&raw mut notes).cast());
@@ -309,8 +302,7 @@ fn very_wide_line(style: &str, line: &str) {
     assert_eq!((words.as_str(), red), ("found", 612 * 792));
 }
 
-/// The room for one byte grew by half a byte, which is none, and the next
-/// byte was written past it.
+/// A one-byte buffer must grow by at least a byte.
 #[test]
 fn a_buffer_of_one_byte_grows() {
     // SAFETY: one context on this thread, dropped after its last use.

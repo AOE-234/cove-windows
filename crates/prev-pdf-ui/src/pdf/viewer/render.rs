@@ -1,7 +1,7 @@
 use super::*;
 
 impl PdfViewer {
-    /// Follows the scroll's speed and direction from each move of the view.
+    /// Track scroll speed and direction.
     pub(super) fn note_scroll(&mut self, view: &Area, resized: bool) {
         let now = Instant::now();
         let dx = view.x - self.view.x;

@@ -158,27 +158,6 @@ fn folder_step_waits_for_photo_rotation_before_opening_svg() {
 }
 
 #[test]
-fn failed_grade_save_keeps_the_editor_and_both_disk_files() {
-    let _guard = options();
-    let (dir, path) = form_in_folder();
-    let next = dir.path().join("next.md");
-    fs::write(&next, "Leave alone").unwrap();
-    let (mut d, w) = Driver::new().with_file(&path);
-    wait_at(&mut d, w, &path);
-    let doc = d.prev.doc(w);
-    click_field(&mut d, w, "name");
-    d.send_edit(doc, EditMessage::FieldInput("Keep me".into()));
-    let other = form_pdf();
-    replace_on_disk(&path, &other);
-    choose(&mut d, w, Action::Go(next.clone()));
-    assert!(d.run_until(LIMIT, |d| d.prev.open_batches.is_empty()
-        && d.pdf(w).is_some_and(|p| p.save_failed())));
-    assert_eq!(d.prev.doc(w), doc);
-    assert_eq!(fs::read(path).unwrap(), other);
-    assert_eq!(fs::read(next).unwrap(), b"Leave alone");
-}
-
-#[test]
 fn open_directory_in_explorer_order_skip_marked_but_still_pick_them() {
     let _guard = options();
     let dir = tempfile::tempdir().unwrap();
@@ -1589,7 +1568,10 @@ fn folder_bar_names_the_file_above_its_coral_line_and_fits_every_pane() {
                 assert!((file.center_y() - count.center_y()).abs() < 0.6, "{case}");
                 assert!(file.x + file.width + 2. <= count.x, "{case}");
                 let icon = across(count.y, words - 1.).expect(&case);
-                assert!(icon.1 + 2. <= file.x, "{case}: {icon:?} {file:?}");
+                assert!(
+                    (2. ..=12.).contains(&(file.x - icon.1)),
+                    "{case}: {icon:?} {file:?}"
+                );
                 icon.0
             });
             // The words stay over the line, and the line inside the count's button.

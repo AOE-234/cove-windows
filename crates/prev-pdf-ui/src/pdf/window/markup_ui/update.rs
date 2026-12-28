@@ -24,33 +24,6 @@ fn signature_store_task(
 }
 
 impl PdfWindow {
-    fn apply_palette_color(
-        &mut self,
-        palette: ColorPalette,
-        color: Rgb,
-        preview: bool,
-    ) -> Task<Message> {
-        let setting = match palette {
-            ColorPalette::Pen => ToolSetting::PenColor(color),
-            ColorPalette::Highlight => ToolSetting::HighlightColor(TextMarkup::Highlight, color),
-            ColorPalette::Line => {
-                let style = self
-                    .viewer()
-                    .map(|v| v.edit.highlight_style())
-                    .filter(|s| *s != TextMarkup::Highlight)
-                    .unwrap_or(TextMarkup::Underline);
-                ToolSetting::HighlightColor(style, color)
-            }
-            ColorPalette::Text => ToolSetting::TextColor(color),
-            ColorPalette::Note => ToolSetting::NoteColor(color),
-        };
-        self.viewer_update(PdfMessage::Editing(if preview {
-            EditMessage::PreviewToolSetting(setting, false)
-        } else {
-            EditMessage::ToolSetting(setting, false)
-        }))
-    }
-
     fn apply_picker_outcome(
         &mut self,
         palette: ColorPalette,
@@ -231,7 +204,6 @@ impl PdfWindow {
                 let Some((palette, picker)) = self.color_picker.as_mut() else {
                     return Task::none();
                 };
-                // A color typed in full counts at once, one dragged to when let go.
                 let typed = matches!(action, PickerAction::HexChanged(_));
                 let (palette, outcome) = (*palette, picker.apply(action));
                 self.apply_picker_outcome(palette, outcome, true, |w, c, preview| {
@@ -394,7 +366,6 @@ impl PdfWindow {
                 let typed = matches!(action, PickerAction::HexChanged(_));
                 let (page, id, outcome) = (*page, id.clone(), picker.apply(action));
                 self.apply_picker_outcome(ColorPalette::Note, outcome, false, |w, c, preview| {
-                    // The note's card shows the picker's color meanwhile.
                     if preview && !typed {
                         Task::none()
                     } else {

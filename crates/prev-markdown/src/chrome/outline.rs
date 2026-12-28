@@ -5,7 +5,8 @@ use iced::widget::column;
 impl MarkdownWindow {
     pub(crate) fn reading_page_width(&self, window: f32) -> f32 {
         if window >= OUTLINE_MIN
-            && (self.results.open || (self.chrome.outline && self.headings().next().is_some()))
+            && (self.results.open
+                || (!self.edit.active && self.chrome.outline && self.headings().next().is_some()))
         {
             window - OUTLINE_WIDTH
         } else {

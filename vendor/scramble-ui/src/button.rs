@@ -379,9 +379,8 @@ enum Press {
 
 struct State {
     press: Press,
+    /// Only Tab gives it, so the focus ring shows with it.
     focused: bool,
-    /// Focus came from the keyboard, so the focus ring shows.
-    focus_visible: bool,
     corner: Spring,
     layer: Spring,
     started: bool,
@@ -392,7 +391,6 @@ impl State {
         Self {
             press: Press::None,
             focused: false,
-            focus_visible: false,
             corner: Spring::new(0.0, Motion::FAST_SPATIAL).precision(0.1),
             layer: Spring::new(0.0, Motion::FAST_EFFECTS).precision(0.002),
             started: false,
@@ -411,12 +409,10 @@ impl Focusable for State {
 
     fn focus(&mut self) {
         self.focused = true;
-        self.focus_visible = true;
     }
 
     fn unfocus(&mut self) {
         self.focused = false;
-        self.focus_visible = false;
     }
 }
 
@@ -527,13 +523,18 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer> for Built<'
         let state = tree.state.downcast_mut::<State>();
         if !enabled {
             state.press = Press::None;
+            state.unfocus();
+        }
+        // Even a press something else took: a click into a field beside the
+        // button gives the keyboard to the field.
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
+            state.unfocus();
         }
         if !shell.is_event_captured() {
             match event {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                     if enabled && cursor.is_over(bounds) {
                         state.press = Press::Mouse;
-                        state.focus_visible = false;
                         shell.capture_event();
                     }
                 }
@@ -584,7 +585,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer> for Built<'
             0.0
         } else if pressed {
             state_layer::PRESSED
-        } else if state.focused && state.focus_visible {
+        } else if state.focused {
             state_layer::FOCUSED
         } else if hovered && !(self.look.kind == Kind::Segment && self.look.selected == Some(true))
         {
@@ -673,7 +674,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer> for Built<'
                 }),
             );
         }
-        if state.focused && state.focus_visible {
+        if state.focused {
             // A switch's ring stays inside it, clear of the next choice.
             let (out, width) = if self.look.kind == Kind::Segment {
                 (0.0, 2.0)

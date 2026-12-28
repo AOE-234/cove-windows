@@ -12,7 +12,7 @@ use iced::{Center, Color, Element, Event, Fill, Length, Point, Rectangle, Size, 
 use crate::ui::button::{Kind, SEGMENT_CORNER};
 use crate::ui::{self, Icon, Type};
 
-/// How tall a switch is, for each row of choices in it.
+/// How tall a switch is.
 pub const HEIGHT: f32 = 32.0;
 /// The track's edge and the room around the pill.
 const INSET: f32 = 2.0;
@@ -57,25 +57,17 @@ impl<M> Choice<M> {
     }
 }
 
-/// A switch of one row.
 pub fn switch<'a, M: Clone + 'a>(choices: impl IntoIterator<Item = Choice<M>>) -> Element<'a, M> {
-    build(vec![choices.into_iter().collect()], false)
-}
-
-/// One choice spread over several rows of one track.
-pub fn rows<'a, M: Clone + 'a>(rows: Vec<Vec<Choice<M>>>) -> Element<'a, M> {
-    build(rows, false)
+    build(choices.into_iter().collect(), false)
 }
 
 /// A switch whose choice does not show for now. It is dimmed, but still
 /// changes it.
 pub fn quiet<'a, M: Clone + 'a>(choices: impl IntoIterator<Item = Choice<M>>) -> Element<'a, M> {
-    build(vec![choices.into_iter().collect()], true)
+    build(choices.into_iter().collect(), true)
 }
 
-fn build<'a, M: Clone + 'a>(rows: Vec<Vec<Choice<M>>>, quiet: bool) -> Element<'a, M> {
-    let counts: Vec<usize> = rows.iter().map(Vec::len).collect();
-    let choices: Vec<Choice<M>> = rows.into_iter().flatten().collect();
+fn build<'a, M: Clone + 'a>(choices: Vec<Choice<M>>, quiet: bool) -> Element<'a, M> {
     let count = choices.len();
     let chosen = choices.iter().position(|choice| choice.chosen);
     let track = super::pill::track(
@@ -84,7 +76,6 @@ fn build<'a, M: Clone + 'a>(rows: Vec<Vec<Choice<M>>>, quiet: bool) -> Element<'
                 .into_iter()
                 .map(|choice| segment(choice, quiet))
                 .collect(),
-            counts,
         },
         count,
         chosen,
@@ -170,11 +161,10 @@ fn quiet_ink(theme: &Theme) -> Color {
         .unwrap_or(scheme.on_surface_variant)
 }
 
-/// The choices of each row share its width: equally, or, where one is too
+/// The choices share the switch's width: equally, or, where one is too
 /// long for that, by how long they are.
 struct Shares<'a, M> {
     segments: Vec<Element<'a, M>>,
-    counts: Vec<usize>,
 }
 
 fn shares(natural: &[f32], width: f32) -> Vec<f32> {
@@ -230,32 +220,23 @@ impl<'a, M: 'a> Widget<M, Theme, iced::Renderer> for Shares<'a, M> {
             })
             .collect();
         let mut nodes = Vec::with_capacity(self.segments.len());
-        let mut children = self.segments.iter_mut().zip(&mut tree.children);
-        let mut first = 0;
-        for (row, &count) in self.counts.iter().enumerate() {
-            let widths = shares(&natural[first..first + count], width);
-            first += count;
-            let mut x = 0.0;
-            for share in widths {
-                let Some((child, tree)) = children.next() else {
-                    break;
-                };
-                let size = Size::new(share, segment);
-                let node =
-                    child
-                        .as_widget_mut()
-                        .layout(tree, renderer, &layout::Limits::new(size, size));
-                let left = if ui::dir::mirrored() {
-                    width - x - share
-                } else {
-                    x
-                };
-                nodes.push(node.move_to(Point::new(left, row as f32 * HEIGHT)));
-                x += share;
-            }
+        let mut x = 0.0;
+        for ((child, tree), share) in self
+            .segments
+            .iter_mut()
+            .zip(&mut tree.children)
+            .zip(shares(&natural, width))
+        {
+            let size = Size::new(share, segment);
+            let node =
+                child
+                    .as_widget_mut()
+                    .layout(tree, renderer, &layout::Limits::new(size, size));
+            let left = if ui::dir::rtl() { width - x - share } else { x };
+            nodes.push(node.move_to(Point::new(left, 0.0)));
+            x += share;
         }
-        let height = self.counts.len() as f32 * HEIGHT - 2.0 * INSET;
-        layout::Node::with_children(Size::new(width, height), nodes)
+        layout::Node::with_children(Size::new(width, segment), nodes)
     }
 
     fn operate(

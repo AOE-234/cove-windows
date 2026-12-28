@@ -380,7 +380,6 @@ image-saving-stopped = việc lưu đã dừng
 image-markup-stopped = việc đánh dấu đã dừng
 image-no-version-store = Không có nơi lưu giữ phiên bản
 image-revert-failed = Không thể khôi phục: { $error }
-image-read-failed = Không thể đọc { $path }: { $error }
 image-keep-original-failed = Không thể giữ phiên bản gốc: { $error }
 image-save-failed = Không thể lưu { $path }: { $error }
 image-markup-start-failed = Không thể bắt đầu đánh dấu: { $error }

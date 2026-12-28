@@ -6,14 +6,15 @@ Changes to a PDF, and turning, cropping or color changes to most photos, are sav
 
 How fast it is on Windows is not proven: there are only single measurements, from machines without a graphics card. Tell us how it feels on yours.
 
-### New since beta 4
+### New since beta 5
 
-- Opening Settings with **Ctrl+comma** or switching tabs with **Ctrl+Tab** no longer leaves the pointer stuck as a hand. Before, every drag moved the page and Pen and Highlight left no mark until you pressed Ctrl again.
-- In a narrow window, clicking beside the photo strip or a note's Contents or Search Results now only closes it instead of drawing, moving the picture or following a link. **Escape** closes the photo strip.
-- In Split View, your first drag over words on the other page now selects them at once in PDFs and Markdown, and brings that page into use when you let go.
-- While editing Markdown in Split, the button beside Preview now turns only that note's split sideways or upright instead of opening Split View, and is hidden when the window is too narrow.
-- In a PDF's More menu (**⋯**), **Hand** and **Cursor** under **Page Layout** now work, and **Hide Sidebar** is offered only while a sidebar is showing.
-- Damaged PDFs are safer to open.
+- Marks you draw on a photo or SVG drawing while its window is closing are no longer lost. Cove asks about them too.
+- Cove finishes exports, copies and renames before a window closes or Cove quits. If an export fails, the window stays open and says why.
+- In Split View, Cove now tells you when the file on the other side cannot be saved.
+- A note, photo or drawing keeps its file type when you leave out the ending in **Rename**.
+- A space typed into a field no longer presses the button you used before it. In a photo's details that could remove its location.
+- A PDF or photo dated before 1601 no longer closes Cove when its details are shown.
+- **Share** hands the file to the program you chose, even if you click elsewhere while it is being saved.
 
 **Coming from beta 3 or older?** If you redacted a PDF with a version before beta 4, redact the original again before you share it, since form answers, notes, stamps, links and pen marks under a redaction could stay in the file.
 

@@ -148,7 +148,7 @@ impl PdfWindow {
         self.saves_running += 1;
         let path = self.path.clone();
         Task::perform(
-            spawn(move || put_back(&path, &version, saving::file_identity(&stamp))),
+            spawn(move || put_back(&path, &version, crate::saving::pdf_file_identity(stamp))),
             |result| {
                 Message::Revert(RevertMessage::Done(
                     result.unwrap_or_else(|_| Err(crate::fl!("image-reverting-stopped"))),

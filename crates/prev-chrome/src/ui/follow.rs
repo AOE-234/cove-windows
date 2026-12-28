@@ -15,6 +15,7 @@ use iced::{Element, Event, Point, Rectangle, Size, Theme, Transformation, Vector
 use std::cell::Cell;
 use std::time::Instant;
 
+use super::mix_bounds;
 use super::motion::{self, Glide};
 
 pub struct Follow<'a, Message> {
@@ -103,16 +104,6 @@ pub struct Moving {
     last: Cell<Option<Place>>,
 }
 
-fn mix(from: Rectangle, to: Rectangle, t: f32) -> Rectangle {
-    let mix = |from: f32, to: f32| from + (to - from) * t;
-    Rectangle {
-        x: mix(from.x, to.x),
-        y: mix(from.y, to.y),
-        width: mix(from.width, to.width),
-        height: mix(from.height, to.height),
-    }
-}
-
 impl Moving {
     /// Goes on with `event`, bound for `to`, asking for the frames it needs.
     pub fn update<Message>(
@@ -172,8 +163,8 @@ impl Moving {
     fn shown(&self, to: Place) -> Place {
         match self.from {
             Some(from) => Place {
-                pane: mix(from.pane, to.pane, self.progress.value()),
-                subject: mix(from.subject, to.subject, self.progress.value()),
+                pane: mix_bounds(from.pane, to.pane, self.progress.value()),
+                subject: mix_bounds(from.subject, to.subject, self.progress.value()),
             },
             None => to,
         }

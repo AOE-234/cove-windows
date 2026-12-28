@@ -380,7 +380,6 @@ image-saving-stopped = penyimpanan terhenti
 image-markup-stopped = markah terhenti
 image-no-version-store = Tidak ada tempat untuk menyimpan versi
 image-revert-failed = Tidak dapat mengembalikan: { $error }
-image-read-failed = Tidak dapat membaca { $path }: { $error }
 image-keep-original-failed = Tidak dapat menyimpan versi asli: { $error }
 image-save-failed = Tidak dapat menyimpan { $path }: { $error }
 image-markup-start-failed = Tidak dapat memulai markah: { $error }

@@ -356,8 +356,9 @@ impl PdfViewer {
             }
             Err(error) => {
                 if manual {
-                    self.requests.push(Request::Notice(format!(
-                        "Could not recognize text: {error}"
+                    self.requests.push(Request::Notice(crate::fl!(
+                        "pdf-words-unread",
+                        reason = error
                     )));
                 }
             }

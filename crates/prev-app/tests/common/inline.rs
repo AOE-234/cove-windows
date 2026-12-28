@@ -17,13 +17,7 @@ mod tests {
     include!("bare.rs");
 
     fn doc_stub(path: impl Into<PathBuf>, kind: Option<FileKind>) -> Document {
-        Document {
-            path: path.into(),
-            kind: Ok(kind),
-            pdf: None,
-            images: None,
-            markdown: None,
-        }
+        Document::new(path.into(), Ok(kind))
     }
 
     #[test]

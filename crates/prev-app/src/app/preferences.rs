@@ -203,8 +203,7 @@ impl Prev {
             .into()
     }
 
-    /// The interface's language: the system's, or one prev has text for,
-    /// each named in its own language.
+    /// Each interface language appears in its own language.
     pub(super) fn language_field(&self) -> Element<'_, Message> {
         let system = LanguageChoice {
             tag: SYSTEM_LANGUAGE.to_owned(),
@@ -236,8 +235,7 @@ impl Prev {
         )
     }
 
-    /// The language typed into text fields: the keyboard layout's, or one
-    /// of the languages in `INPUT_LANGUAGES`, each named in itself.
+    /// Text input follows the keyboard or a chosen language.
     pub(super) fn input_language_field(&self) -> Element<'_, Message> {
         let mut choices = vec![LanguageChoice {
             tag: SYSTEM_LANGUAGE.to_owned(),
@@ -349,12 +347,11 @@ impl Prev {
                         }
                     }))
                     .width(Fill),
-                    toggler(kind.asks(&self.settings.ask_before))
+                    crate::ui::toggle(kind.asks(&self.settings.ask_before))
                         .on_toggle_maybe(
                             enabled.then_some(move |asks| Message::AskBeforeToggled(kind, asks)),
                         )
-                        .size(28)
-                        .style(style::switch),
+                        .size(28),
                 ]
                 .spacing(16)
                 .align_y(Center),

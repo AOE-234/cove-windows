@@ -21,6 +21,7 @@ const MOST: u32 = 1 << 20;
 const PATIENCE: Duration = Duration::from_secs(5);
 /// What Windows says while every end of the pipe is taken.
 const ERROR_PIPE_BUSY: i32 = 231;
+const ERROR_PIPE_NOT_CONNECTED: i32 = 233;
 
 /// The listening end.
 pub struct Listener(OwnedHandle);
@@ -61,8 +62,9 @@ pub fn listen(name: &str) -> io::Result<Listener> {
 }
 
 impl Listener {
-    /// Waits for messages for ever, one at a time.
-    pub fn serve(self, heard: impl Fn(&[u8])) {
+    /// Waits for messages, one at a time, until `heard` takes no more. Then
+    /// the pipe closes, and whoever sent the last one gets no answer.
+    pub fn serve(self, heard: impl Fn(&[u8]) -> bool) {
         let pipe = HANDLE(self.0.as_raw_handle());
         let Ok(copy) = self.0.try_clone() else {
             return;
@@ -77,7 +79,9 @@ impl Listener {
             };
             if joined {
                 if let Ok(message) = receive(&mut stream) {
-                    heard(&message);
+                    if !heard(&message) {
+                        return;
+                    }
                     let _ = stream.write_all(b"ok");
                     // Returns once the other end has read it.
                     let _ = stream.sync_all();
@@ -101,6 +105,19 @@ fn receive(stream: &mut File) -> io::Result<Vec<u8>> {
     let mut message = vec![0; length as usize];
     stream.read_exact(&mut message)?;
     Ok(message)
+}
+
+/// A listener that goes before it answers is as good as none.
+fn gone(error: io::Error) -> io::Error {
+    let ended = matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+    );
+    if ended || error.raw_os_error() == Some(ERROR_PIPE_NOT_CONNECTED) {
+        io::ErrorKind::NotFound.into()
+    } else {
+        error
+    }
 }
 
 /// Hands `message` to the listener called `name`, which may then bring its
@@ -137,9 +154,11 @@ pub fn send(name: &str, message: &[u8]) -> io::Result<()> {
         }
     }
     let length = u32::try_from(message.len()).map_err(io::Error::other)?;
-    stream.write_all(&[&length.to_le_bytes(), message].concat())?;
     let mut reply = [0; 2];
-    stream.read_exact(&mut reply)?;
+    stream
+        .write_all(&[&length.to_le_bytes(), message].concat())
+        .and_then(|()| stream.read_exact(&mut reply))
+        .map_err(gone)?;
     if &reply == b"ok" {
         Ok(())
     } else {
@@ -165,7 +184,7 @@ mod tests {
             io::ErrorKind::PermissionDenied
         );
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || listener.serve(move |m| sender.send(m.to_vec()).unwrap()));
+        std::thread::spawn(move || listener.serve(move |m| sender.send(m.to_vec()).is_ok()));
         let long = vec![7; 200_000];
         for message in [&b"C:\\a b.pdf"[..], b"", &long] {
             send(&name, message).unwrap();

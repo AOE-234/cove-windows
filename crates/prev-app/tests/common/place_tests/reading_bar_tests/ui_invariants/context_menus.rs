@@ -339,7 +339,6 @@ fn ui_invariant_pdf_right_click_selection_word_page_dismiss_target_lock_and_boun
     app.settle(vec![]);
     assert!(!app.pdf().context_open() && app.viewer().edits_sent() == before + 1);
 
-    // 2. Blank page menu, dismiss triggers, scroll lock, stale page command refusal, and window-bounds fit.
     let mut app = handout_app(1100., 700.);
     let at = blank(&mut app);
     right_click(&mut app, at);
@@ -407,10 +406,10 @@ fn ui_invariant_pdf_right_click_selection_word_page_dismiss_target_lock_and_boun
     if shown(&mut app, PAGE_TOOLS) {
         open_submenu(&mut app, PAGE_TOOLS);
     }
-    if shown(&mut app, "Rotate Right") {
-        toolbar_click_label(&mut app, "Rotate Right");
-        finish(&mut app);
-    }
+    assert!(app.pdf().context_open() && shown(&mut app, "Rotate Right"));
+    toolbar_click_label(&mut app, "Rotate Right");
+    finish(&mut app);
+    assert!(!app.pdf().context_open());
     assert_eq!(app.viewer().edits_sent(), before);
 
     for (w, h) in [(1100., 700.), (622., 420.), (NARROWEST, 320.)] {

@@ -136,6 +136,9 @@ fn next_and_previous_fit_the_destination_after_zooming_and_scrolling() {
     }
 }
 
+#[path = "covered_tests.rs"]
+mod covered_tests;
+
 #[test]
 fn photo_trash_respects_safety_guards() {
     let dir = tempfile::tempdir().unwrap();
@@ -338,7 +341,7 @@ fn photo_and_svg_split_view_laser_and_live_file_watch_reload_safety() {
     std::fs::rename(&replacement, &png_path).unwrap();
     assert!(win.can_live_reload_current());
     let reload_task = win.update(Message::FileChangedOnDisk);
-    assert!(win.live_reload_in_flight);
+    assert!(win.live_reload_in_flight.is_some());
     drop(reload_task);
     let previous_load = win.items[0].load;
     let old_handle = Handle::from_rgba(1, 1, vec![0; 4]);
@@ -356,7 +359,7 @@ fn photo_and_svg_split_view_laser_and_live_file_watch_reload_safety() {
         win.live_reload_generation,
         reloaded,
     ));
-    assert!(!win.live_reload_in_flight);
+    assert!(win.live_reload_in_flight.is_none());
     assert_eq!(win.items[0].size, Some((64, 40)));
     assert!(
         win.last_shown.is_none()
@@ -448,7 +451,7 @@ fn photo_and_svg_split_view_laser_and_live_file_watch_reload_safety() {
     assert!(!svg_win.item_matches_clean_disk_file(0));
     assert!(svg_win.can_live_reload_current());
     let _ = svg_win.update(Message::FileChangedOnDisk);
-    assert!(svg_win.live_reload_in_flight);
+    assert!(svg_win.live_reload_in_flight.is_some());
     let svg_reloaded = load(&svg_path, Source::Svg);
     let _ = svg_win.update(Message::LiveReloaded(
         0,
@@ -479,7 +482,7 @@ fn photo_and_svg_split_view_laser_and_live_file_watch_reload_safety() {
     std::fs::rename(&svg_v3, &svg_path).unwrap();
     let _ = svg_win.update(Message::FileChangedOnDisk);
     assert!(
-        !svg_win.live_reload_in_flight,
+        svg_win.live_reload_in_flight.is_none(),
         "watch tick must not start live reload while native Export picker is open"
     );
     assert_eq!(svg_win.items[0].load, load_before_export);
@@ -794,27 +797,6 @@ fn home_and_end_do_nothing_once_the_last_photo_is_gone() {
         let _ = win.shortcut(action);
         assert_eq!(win.current, 0);
     }
-}
-
-#[test]
-fn a_photo_changed_by_another_app_brings_its_own_details() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = write_png(&dir, "photo.png", 40, 30, [120; 4]);
-    let mut win = open_loaded(vec![(path.clone(), PNG)]);
-    let _ = win.update(Message::TogglePanel(Panel::Inspector));
-    captioned(&mut win, "");
-    win.selection = Some((0.1, 0.1, 0.5, 0.5));
-    let replacement = write_png(&dir, "new.png", 40, 30, [10; 4]);
-    let bytes = std::fs::read(&replacement).unwrap();
-    let bytes =
-        prev_image::metadata::set_description_and_keywords(bytes, Some("From Preview"), &[])
-            .unwrap();
-    std::fs::write(&replacement, bytes).unwrap();
-    std::fs::rename(&replacement, &path).unwrap();
-    let changed = win.update(Message::FileChangedOnDisk);
-    run(&mut win, changed);
-    assert!(win.selection.is_none());
-    assert_eq!(win.inspector.as_ref().unwrap().description, "From Preview");
 }
 
 #[test]

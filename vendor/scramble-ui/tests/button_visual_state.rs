@@ -350,3 +350,91 @@ fn a_hovered_button_rests_once_its_shade_stops_changing() {
     }
     assert!((10..=14).contains(&frames), "{frames} frames");
 }
+
+/// Tab to a button, click into the field under it, type a space: only the
+/// space arrives. So too once the button was switched off and on again.
+#[test]
+fn a_button_gives_the_keyboard_to_the_field_clicked_next() {
+    use iced::keyboard::{self, Key, Modifiers, key};
+    use iced::widget::{column, text_input};
+    use scramble_ui::button::{Kind, button};
+
+    /// Gives the button the keyboard, as Tab does; the field comes after it.
+    #[derive(Default)]
+    struct Tab(bool);
+    impl Operation for Tab {
+        fn traverse(&mut self, children: &mut dyn FnMut(&mut dyn Operation)) {
+            children(self);
+        }
+        fn focusable(
+            &mut self,
+            _: Option<&iced::widget::Id>,
+            _: Rectangle,
+            state: &mut dyn iced::advanced::widget::operation::Focusable,
+        ) {
+            if !std::mem::replace(&mut self.0, true) {
+                state.focus();
+            }
+        }
+    }
+
+    let mut renderer = renderer();
+    let mut cache = Default::default();
+    let mut send = |enabled: bool, tab: bool, event: Event, at: Point| {
+        let face = button(Kind::Filled, "Remove").on_press_maybe(enabled.then(|| "removed".into()));
+        let field = text_input("", "").on_input(|typed| typed).width(150);
+        let mut view = UserInterface::<String, Theme, Renderer>::build(
+            column![face, field],
+            Size::new(200., 120.),
+            std::mem::take(&mut cache),
+            &mut renderer,
+        );
+        if tab {
+            view.operate(&renderer, &mut Tab::default());
+        }
+        let mut messages = Vec::new();
+        let _ = view.update(
+            &[event],
+            Cursor::Available(at),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        cache = view.into_cache();
+        messages
+    };
+    let redraw = || Event::Window(window::Event::RedrawRequested(Instant::now()));
+    let space = || {
+        let space = Key::Named(key::Named::Space);
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: space.clone(),
+            modified_key: space,
+            physical_key: key::Physical::Code(key::Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: Modifiers::empty(),
+            text: Some(" ".into()),
+            repeat: false,
+        })
+    };
+    let release = || {
+        let space = Key::Named(key::Named::Space);
+        Event::Keyboard(keyboard::Event::KeyReleased {
+            key: space.clone(),
+            modified_key: space,
+            physical_key: key::Physical::Code(key::Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: Modifiers::empty(),
+        })
+    };
+    let (outside, field) = (Point::new(190., 110.), Point::new(20., 55.));
+    assert_eq!(send(true, true, space(), outside), ["removed"]);
+    send(true, false, release(), outside);
+    let press = Event::Mouse(mouse::Event::ButtonPressed(Button::Left));
+    send(true, false, press, field);
+    assert_eq!(send(true, false, space(), outside), [" "]);
+
+    send(true, true, redraw(), outside);
+    send(false, false, redraw(), outside);
+    let typed = send(true, false, space(), outside);
+    assert!(!typed.contains(&"removed".to_owned()), "{typed:?}");
+}

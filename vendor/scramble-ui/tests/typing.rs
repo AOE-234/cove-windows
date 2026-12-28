@@ -186,9 +186,14 @@ fn a_drag_past_a_notes_edge_reaches_its_last_letter() {
         ranges
     };
     send(PRESS, Point::new(21., 25.));
+    let whole = 0..NOTE.len();
     for position in [Point::new(390., 25.), Point::new(390., 250.)] {
         let moved = Event::Mouse(mouse::Event::CursorMoved { position });
-        assert_eq!(send(moved, position), [0..NOTE.len()], "{position:?}");
+        assert_eq!(
+            send(moved, position),
+            std::slice::from_ref(&whole),
+            "{position:?}"
+        );
     }
     // Let go in another window: the pointer coming back selects nothing.
     let position = Point::new(40., 25.);

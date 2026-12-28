@@ -60,6 +60,7 @@ pub enum SaveOutcome {
         load: Option<u64>,
     },
     ExternalConflict,
+    Locked,
     Failed(String),
     /// A save that did not succeed, with its file and the
     /// [`EditState::load`] it was begun in.
@@ -141,6 +142,8 @@ fn ended_alike(editor: &text_editor::Content, action: text_editor::Action) -> te
 pub struct EditState {
     pub active: bool,
     pub pane: EditPane,
+    pub(super) pane_width: std::cell::Cell<f32>,
+    pub(super) preview_pending: bool,
     /// Only created on entering Edit. Keep it across Done, including any
     /// unsaved changes and the selection to return to.
     pub content: Option<Buffer>,
@@ -188,6 +191,8 @@ impl Default for EditState {
         Self {
             active: false,
             pane: EditPane::Source,
+            pane_width: std::cell::Cell::new(1040.),
+            preview_pending: false,
             content: None,
             editor_id: iced::widget::Id::unique(),
             sheet_id: iced::widget::Id::unique(),
@@ -367,9 +372,7 @@ pub fn atomic_save_markdown(
         }
         // A file locked in File Explorer. Ctrl+S tries again, so
         // unlocking it is the way on.
-        Err(err) if crate::saving::refused_as_locked(path, &err) => {
-            SaveOutcome::Failed(crate::fl!("markdown-save-failed-locked"))
-        }
+        Err(err) if crate::saving::refused_as_locked(path, &err) => SaveOutcome::Locked,
         Err(err) => SaveOutcome::Failed(crate::saving::save_error(path, err)),
     }
 }

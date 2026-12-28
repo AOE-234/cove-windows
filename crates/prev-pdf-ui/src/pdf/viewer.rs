@@ -9,6 +9,8 @@ mod overview;
 mod render;
 mod search;
 mod selection;
+mod text_use;
+use text_use::TextUse;
 mod state;
 mod tile_cache;
 mod turning;
@@ -166,14 +168,6 @@ pub struct TextSelection {
     pub anchor: (usize, Point),
     pub focus: (usize, Point),
     pub granularity: Granularity,
-}
-
-/// What selected text is wanted for.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum TextUse {
-    Copy,
-    Mark(prev_pdf::annotation::TextMarkup),
-    Redact,
 }
 
 impl TextSelection {
@@ -698,8 +692,7 @@ pub struct PdfViewer {
     press: Option<(f32, f32)>,
     pressed_link: Option<LinkTarget>,
     dragged: std::cell::Cell<bool>,
-    /// The selection a text Copy or a mark was asked for, waiting for its
-    /// pages' text; what is selected later does not change what it covers.
+    /// Keep the requested selection while its text loads, even if selection changes.
     pending_copy: Option<(TextSelection, TextUse)>,
     pub(super) place_to_restore: Option<prev_store::places::Place>,
     /// How the view fitted the page when its tab was moved to another

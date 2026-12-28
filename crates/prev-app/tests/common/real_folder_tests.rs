@@ -47,6 +47,13 @@ fn entries(folder: &Path) -> BTreeSet<OsString> {
         .unwrap_or_default()
 }
 
+/// Whether the version entry `entry` is of `document`.
+fn is_of(entry: &Path, document: &Path) -> bool {
+    let index = std::fs::read_to_string(entry.join("index.toml")).unwrap_or_default();
+    let index: toml::Table = index.parse().unwrap_or_default();
+    index.get("path").and_then(toml::Value::as_str) == document.to_str()
+}
+
 /// What a Photo or PDF save does before it overwrites a file: keep the old
 /// contents in the default version store. That copy must not land in the
 /// person's real version history. (The real folders are only listed and
@@ -58,10 +65,16 @@ fn keeping_a_version_in_a_test_never_reaches_the_real_versions_folder() {
     let dir = crate::app::test_folder();
     let document = dir.path().join("leak check.png");
     std::fs::write(&document, b"before the save").unwrap();
-    let store = VersionStore::new(Settings::default().locations().versions);
+    let own = Settings::default().locations().versions;
+    let store = VersionStore::new(own.clone());
     store.keep(&document).unwrap();
+    assert!(
+        entries(&own)
+            .iter()
+            .any(|name| is_of(&own.join(name), &document)),
+        "a kept version is not recognized"
+    );
     // A new entry naming this test's file, in either real folder.
-    let named = format!("{:?}", document.display().to_string());
     let reached: Vec<PathBuf> = real
         .iter()
         .zip(&before)
@@ -72,10 +85,7 @@ fn keeping_a_version_in_a_test_never_reaches_the_real_versions_folder() {
                 .map(|name| folder.join(name))
                 .collect::<Vec<_>>()
         })
-        .filter(|entry| {
-            std::fs::read_to_string(entry.join("index.toml"))
-                .is_ok_and(|index| index.contains(&named))
-        })
+        .filter(|entry| is_of(entry, &document))
         .collect();
     // Take the copy back out before failing, so a failure leaves nothing.
     store.forget(&document).unwrap();

@@ -142,7 +142,8 @@ impl ImageWindow {
     /// photo that could not be opened has lost the edits queued for it.
     pub fn save_state(&self) -> crate::saving::SaveState {
         use crate::saving::SaveState;
-        if self.exports_running > 0
+        if self.chrome.rename_target.is_some()
+            || self.exports_running > 0
             || self
                 .items
                 .iter()

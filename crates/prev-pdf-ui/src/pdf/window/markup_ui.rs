@@ -284,11 +284,9 @@ pub(super) fn menu_scroll<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> iced::widget::Scrollable<'a, Message> {
     use iced::widget::scrollable::{Direction, Scrollbar};
-    iced::widget::scrollable(content)
-        .direction(Direction::Vertical(
-            Scrollbar::new().width(3).scroller_width(3).margin(3),
-        ))
-        .style(super::reading_scroll::style)
+    super::reading_scroll::styled(content).direction(Direction::Vertical(
+        Scrollbar::new().width(3).scroller_width(3).margin(3),
+    ))
 }
 
 /// The Notes sidebar's one utility row and the 28-point controls in it.
@@ -297,3 +295,32 @@ pub(super) const NOTE_ACTION_SIZE: f32 = 28.0;
 
 #[cfg(test)]
 mod note_card_tests;
+
+impl PdfWindow {
+    fn apply_palette_color(
+        &mut self,
+        palette: ColorPalette,
+        color: Rgb,
+        preview: bool,
+    ) -> Task<Message> {
+        let setting = match palette {
+            ColorPalette::Pen => ToolSetting::PenColor(color),
+            ColorPalette::Highlight => ToolSetting::HighlightColor(TextMarkup::Highlight, color),
+            ColorPalette::Line => {
+                let style = self
+                    .viewer()
+                    .map(|v| v.edit.highlight_style())
+                    .filter(|s| *s != TextMarkup::Highlight)
+                    .unwrap_or(TextMarkup::Underline);
+                ToolSetting::HighlightColor(style, color)
+            }
+            ColorPalette::Text => ToolSetting::TextColor(color),
+            ColorPalette::Note => ToolSetting::NoteColor(color),
+        };
+        self.viewer_update(PdfMessage::Editing(if preview {
+            EditMessage::PreviewToolSetting(setting, false)
+        } else {
+            EditMessage::ToolSetting(setting, false)
+        }))
+    }
+}

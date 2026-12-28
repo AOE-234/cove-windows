@@ -245,6 +245,7 @@ impl MarkdownWindow {
                 }
                 self.execute_jump_history(is_back, index)
             }
+            Message::PreviewDue => self.preview_due(),
             Message::ToggleEdit
             | Message::SetEditPane(_)
             | Message::EditAction(_)
@@ -266,10 +267,10 @@ impl MarkdownWindow {
                 if load == self.edit.load {
                     return self.update(Message::SaveFinished(*why));
                 }
-                // The window shows another text now, which this must not
-                // mark unsaved. Name the file that still lacks its edits.
+                // A late failure belongs to its original file.
                 let error = match *why {
                     edit::SaveOutcome::Failed(error) => error,
+                    edit::SaveOutcome::Locked => crate::fl!("markdown-save-failed-locked"),
                     _ => "another program changed it.".to_owned(),
                 };
                 let name = path.file_name().unwrap_or(path.as_os_str());
@@ -290,8 +291,7 @@ impl MarkdownWindow {
                 ..
             }) => {
                 self.edit.saving = false;
-                // The save went through: a failed save's notice,
-                // still showing, no longer holds.
+                // Clear only the matching failure notice.
                 if let Some(failed) = self.edit.save_failed_notice.take()
                     && self.notice.as_ref() == Some(&failed)
                 {
@@ -317,8 +317,7 @@ impl MarkdownWindow {
                     return preview;
                 }
                 self.edit.finish_leave_after_save = false;
-                // Everything is in the file, also when this save began before
-                // the question whether to save was asked.
+                // A save begun before Close also settles it.
                 if let Some(leave) = self.edit.pending_leave.take() {
                     let next = self.perform_pending_leave(leave);
                     return Task::batch([preview, next]);
@@ -335,13 +334,10 @@ impl MarkdownWindow {
                 Task::none()
             }
             Message::SaveFinished(edit::SaveOutcome::Failed(error)) => {
-                self.edit.saving = false;
-                self.edit.revert = None;
-                self.edit.finish_leave_after_save = false;
-                self.edit.last_save_failed = true;
-                self.edit.save_failed_notice = Some(error.clone());
-                self.notice = Some(error);
-                Task::none()
+                self.report_save_failure(error, true)
+            }
+            Message::SaveFinished(edit::SaveOutcome::Locked) => {
+                self.report_save_failure(crate::fl!("markdown-save-failed-locked"), false)
             }
             Message::SaveAsCopy => {
                 self.edit.conflict_sheet = false;
@@ -363,9 +359,8 @@ impl MarkdownWindow {
             }
             Message::SaveAsCopyChosen(Ok(Some(target))) => {
                 let target = prev_store::atomic::ExportTarget::capture(target);
-                // Never allow a conflict-recovery copy to overwrite the original
-                // file or any alias/symlink pointing to it.
-                if crate::saving::same_file(&target, &self.path) {
+                // Refuse the missing original name and any live alias.
+                if *target == self.path || crate::saving::same_file(&target, &self.path) {
                     self.edit.conflict_sheet = true;
                     self.notice = Some(SAME_FILE_COPY_ERROR.to_owned());
                     return Task::none();
@@ -430,6 +425,7 @@ impl MarkdownWindow {
                 };
                 match choice {
                     LeaveChoice::Cancel => {
+                        self.edit.conflict_sheet = false;
                         self.edit.pending_leave = None;
                         self.edit.finish_leave_after_save = false;
                         Task::none()
@@ -509,6 +505,7 @@ impl MarkdownWindow {
             | Message::CopyBlock(_)
             | Message::HoverCode(_)
             | Message::Copied(_)
+            | Message::PillContext
             | Message::Context(_)
             | Message::ContextDrill(_)
             | Message::LinkContext(_)

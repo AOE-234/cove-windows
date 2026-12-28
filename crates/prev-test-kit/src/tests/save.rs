@@ -11,6 +11,8 @@ use prev_pdf::geometry::Rect;
 use prev_pdf::mupdf_engine::MupdfEngine;
 use std::time::{Duration, Instant};
 
+pub const DRAWING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="500" height="400"><rect width="500" height="400" fill="white"/></svg>"#;
+
 /// Version history, signatures and bookmarks go to the tests' isolated folder.
 pub fn isolate_stores() {
     prev_store::paths::set_locations(
@@ -359,24 +361,12 @@ impl SaveDriver {
 
     /// Blocks the real PDF worker queue via a gated export so tests do not race CPU speed.
     pub fn block_pdf_worker(&self, id: window::Id, limit: Duration) -> impl FnOnce() + use<> {
-        let (entered, busy) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel();
-        let hold = self.pdf(id).unwrap().document().unwrap().export(
-            prev_pdf::engine::ExportOptions::default(),
-            Box::new(move |_| {
-                entered.send(()).unwrap();
-                released
-                    .recv_timeout(Duration::from_secs(15))
-                    .map_err(|error| error.to_string())
-            }),
-        );
-        busy.recv_timeout(limit).unwrap();
-        move || {
-            release.send(()).unwrap();
-            prev_pdf::worker::flatten(iced::futures::executor::block_on(hold)).unwrap();
-        }
+        hold_worker(self.pdf(id).unwrap(), limit)
     }
 }
+
+mod worker;
+pub use worker::hold_worker;
 
 /// Marks a file Read-only, as its Properties do, until dropped, even on panic.
 pub struct ReadOnlyLock(PathBuf);

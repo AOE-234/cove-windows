@@ -18,7 +18,7 @@ use iced::mouse::{self, Cursor};
 use iced::widget::text::LineHeight;
 use iced::{
     Background, Color, Element, Event, Fill, Font, Length, Pixels, Point, Rectangle, Size, Theme,
-    Vector, keyboard,
+    Vector, keyboard, window,
 };
 
 use super::button::Size as Height;
@@ -44,11 +44,9 @@ const ARROW_GAP: f32 = 4.0;
 const ROW_ROOM: f32 = 2.0 * 16.0 + 8.0;
 const ICON_ROOM: f32 = 20.0 + 12.0;
 
-/// A drop-down, made with [`pick`], [`menu`] or [`icon_menu`].
+/// A drop-down, made with [`pick`] or [`menu`].
 pub struct Dropdown<Message> {
     label: String,
-    /// The icon an icon button shows in place of a label and arrow.
-    glyph: Option<Icon>,
     /// The label is the value picked, shown as body text, not a label.
     value: bool,
     entries: Vec<Entry<Message>>,
@@ -57,10 +55,6 @@ pub struct Dropdown<Message> {
     text: Option<Type>,
     /// A second line on the button, under its label.
     detail: Option<String>,
-    /// Shown as selected while closed too, as a tool in use.
-    selected: bool,
-    /// The button's tooltip.
-    tip: Option<String>,
     /// Whether the menu is open, kept by the app, and the message asking
     /// to open or close it; the drop-down keeps it itself without.
     open: Option<(bool, OnToggle<Message>)>,
@@ -88,14 +82,11 @@ where
     Dropdown {
         value: true,
         label: selected.map_or_else(String::new, |picked| picked.to_string()),
-        glyph: None,
         entries,
         width: Length::Shrink,
         height: Height::Small,
         text: None,
         detail: None,
-        selected: false,
-        tip: None,
         open: None,
     }
 }
@@ -104,25 +95,13 @@ where
 pub fn menu<Message>(label: impl Into<String>, entries: Vec<Entry<Message>>) -> Dropdown<Message> {
     Dropdown {
         label: label.into(),
-        glyph: None,
         value: false,
         entries,
         width: Length::Shrink,
         height: Height::ExtraSmall,
         text: None,
         detail: None,
-        selected: false,
-        tip: None,
         open: None,
-    }
-}
-
-/// A drop-down of actions under a round icon button, as one that adds
-/// something of a kind picked from the menu.
-pub fn icon_menu<Message>(glyph: Icon, entries: Vec<Entry<Message>>) -> Dropdown<Message> {
-    Dropdown {
-        glyph: Some(glyph),
-        ..menu(String::new(), entries)
     }
 }
 
@@ -143,20 +122,6 @@ impl<Message> Dropdown<Message> {
     /// picked belongs to.
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
-        self
-    }
-
-    /// Shows the button as selected while its menu is closed, as a tool
-    /// in use.
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
-    /// A tooltip on the button, as an icon button's name; hidden while
-    /// the app holds the menu open.
-    pub fn tip(mut self, label: impl Into<String>) -> Self {
-        self.tip = Some(label.into());
         self
     }
 
@@ -184,15 +149,10 @@ impl<Message> Dropdown<Message> {
 impl<'a, Message: Clone + 'a> From<Dropdown<Message>> for Element<'a, Message> {
     fn from(dropdown: Dropdown<Message>) -> Self {
         let natural = natural_width(&dropdown.entries);
-        let held_open = matches!(dropdown.open, Some((true, _)));
-        // Laid out as layout made now is, as a pick list lays itself out.
-        let mirrored = dir::mirrored();
-        // The menu reads in the interface's direction, even from a bar.
-        let _reading = dir::reading();
         let rows = dropdown.entries.into_iter().map(entry_view);
         let rows = iced::widget::Column::with_children(rows).width(Fill);
         let menu = super::popover::surface(component::scroll(rows).width(Fill));
-        let widget = Element::new(DropdownWidget {
+        Element::new(DropdownWidget {
             text: dropdown
                 .text
                 .unwrap_or(match (dropdown.value, dropdown.height) {
@@ -205,22 +165,15 @@ impl<'a, Message: Clone + 'a> From<Dropdown<Message>> for Element<'a, Message> {
                 Height::Small | Height::Medium => 16.0,
             },
             label: dropdown.label,
-            glyph: dropdown.glyph,
-            mirrored,
+            mirrored: dir::rtl(),
             value: dropdown.value,
             width: dropdown.width,
             height: dropdown.height.height(),
             natural,
             detail: dropdown.detail,
-            selected: dropdown.selected,
             open: dropdown.open,
             menu,
-        });
-        // A tooltip would cover the top of a menu the app holds open.
-        match dropdown.tip {
-            Some(tip) if !held_open => component::tip(widget, tip),
-            _ => widget,
-        }
+        })
     }
 }
 
@@ -241,7 +194,6 @@ pub fn rows<'a, Message: Clone + 'a>(
     width: f32,
 ) -> Element<'a, Message> {
     let natural = natural_width(&entries).max(width).ceil();
-    let _reading = dir::reading();
     let rows = entries.into_iter().map(entry_view);
     let rows = iced::widget::Column::with_children(rows).width(natural);
     Element::from(component::scroll(rows)).map(|pick: Pick<Message>| pick.message)
@@ -259,7 +211,6 @@ struct DropdownWidget<'a, Message> {
     /// The label is the value picked.
     value: bool,
     label: String,
-    glyph: Option<Icon>,
     /// The label at the end and the arrow at the start, in right to left
     /// languages.
     mirrored: bool,
@@ -270,7 +221,6 @@ struct DropdownWidget<'a, Message> {
     /// The width the menu's widest entry needs.
     natural: f32,
     detail: Option<String>,
-    selected: bool,
     open: Option<(bool, OnToggle<Message>)>,
     menu: Element<'a, Pick<Message>>,
 }
@@ -330,14 +280,6 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer>
         _renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        if self.glyph.is_some() {
-            let side = Length::Fixed(self.height);
-            return layout::Node::new(limits.resolve(
-                side,
-                side,
-                Size::new(self.height, self.height),
-            ));
-        }
         let state = tree.state.downcast_mut::<State>();
         let label_width = match &state.measured {
             Some((label, style, width)) if *label == self.label && *style == self.text => *width,
@@ -387,9 +329,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer>
         _renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        if self.glyph.is_none() {
-            operation.text(None, layout.bounds(), &self.label);
-        }
+        operation.text(None, layout.bounds(), &self.label);
     }
 
     fn update(
@@ -443,9 +383,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer>
         let scheme = Scheme::of(theme);
         let bounds = layout.bounds();
         let open = self.is_open(state);
-        // A quiet button is lit while its menu is open, or while selected.
-        let lit = open || self.selected;
-        let content = if lit {
+        // A quiet button is lit while its menu is open.
+        let content = if open {
             scheme.on_secondary_container
         } else if self.value {
             scheme.on_surface
@@ -462,7 +401,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer>
                 Background::Color(color),
             );
         };
-        if lit {
+        if open {
             fill(scheme.secondary_container);
         }
         if state.hovered {
@@ -474,27 +413,6 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer>
         let Some(clip) = bounds.intersection(viewport) else {
             return;
         };
-        if let Some(glyph) = self.glyph {
-            let side = Height::ExtraSmall.icon();
-            renderer.fill_text(
-                text::Text {
-                    align_x: text::Alignment::Center,
-                    shaping: text::Shaping::Basic,
-                    ..line(
-                        glyph.codepoint().to_string(),
-                        if lit { font::ICONS_FILLED } else { font::ICONS },
-                        side,
-                        side,
-                        side,
-                    )
-                },
-                Point::new(bounds.center_x(), bounds.center_y()),
-                content,
-                clip,
-            );
-            return;
-        }
-
         // The label at the start and the arrow at the end.
         let room = (bounds.width - 2.0 * self.padding - ARROW_GAP - ARROW).max(0.0);
         let align_x = if self.mirrored {
@@ -519,7 +437,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer>
         // line under it.
         let (detail_size, detail_height) = DETAIL.metrics();
         let (label_y, label_color, detail_color) = match self.detail {
-            Some(_) if lit => (
+            Some(_) if open => (
                 bounds.center_y() - (detail_height + LINE_GAP) / 2.0,
                 content,
                 content,

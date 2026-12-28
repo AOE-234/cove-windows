@@ -402,7 +402,6 @@ image-saving-stopped = salvarea s-a oprit
 image-markup-stopped = marcarea s-a oprit
 image-no-version-store = Niciun loc pentru păstrarea versiunilor
 image-revert-failed = Nu s-a putut reveni: { $error }
-image-read-failed = { $path } nu a putut fi citit: { $error }
 image-keep-original-failed = Versiunea originală nu a putut fi păstrată: { $error }
 image-save-failed = { $path } nu a putut fi salvat: { $error }
 image-markup-start-failed = Marcarea nu a putut porni: { $error }

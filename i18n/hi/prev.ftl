@@ -388,7 +388,6 @@ image-saving-stopped = सहेजना रुक गया
 image-markup-stopped = मार्कअप रुक गया
 image-no-version-store = संस्करण रखने के लिए कोई जगह नहीं है
 image-revert-failed = पिछले संस्करण पर नहीं लौटा जा सका: { $error }
-image-read-failed = { $path } पढ़ा नहीं जा सका: { $error }
 image-keep-original-failed = मूल संस्करण रखा नहीं जा सका: { $error }
 image-save-failed = { $path } सहेजा नहीं जा सका: { $error }
 image-markup-start-failed = मार्कअप शुरू नहीं किया जा सका: { $error }

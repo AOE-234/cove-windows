@@ -110,7 +110,7 @@ impl Prev {
                         match self.close_prompts.remove(&id) {
                             Some(Scope::Quit) => {
                                 self.images_mut(id).unwrap().confirm_quit_discard();
-                                self.begin_quit()
+                                self.resume_quit()
                             }
                             Some(Scope::Window(window)) => self.begin_close(window, Some(id)),
                             _ => self.begin_tab_close(id, true),
@@ -692,8 +692,7 @@ impl Prev {
         window.strip.plus_menu = tabs::PlusMenu::Closed;
         window.active = index;
         window.selected_in_pair(old);
-        // Returning to a photo lets the user edit it again. Its earlier
-        // permission to discard markup cannot cover those later edits.
+        // Returning to a photo invalidates its earlier discard.
         window
             .confirmed_photo_closes
             .retain(|confirmed| *confirmed != doc);

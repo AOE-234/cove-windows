@@ -127,6 +127,8 @@ pub enum Message {
     HoverCode(Option<usize>),
     Copied(u64),
     Context(Option<iced::Point>),
+    PillContext,
+    PreviewDue,
     /// Shows or hides the submenu beside the right-click menu.
     ContextDrill(bool),
     LinkContext(String),
@@ -241,7 +243,7 @@ pub enum Message {
     /// Opens Split View in the chosen orientation, or closes it if already
     /// open in that exact orientation.
     ToggleSplitOrientation(prev_store::settings::SplitOrientation),
-    /// Switches Split View between Side by Side (vertical) and Top & Bottom (horizontal).
+    /// Switches the Split View orientation.
     SetSplitOrientation(prev_store::settings::SplitOrientation),
     /// Dragging the split-view divider.
     SplitResized(Drag),

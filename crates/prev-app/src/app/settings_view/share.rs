@@ -150,7 +150,7 @@ impl Prev {
                 ctrl_row = ctrl_row.push(space().width(24));
             }
             let entry_id_for_toggle = entry.id.clone();
-            let switch = toggler(enabled)
+            let switch = crate::ui::toggle(enabled)
                 .size(20)
                 .on_toggle(move |on| Message::ToggleShareEntry(entry_id_for_toggle.clone(), on))
                 .style(|theme, status| {

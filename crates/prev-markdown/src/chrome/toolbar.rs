@@ -548,14 +548,18 @@ impl MarkdownWindow {
                 })
                 .into()
         } else {
-            button(text(self.font_size.to_string()).size(size).font(digit_font))
-                .on_press(Message::TextSizeBegin)
-                .padding(0)
-                .style(|t, _| button::Style {
-                    text_color: bar::title(t),
-                    ..Default::default()
-                })
-                .into()
+            button(
+                text(self.pointed_layout().0.to_string())
+                    .size(size)
+                    .font(digit_font),
+            )
+            .on_press(Message::TextSizeBegin)
+            .padding(0)
+            .style(|t, _| button::Style {
+                text_color: bar::title(t),
+                ..Default::default()
+            })
+            .into()
         };
         let value = bar::hover(
             container(
@@ -692,7 +696,7 @@ impl MarkdownWindow {
             ))
             .push(more.divider());
         let has_text = self.has_content();
-        let width = if self.full_width {
+        let width = if self.pointed_layout().1 {
             crate::fl!("reading-width-full")
         } else {
             crate::fl!("reading-width-focused")
@@ -763,9 +767,7 @@ impl MarkdownWindow {
         let rows = match panel {
             Group::Layout => {
                 // Like the zoom buttons, these mean the page pointed at.
-                let wide = self.peer_zoom.get().map_or(self.full_width, |peer| {
-                    peer.selected == Some(crate::shortcuts::Action::FitWidth)
-                });
+                let wide = self.pointed_layout().1;
                 let width_option = |full, name: String, help| {
                     let selected = wide == full;
                     let action = if selected {
@@ -803,7 +805,7 @@ impl MarkdownWindow {
                     ),
                     space().height(6),
                     doc::menu_label(crate::fl!("reading-width-label")),
-                    pill(width, self.full_width),
+                    pill(width, wide),
                     space().height(6),
                     controls::pointer_section(
                         self.chrome.pan_mode,

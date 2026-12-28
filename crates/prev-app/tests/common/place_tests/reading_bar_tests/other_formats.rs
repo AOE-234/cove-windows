@@ -275,8 +275,8 @@ fn open_inspector(app: &mut App) {
     }
 }
 
-#[test]
-fn photo_inspector_removes_gps_writes_xmp_and_reverts() {
+/// A photo that holds where it was taken.
+fn photo_with_location() -> App {
     let mut app = App::open_with(
         "Camera.jpg",
         |path| {
@@ -305,6 +305,12 @@ fn photo_inspector_removes_gps_writes_xmp_and_reverts() {
         held,
     );
     finish(&mut app);
+    app
+}
+
+#[test]
+fn photo_inspector_removes_gps_writes_xmp_and_reverts() {
+    let mut app = photo_with_location();
     let path = app._dir.path().join("Camera.jpg");
     let before = std::fs::read(&path).unwrap();
     open_inspector(&mut app);
@@ -330,6 +336,71 @@ fn photo_inspector_removes_gps_writes_xmp_and_reverts() {
     send_image(&mut app, I::AskRevert(version.clone()));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     send_image(&mut app, I::Revert(version));
+    finish(&mut app);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+/// Tab to Remove Location Info, then click into Keywords and type a space.
+#[test]
+fn a_space_typed_into_keywords_leaves_the_photos_location() {
+    use iced::advanced::widget::operation::{Focusable, Operation};
+    use iced::keyboard::{self, key};
+
+    /// Gives the control at `button` the keyboard; finds the first box
+    /// under `heading`.
+    struct Find {
+        button: iced::Point,
+        heading: f32,
+        field: Option<Rectangle>,
+    }
+    impl Operation for Find {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self);
+        }
+        fn focusable(
+            &mut self,
+            _: Option<&iced::widget::Id>,
+            bounds: Rectangle,
+            state: &mut dyn Focusable,
+        ) {
+            if bounds.contains(self.button) {
+                state.focus();
+            } else if bounds.y > self.heading && self.field.is_none() {
+                self.field = Some(bounds);
+            }
+        }
+    }
+
+    let mut app = photo_with_location();
+    app.frame(TITLE_BAR, Size::new(1040., 1300.), false);
+    let path = app._dir.path().join("Camera.jpg");
+    let before = std::fs::read(&path).unwrap();
+    open_inspector(&mut app);
+    let button = label_bounds(&mut app, "Remove Location Info").unwrap();
+    let heading = label_bounds(&mut app, "Keywords and Description").unwrap();
+    let mut find = Find {
+        button: button.center(),
+        heading: heading.y,
+        field: None,
+    };
+    app.operate(&mut find);
+    let keywords = find.field.expect("the Keywords box").center();
+    press_at(&mut app, keywords.x, keywords.y);
+    let space = Key::Named(key::Named::Space);
+    let typed = app.pass(&[Event::Keyboard(keyboard::Event::KeyPressed {
+        modified_key: space.clone(),
+        key: space,
+        physical_key: key::Physical::Code(key::Code::Space),
+        location: keyboard::Location::Standard,
+        modifiers: Modifiers::empty(),
+        text: Some(" ".into()),
+        repeat: false,
+    })]);
+    assert!(
+        matches!(&typed[..], [Message::Image(_, I::KeywordsChanged(text))] if text == " "),
+        "{typed:?}"
+    );
+    app.deliver(typed);
     finish(&mut app);
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

@@ -628,6 +628,18 @@ impl PdfWindow {
             || self.laser.options_open
             || self.reading.split_options
             || self.viewer().is_some_and(|v| v.edit.open.colors_open)
+            || self.sidebar_menu_open()
+    }
+
+    /// These menus stay marked open while their sidebar is away.
+    fn sidebar_menu_open(&self) -> bool {
+        match self.sidebar {
+            Some(Sidebar::Notes) => {
+                self.note_filter_open || self.note_actions_open || self.note_color_strip.is_some()
+            }
+            Some(Sidebar::Bookmarks) => self.bookmark_actions_open,
+            _ => false,
+        }
     }
 
     pub fn field_key(&self, key: &Key, modifiers: Modifiers) -> Option<Message> {
@@ -866,43 +878,4 @@ impl PdfWindow {
 }
 
 #[cfg(test)]
-mod modal_key_tests {
-    use super::*;
-
-    #[test]
-    fn backspace_does_not_delete_selected_annotation_while_export_dialog_is_open() {
-        let (_dir, mut pdf) = super::tests::open_test_pdf();
-        let pasted = pdf.update(Message::Edit(EditMessage::PasteText(
-            "Grade: A".into(),
-            None,
-        )));
-        for msg in super::tests::all_outputs(pasted) {
-            let _ = pdf.update(msg);
-        }
-        assert!(
-            pdf.viewer().unwrap().edit.selected.is_some(),
-            "pasted text box should be selected"
-        );
-
-        let _ = pdf.update(Message::PageAction(PageAction::Export));
-        assert!(pdf.blocks_shortcut_input());
-        assert!(
-            pdf.key(&Key::Named(Named::Backspace), Modifiers::empty())
-                .is_none(),
-            "Backspace behind Export dialog must not delete the selected annotation"
-        );
-        assert!(
-            pdf.key(&Key::Named(Named::ArrowDown), Modifiers::empty())
-                .is_none(),
-            "Arrow keys behind Export dialog must not scroll the document"
-        );
-
-        let _ = pdf.update(Message::Export(ExportMessage::Cancel));
-        assert!(!pdf.blocks_shortcut_input());
-        assert!(
-            pdf.key(&Key::Named(Named::Backspace), Modifiers::empty())
-                .is_some(),
-            "Backspace deletes the selected annotation once the dialog closes"
-        );
-    }
-}
+mod modal_key_tests;

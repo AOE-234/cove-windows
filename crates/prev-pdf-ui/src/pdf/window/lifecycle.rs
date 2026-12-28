@@ -1,5 +1,7 @@
 use super::*;
 
+mod reload;
+
 impl PdfWindow {
     pub fn open(path: PathBuf) -> (Self, Task<Message>) {
         Self::open_with_engine(path, engine())
@@ -92,7 +94,7 @@ impl PdfWindow {
             pending_redaction_notice: None,
             last_known_stamp: None,
             saves_running: 0,
-            exports_running: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            exports_running: 0,
             save_failed: false,
             held: None,
             insert_failed: false,
@@ -197,36 +199,6 @@ impl PdfWindow {
         window.image_mode = true;
         window.markup_bar = true;
         (window, task)
-    }
-
-    /// Whether this window is an ordinary ready PDF eligible for on-disk live reload polling.
-    pub fn wants_live_watch(&self) -> bool {
-        !self.image_mode && matches!(self.state, State::Ready(_))
-    }
-
-    pub(super) fn has_pending_edits_for_live_reload(&self) -> bool {
-        self.save_generation > self.saved_generation
-            || self.viewer().is_some_and(PdfViewer::figures_dirty)
-            || self.save_failed
-            || self.insert_failed
-            || self.has_unsaved_in_flight_edits()
-            || self.is_typing_pdf_edit()
-            || self.pending_note_colors > 0
-            || self.viewer().is_some_and(PdfViewer::circle_edit_owed)
-    }
-
-    pub(super) fn live_reload_deferred_by_operation(&self) -> bool {
-        self.export_dialog.is_some()
-            || self.revert.is_some()
-            || self.redact_confirm.is_some()
-            || self.unsaved_prompt
-            || self.signature_dialog.is_some()
-            || self
-                .exports_running
-                .load(std::sync::atomic::Ordering::Relaxed)
-                > 0
-            || self.active_insert.is_some()
-            || !self.pending_inserts.is_empty()
     }
 
     pub(super) fn handle_file_changed_on_disk(&mut self) -> Task<Message> {
@@ -436,7 +408,6 @@ impl PdfWindow {
         let mut viewer = PdfViewer::new(handle, info, render_pool());
         match owner {
             Some(owner) => viewer.share_document(owner),
-            // A version put back that asked for its password comes here too.
             None => {
                 let history = &viewer.edit.history;
                 history.number_edits_after(self.edits_covered_by_save);

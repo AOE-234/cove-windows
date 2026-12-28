@@ -78,7 +78,7 @@ pub fn test_copies() -> usize {
 }
 
 pub fn can_paste_markup() -> bool {
-    offers(TEXT) || offers(PICTURE) || offers(format("PNG"))
+    offers(TEXT) || offers(PICTURE) || offers(format("PNG")) || offers(FILES)
 }
 
 /// Reads the clipboard: Cove's copied pages, then a picture, a photo copied
@@ -309,6 +309,10 @@ mod tests {
             Ok(Clip::Image(bitmap)) => bitmap.width,
             other => panic!("expected a picture, got {other:?}"),
         };
+        replace(vec![file.clone()]).unwrap();
+        assert!(can_paste_markup());
+        mark_pages().unwrap();
+        assert!(!can_paste_markup());
         replace(vec![text.clone()]).unwrap();
         assert!(matches!(read(), Ok(Clip::Text(text)) if text == "caption"));
         replace(vec![text.clone(), file.clone()]).unwrap();

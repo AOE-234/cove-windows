@@ -1,4 +1,6 @@
 use super::*;
+
+mod snapshot;
 use crate::pdf::history::mark;
 use prev_chrome::undo::Label;
 
@@ -411,59 +413,6 @@ impl PdfViewer {
         self.displays.remove(&page);
         self.markup.remove(&page);
         self.advance_page(page, false);
-    }
-
-    /// The page now shown, or read next, has every edit up to `order`.
-    fn show_edits(&mut self, page: usize, order: u64) {
-        self.edits_shown.insert(page, order);
-        self.edit
-            .sent_marks
-            .retain(|(on, sent, _)| *on != page || *sent > order);
-    }
-
-    /// Selects the mark an answered edit asks for, unless something else was
-    /// selected meanwhile. Only an earlier answer does not count as that.
-    fn select_answered(&mut self, page: usize, sent: &Sent) {
-        let Some(id) = &sent.select else { return };
-        let answered =
-            self.edit
-                .answered_selection
-                .as_ref()
-                .is_some_and(|(sent_by_then, selection)| {
-                    sent.order <= *sent_by_then && self.edit.selected.as_ref() == Some(selection)
-                });
-        if self.edit.selected == sent.selected || answered {
-            let selection = (page, id.clone());
-            self.edit.answered_selection = Some((self.edits_sent, selection.clone()));
-            self.edit.selected = Some(selection);
-        }
-    }
-
-    fn advance_page(&mut self, page: usize, keep_words: bool) -> u32 {
-        self.displays_requested.remove(&page);
-        self.markup_requested.remove(&page);
-        // A jump can leave only the overview on screen.
-        if let Some((_, image)) = self.overviews.pages.remove(&page) {
-            self.overviews.visited = 0..0;
-            if self.drawn_pictures.borrow().contains(&image.id()) {
-                self.previews.entry(page).or_insert(image);
-            }
-        }
-        self.previews_stale.insert(page);
-        self.cancel_text(page);
-        if !keep_words {
-            // A filled field or typed note must be copied as it now reads.
-            self.texts.remove(&page);
-            self.native_texts.remove(&page);
-            self.ocr_pages.remove(&page);
-            self.ocr_patches.remove(&page);
-            self.ocr_attempted.remove(&page);
-            self.ocr_in_flight.remove(&page);
-            self.ocr_manual_waiting.remove(&page);
-        }
-        let generation = self.generations.entry(page).or_default();
-        *generation += 1;
-        *generation
     }
 
     fn apply_snapshot(&mut self, sent: Sent, edited: Edited) -> Task<PdfMessage> {

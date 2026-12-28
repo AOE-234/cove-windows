@@ -1,5 +1,5 @@
-//! Springs an element into place when it first appears: side sheets
-//! slide in from their edge, dialogs grow from slightly smaller.
+//! Springs an element into place when it first appears, growing from
+//! slightly smaller.
 
 use iced::advanced::layout::Layout;
 use iced::advanced::renderer;
@@ -10,26 +10,19 @@ use iced::{Element, Event, Rectangle, Theme, Transformation, window};
 
 use super::motion::{Motion, Spring};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum From {
-    /// Offset by this fraction of the element's own size.
-    Offset(f32, f32),
-    /// Scaled by this factor about the centre.
-    Scale(f32),
-}
-
 pub struct Enter<'a, Message> {
     content: Element<'a, Message>,
-    from: From,
+    scale: f32,
 }
 
+/// `content`, growing from `scale` of its size about its centre.
 pub fn enter<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
-    from: From,
+    scale: f32,
 ) -> Enter<'a, Message> {
     Enter {
         content: content.into(),
-        from,
+        scale,
     }
 }
 
@@ -41,20 +34,11 @@ struct State {
 impl<Message> Enter<'_, Message> {
     fn transformation(&self, state: &State, bounds: Rectangle) -> Transformation {
         let remaining = 1.0 - state.progress.value;
-        match self.from {
-            // By whole pixels, so the text and the shapes move together.
-            From::Offset(x, y) => Transformation::translate(
-                super::motion::snap(x * bounds.width * remaining),
-                super::motion::snap(y * bounds.height * remaining),
-            ),
-            From::Scale(scale) => {
-                let factor = 1.0 - (1.0 - scale) * remaining;
-                let centre = bounds.center();
-                Transformation::translate(centre.x, centre.y)
-                    * Transformation::scale(factor)
-                    * Transformation::translate(-centre.x, -centre.y)
-            }
-        }
+        let factor = 1.0 - (1.0 - self.scale) * remaining;
+        let centre = bounds.center();
+        Transformation::translate(centre.x, centre.y)
+            * Transformation::scale(factor)
+            * Transformation::translate(-centre.x, -centre.y)
     }
 }
 
@@ -85,9 +69,6 @@ impl<'a, Message: 'a> Widget<Message, Theme, iced::Renderer> for Enter<'a, Messa
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if let Event::Window(window::Event::Rescaled(scale)) = event {
-            super::motion::set_scale_factor(*scale);
-        }
         let state = tree.state.downcast_mut::<State>();
         if !state.progress.is_settled() {
             if let Event::Window(window::Event::RedrawRequested(now)) = event {
@@ -136,13 +117,7 @@ impl<'a, Message: 'a> Widget<Message, Theme, iced::Renderer> for Enter<'a, Messa
         }
         let bounds = layout.bounds();
         let transformation = self.transformation(state, bounds);
-        // Slides stay inside their own area, as if coming out from under
-        // the edge of the window.
-        let clip = match self.from {
-            From::Offset(..) => bounds,
-            From::Scale(_) => *viewport,
-        };
-        renderer.with_layer(clip, |renderer| {
+        renderer.with_layer(*viewport, |renderer| {
             renderer.with_transformation(transformation, draw);
         });
     }

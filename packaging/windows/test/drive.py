@@ -177,8 +177,6 @@ def _():
     shutil.copytree(IN / "samples", WORK, dirs_exist_ok=True)
     # A server has them off; the machines people buy have them on.
     before = desk.animations(True)
-    import winreg
-
     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
         kind = winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
     return f"{sys.getwindowsversion()}, screen {size}, {os.cpu_count()} processors of {kind}; animations were {'on' if before else 'off'}, now on"
@@ -1278,11 +1276,14 @@ def _():
 @step("Start again after quitting")
 def _():
     show(ONE / "Notes.md")
-    titles = [desk.title(x) for x in mine()]
     code = quit_app()
+    assert code == 0, f"Cove ended with {code & 0xFFFFFFFF:#x}"
     start()
     desk.shot(SHOTS / "28 Started again.png")
-    return f"ended with {code}; before {titles}, after {[desk.title(x) for x in mine()]}"
+    titles = [desk.title(x) for x in mine()]
+    # "Reopen windows and tabs after quitting" is off unless the reader asks for it.
+    assert titles == ["Cove"], f"it opened {titles}"
+    return "ended with 0, and began at the start window"
 
 
 def libraries(folder: Path, program: psutil.Process | None = None) -> set[Path]:

@@ -364,7 +364,6 @@ image-saving-stopped = 保存が中断されました
 image-markup-stopped = マークアップが中断されました
 image-no-version-store = バージョンを保存する場所がありません
 image-revert-failed = 復元できませんでした：{ $error }
-image-read-failed = { $path }を読み込めませんでした：{ $error }
 image-keep-original-failed = 元のバージョンを保持できませんでした：{ $error }
 image-save-failed = { $path }を保存できませんでした：{ $error }
 image-markup-start-failed = マークアップを開始できませんでした：{ $error }

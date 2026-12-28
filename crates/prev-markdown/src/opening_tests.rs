@@ -141,6 +141,17 @@ fn a_failed_reload_does_not_empty_a_readable_document() {
     save(&mut window);
     assert!(window.save_failed() && !path.exists());
     assert_eq!(window.edit.current_text(), "!# original");
+    assert!(window.edit_sheet_id().is_some() && window.edit.conflict_sheet);
+    let refused = window.update(Message::SaveAsCopyChosen(Ok(Some(path.clone()))));
+    assert!(iced_runtime::task::into_stream(refused).is_none() && !path.exists());
+    let copy = dir.path().join("recovered.md");
+    let task = window.update(Message::SaveAsCopyChosen(Ok(Some(copy.clone()))));
+    let mut stream = iced_runtime::task::into_stream(task).unwrap();
+    if let Some(iced_runtime::Action::Output(reply)) = block_on(stream.next()) {
+        let _ = window.update(reply);
+    }
+    assert_eq!(loaded(&copy).edit.current_text(), "!# original");
+    assert!(!path.exists());
 }
 
 #[test]
@@ -526,3 +537,5 @@ fn the_formatting_bar_follows_the_caret_the_selection_and_the_words() {
     let _ = w.update(Message::Format(Format::Heading));
     assert!(w.edit.has_format(Format::Heading));
 }
+
+mod preview;

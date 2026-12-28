@@ -74,6 +74,13 @@ pub fn validate_name(typed: &str, current_name: &str) -> Result<NameChoice, Stri
             }
             _ => format!("{trimmed}.pdf"),
         }
+    } else if let Some(ext) = Path::new(current_name).extension().and_then(|e| e.to_str())
+        && opens_in_cove(ext)
+        && !trimmed
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| is_a_file_type(ext))
+    {
+        format!("{trimmed}.{ext}")
     } else {
         trimmed.to_owned()
     };
@@ -122,6 +129,21 @@ pub(crate) fn names_a_device(name: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
+fn opens_in_cove(ext: &str) -> bool {
+    crate::filetype::EXTENSIONS
+        .iter()
+        .any(|known| ext.eq_ignore_ascii_case(known))
+}
+
+/// Whether a typed ending names a kind of file and is no part of the name,
+/// as `Smith` is in `Dr.Smith`.
+fn is_a_file_type(ext: &str) -> bool {
+    const OTHERS: [&str; 10] = [
+        "txt", "text", "rtf", "html", "htm", "doc", "docx", "pages", "odt", "csv",
+    ];
+    opens_in_cove(ext) || OTHERS.iter().any(|other| ext.eq_ignore_ascii_case(other))
+}
+
 /// Whether the text after the final dot looks like a replacement file
 /// extension (such as `txt`, `docx`, `png`, `mp4`) rather than part of a
 /// title or version number (such as `Quiz 3.5` or `Dr. Smith`).
@@ -153,6 +175,43 @@ mod tests {
             assert_eq!(
                 validate_name(typed, "x.pdf"),
                 Ok(NameChoice::Rename(kept.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn rename_keeps_a_supported_extension_when_omitted() {
+        use crate::rename_system::{RenameMove, rename_file};
+        let dir = tempfile::tempdir().unwrap();
+        for ext in ["md", "jpg", "svg"] {
+            let name = format!("essay.{ext}");
+            let old = dir.path().join(&name);
+            std::fs::write(&old, b"student A").unwrap();
+            let NameChoice::Rename(next) = validate_name("Blue Cove", &name).unwrap() else {
+                panic!()
+            };
+            let new = dir.path().join(next);
+            assert!(matches!(
+                rename_file(
+                    &old,
+                    &new,
+                    Some(prev_pdf::worker::FileStamp::of_path(&old).unwrap())
+                ),
+                RenameMove::Moved { .. }
+            ));
+            assert_eq!(
+                std::fs::read(dir.path().join(format!("Blue Cove.{ext}"))).unwrap(),
+                b"student A"
+            );
+        }
+        assert_eq!(
+            validate_name("essay.txt", "essay.md"),
+            Ok(NameChoice::Rename("essay.txt".into()))
+        );
+        for typed in ["Dr.Smith", "Quiz 3.5", "Dr. Smith"] {
+            assert_eq!(
+                validate_name(typed, "essay.md"),
+                Ok(NameChoice::Rename(format!("{typed}.md")))
             );
         }
     }
@@ -198,7 +257,13 @@ mod tests {
                 "{dotted}"
             );
         }
-        for wrong in ["notes.txt", "essay.docx", "scan.png", "clip.mp4"] {
+        for wrong in [
+            "notes.txt",
+            "essay.docx",
+            "scan.png",
+            "clip.mp4",
+            "Dr.Smith",
+        ] {
             assert_eq!(
                 validate_name(wrong, "a.pdf"),
                 Err(crate::fl!("rename-keep-pdf")),

@@ -796,7 +796,7 @@ impl PdfWindow {
         // Commit active typing into the FIFO ahead of the snapshot. Never
         // call save_everything here: that would also write the original.
         let commit = self.commit_typing();
-        let guard = self.start_export();
+        self.exports_running += 1;
         let receiver = handle.enhanced_copy(
             edits,
             Box::new(move |bytes, validate| {
@@ -808,20 +808,13 @@ impl PdfWindow {
             }),
         );
         self.notice = Some("Saving enhanced copy…".into());
-        let done = Task::perform(
-            async move {
-                let result = flatten(receiver.await);
-                drop(guard);
-                result
-            },
-            move |result| {
-                Message::Export(ExportMessage::Done(
-                    result
-                        .map(|()| format!("Saved {name}"))
-                        .map_err(|e| e.describe()),
-                ))
-            },
-        );
+        let done = Task::perform(receiver, move |result| {
+            Message::Export(ExportMessage::Done(
+                flatten(result)
+                    .map(|()| format!("Saved {name}"))
+                    .map_err(|e| e.describe()),
+            ))
+        });
         Task::batch([commit, done])
     }
 }

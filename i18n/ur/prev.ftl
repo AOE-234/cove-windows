@@ -391,7 +391,6 @@ image-saving-stopped = محفوظ کرنا رک گیا
 image-markup-stopped = مارک اپ رک گیا
 image-no-version-store = ورژن رکھنے کی کوئی جگہ نہیں
 image-revert-failed = بحال نہیں کیا جا سکا: { $error }
-image-read-failed = { $path } پڑھا نہیں جا سکا: { $error }
 image-keep-original-failed = اصل ورژن نہیں رکھا جا سکا: { $error }
 image-save-failed = { $path } محفوظ نہیں کیا جا سکا: { $error }
 image-markup-start-failed = مارک اپ شروع نہیں ہو سکا: { $error }

@@ -64,7 +64,7 @@ pub enum Gesture {
 
 #[derive(PartialEq)]
 pub enum Mode {
-    Scale { locked: bool },
+    Scale,
     Text,
 }
 
@@ -206,7 +206,7 @@ fn a_pinch_zooms_at_once_after_a_scroll() {
             Cursor::Available(iced::Point::new(10., 10.)),
             Rectangle::with_size(iced::Size::new(20., 20.)),
             false,
-            Mode::Scale { locked: false },
+            Mode::Scale,
         )
     };
     let wheel = |delta| Event::Mouse(mouse::Event::WheelScrolled { delta });
@@ -260,11 +260,7 @@ fn invalid_wheels_cannot_break_the_next_zoom() {
                 Cursor::Available(iced::Point::new(10., 10.)),
                 Rectangle::with_size(iced::Size::new(20., 20.)),
                 false,
-                if text {
-                    Mode::Text
-                } else {
-                    Mode::Scale { locked: false }
-                },
+                if text { Mode::Text } else { Mode::Scale },
             )
         };
         for y in [

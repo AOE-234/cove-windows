@@ -89,6 +89,18 @@ pub fn note_batch(paths: Vec<PathBuf>, previous: Option<PathBuf>) {
     }
 }
 
+/// Changes Windows' list on one thread, in the order the changes were made.
+/// Windows may look at a file, which can be on a slow server.
+fn tell_windows(change: impl FnOnce() + Send + 'static) {
+    type Change = Box<dyn FnOnce() + Send>;
+    static CHANGES: LazyLock<Sender<Change>> = LazyLock::new(|| {
+        let (sender, changes) = channel::<Change>();
+        crate::bg::start(move || changes.into_iter().for_each(|change| change()));
+        sender
+    });
+    let _ = CHANGES.send(Box::new(change));
+}
+
 /// Notes a file without writing the list, for a batch that reaches disk
 /// together.
 pub fn note_native(path: &Path, metadata: &Metadata, previous: Option<&Path>) -> bool {
@@ -102,8 +114,7 @@ pub fn note_native(path: &Path, metadata: &Metadata, previous: Option<&Path>) ->
     });
     if DURABLE_STORE_ENABLED.load(Ordering::Acquire) {
         let path = path.to_owned();
-        // Windows may look at the file, which can be on a slow server.
-        crate::bg::start(move || prev_windows::shell::note_recent(&path));
+        tell_windows(move || prev_windows::shell::note_recent(&path));
     }
     true
 }
@@ -111,7 +122,7 @@ pub fn note_native(path: &Path, metadata: &Metadata, previous: Option<&Path>) ->
 pub fn remove(path: &Path) {
     if with_mirror(|mirror| mirror.remove(path.to_owned())).is_some() {
         let path = path.to_owned();
-        crate::bg::start(move || prev_windows::shell::forget_recent(Some(&path)));
+        tell_windows(move || prev_windows::shell::forget_recent(Some(&path)));
     }
     LIVE.with_borrow_mut(|live| live.retain(|known| known != path));
 }
@@ -131,7 +142,7 @@ pub fn clear() -> bool {
             clear_failed(&error);
             return false;
         }
-        Some(Ok(())) => crate::bg::start(|| prev_windows::shell::forget_recent(None)),
+        Some(Ok(())) => tell_windows(|| prev_windows::shell::forget_recent(None)),
         None => {}
     }
     LIVE.take();
@@ -143,7 +154,7 @@ pub fn clear_failed(error: &std::io::Error) {
         return;
     }
     let message = prev_windows::dialog::Question {
-        title: "Cove couldn’t clear all recent files and reading places.".into(),
+        title: crate::fl!("recents-clear-failed"),
         body: error.to_string(),
         buttons: vec![crate::fl!("common-close")],
         cancels: true,
@@ -279,6 +290,23 @@ pub fn menu_files() -> Vec<(PathBuf, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_hears_of_changes_in_order_even_when_the_first_is_slow() {
+        let (finish, slow) = channel();
+        let (said, heard) = channel();
+        let first = said.clone();
+        tell_windows(move || {
+            let _ = slow.recv();
+            let _ = first.send("opened");
+        });
+        tell_windows(move || {
+            let _ = said.send("cleared");
+        });
+        assert!(heard.recv_timeout(Duration::from_millis(100)).is_err());
+        finish.send(()).unwrap();
+        assert_eq!(heard.iter().collect::<Vec<_>>(), ["opened", "cleared"]);
+    }
 
     #[test]
     fn a_file_that_went_leaves_the_menu_and_is_said_to_be_gone() {

@@ -25,6 +25,45 @@ fn crop() -> Edit {
 }
 
 #[test]
+fn svg_undo_keeps_the_original_and_removes_only_its_own_mark() {
+    let dir = test_folder();
+    let mut d = Driver::new();
+    let mut windows = Vec::new();
+    for grade in ["A", "B"] {
+        let folder = dir.path().join(grade);
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("report.svg");
+        std::fs::write(&path, DRAWING).unwrap();
+        let w = d.open(&path);
+        d.open_photo_markup(w, Some(grade), LIMIT);
+        windows.push((w, path));
+    }
+    let w = windows[0].0;
+    d.send(Message::WindowFocused(w));
+    command(&mut d, w, Action::Undo);
+    assert!(d.run_until(LIMIT, |d| {
+        d.images(w)
+            .unwrap()
+            .agent_markup()
+            .unwrap()
+            .1
+            .is_some_and(|v| !v.has_edits_in_flight() && v.selected_annotation().is_none())
+    }));
+    for (index, (w, path)) in windows.into_iter().enumerate() {
+        let viewer = d.images(w).unwrap().agent_markup().unwrap().1.unwrap();
+        let marks =
+            prev_pdf::worker::flatten(iced::futures::executor::block_on(viewer.handle.markup(0)))
+                .unwrap()
+                .annotations;
+        assert_eq!(marks.len(), index);
+        if index == 1 {
+            assert_eq!(marks[0].contents, "B");
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), DRAWING);
+    }
+}
+
+#[test]
 fn undo_pin_photo_edit_script() {
     use sha2::{Digest, Sha256};
     let (_dir, path) = png_in_folder(40, 20);

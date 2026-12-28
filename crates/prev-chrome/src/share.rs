@@ -100,6 +100,11 @@ pub fn take_settled() -> Option<bool> {
     SETTLED.take()
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub fn document_status() -> Option<ShareStatus> {
+    STATE.with_borrow(|state| state.document.as_ref().map(|(.., status)| *status))
+}
+
 /// The file chosen in the menu, before any later window or tab switch.
 pub fn pending_path() -> Option<PathBuf> {
     STATE.with_borrow(|state| state.pending.as_ref().map(|pending| pending.path.clone()))
@@ -119,11 +124,6 @@ pub fn share_pending(requested: &Path, saved: &Path, known: &FileIdentity) {
         // Without its menu, as in the tests, there is nowhere to hand it to.
         None => !menu && known.require_at(saved).is_ok(),
         Some(pending) if pending.path != requested => false,
-        // A program chosen by name gets only the file in front.
-        Some(Pending {
-            target: Target::App(_),
-            ..
-        }) if front().as_deref() != Some(saved) => false,
         Some(pending) => {
             let saved = saved.to_owned();
             hand_over(pending.target, saved.clone(), known.clone(), saved, None);
@@ -172,11 +172,6 @@ pub fn set_prefs(apps: &[PathBuf], order: &[String], hidden: &[String]) {
             state.hidden = hidden.to_vec();
         }
     });
-}
-
-fn front() -> Option<PathBuf> {
-    let window = prev_windows::window::in_use()?;
-    STATE.with_borrow(|state| front_file(window, state.document.as_ref()).map(Path::to_path_buf))
 }
 
 fn listed() -> Option<PathBuf> {
@@ -679,6 +674,40 @@ mod tests {
             set_document(Some((other.0, other.1, written)));
             assert_eq!(listed(Some(quiz)), None);
         }
+    }
+
+    /// The program is gone, so that nothing opens: its name and the file come
+    /// back in what the reader is told.
+    #[test]
+    fn a_saved_file_goes_to_the_app_chosen_whatever_is_in_front_by_then() {
+        let (tell, told) = std::sync::mpsc::channel();
+        set_event_handler(move |event| {
+            let _ = tell.send(event);
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("graded.pdf");
+        let renamed = dir.path().join("graded 2.pdf");
+        std::fs::write(&renamed, "sample").unwrap();
+        let known = FileIdentity::of_path(&renamed).unwrap();
+        set_document(Some((7, Path::new("Quiz.pdf"), ShareStatus::default())));
+        let settle = |requested| {
+            STATE.with_borrow_mut(|state| {
+                state.pending = Some(Pending {
+                    target: Target::App(dir.path().join("Gradebook.exe")),
+                    path: path.clone(),
+                });
+            });
+            share_pending(requested, &renamed, &known);
+            SETTLED.take()
+        };
+        assert_eq!(settle(&renamed), Some(false));
+        assert_eq!(settle(&path), Some(true));
+        let limit = std::time::Duration::from_secs(60);
+        let Ok(Event::Notice { path, text }) = told.recv_timeout(limit) else {
+            panic!("nothing was said");
+        };
+        assert_eq!(path, renamed);
+        assert!(text.contains("Gradebook"), "{text}");
     }
 
     #[test]

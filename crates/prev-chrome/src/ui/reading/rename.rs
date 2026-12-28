@@ -4,7 +4,7 @@
 use super::{self as bar, document as doc};
 use iced::widget::{Id, column, container, row, text, text_input};
 use iced::{Color, Element, Fill, Task, Theme};
-use prev_pdf::worker::{FileStamp, RenameMove};
+use prev_pdf::worker::RenameMove;
 use prev_store::atomic::FileIdentity;
 use std::path::{Path, PathBuf};
 
@@ -213,13 +213,7 @@ impl RenameController {
         name.transition(RenamePhase::Renaming {
             target: target.clone(),
         });
-        let stamp = opened.map(|file| FileStamp {
-            len: file.len,
-            dev: file.dev,
-            ino: file.ino,
-            mtime_sec: file.mtime_sec,
-            mtime_nsec: file.mtime_nsec,
-        });
+        let stamp = opened.map(crate::saving::pdf_file_stamp);
         let from = path.to_owned();
         let requested = from.clone();
         Ok(Some(Task::perform(

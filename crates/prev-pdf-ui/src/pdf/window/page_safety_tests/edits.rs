@@ -1,5 +1,3 @@
-//! Edits made while the answer to the one before is still on its way. The
-//! file is opened again to see what it really holds.
 use super::*;
 use crate::pdf::viewer::editing::ToolSetting;
 use crate::shortcuts::Action;
@@ -60,7 +58,6 @@ fn a_note_opened_again_before_its_edit_is_answered_has_the_new_words() {
     let _ = press(&mut a, 72., 72.);
     type_words(&mut a, " work");
     let first = edit(&mut a, EditMessage::CommitText);
-    // Another mark's edit can be the one that brings the page.
     let _ = press(&mut a, 132., 72.);
     type_words(&mut a, "!");
     let second = edit(&mut a, EditMessage::CommitText);
@@ -141,7 +138,6 @@ fn an_answered_edit_never_takes_the_selection_back() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].id, "first");
 
-    // Of two marks added at once, the last one is the one held.
     let added = ["third", "fourth"].map(|id| {
         let annotation = Annotation::new(id, Kind::Square, Rect::new(60., 120., 90., 150.));
         let add = AgentEdit::Add {
@@ -217,7 +213,6 @@ fn a_color_dragged_through_the_picker_is_one_edit() {
         plain[0].style.color
     );
 
-    // The same for a mark's own color and its thickness slider.
     a.viewer_mut().unwrap().edit.selected = Some((0, "pen".into()));
     let _ = a.update(Message::OpenColorPicker(
         ColorPalette::Pen,

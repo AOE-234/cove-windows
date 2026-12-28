@@ -388,7 +388,6 @@ image-saving-stopped = das Speichern wurde abgebrochen
 image-markup-stopped = das Markieren wurde abgebrochen
 image-no-version-store = Kein Ort zum Aufbewahren von Versionen
 image-revert-failed = Zurücksetzen fehlgeschlagen: { $error }
-image-read-failed = { $path } konnte nicht gelesen werden: { $error }
 image-keep-original-failed = Die Originalversion konnte nicht behalten werden: { $error }
 image-save-failed = { $path } konnte nicht gespeichert werden: { $error }
 image-markup-start-failed = Das Markieren konnte nicht gestartet werden: { $error }

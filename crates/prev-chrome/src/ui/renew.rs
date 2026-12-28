@@ -24,15 +24,6 @@
 //! held, a scroll in progress, the modifier keys) is cleared as a new
 //! scroller has it. Otherwise the change is a plain fresh start, the
 //! scrollers at their beginning.
-//!
-//! One thing more is carried at every change, whether or not the scroll
-//! positions may be: how far each part that slides in when it first
-//! appears (the page sidebar, floating toolbars, side panels; see
-//! `enter`) has come in, for each such part found at the same place in the
-//! tree, among the same kinds of widgets, before and after. A sidebar
-//! that was showing goes on showing, rather than vanishing for a frame and
-//! sliding in again as if just opened. It is only an animation's progress:
-//! nothing a press, a field or a scroll remembers.
 
 use iced::Element;
 use iced::advanced::layout;
@@ -69,19 +60,9 @@ struct Memory {
     shown: bool,
     /// What the content showed as of the last frame.
     keep: Option<u64>,
-    /// The content's state from before `shown` last changed, until what
-    /// is carried is taken from it at the next layout.
+    /// The content's state from before `shown` last changed, until the
+    /// scroll position is taken from it at the next layout, if it may be.
     before: Option<Tree>,
-    /// Whether the scroll positions may be taken from `before`.
-    scrollers: bool,
-}
-
-/// What iced marks the state of a part that slides in with.
-fn entrance_tag() -> tree::Tag {
-    Widget::<(), iced::Theme, iced::Renderer>::tag(&crate::ui::enter::enter(
-        iced::widget::space(),
-        crate::ui::enter::From::Offset(0.0, 0.0),
-    ))
 }
 
 /// How many scrollers marked with [`Carried`] `tree` holds.
@@ -90,19 +71,14 @@ fn marks(tree: &Tree) -> usize {
         + tree.children.iter().map(marks).sum::<usize>()
 }
 
-/// Gives each part that slides in, in `after`, the progress of the one at
-/// the same place in `before`, where every widget on the way there is of
-/// the same kind in both; and, with `scrollers`, the scroller marked with
-/// [`Carried`] the offsets of its counterpart. Nothing else is carried,
-/// and nothing inside a marked scroller.
-fn carry(before: Tree, after: &mut Tree, entrance: tree::Tag, scrollers: bool) {
+/// Gives the scroller marked with [`Carried`] in `after` the offsets of the
+/// one at the same place in `before`, where every widget on the way there is
+/// of the same kind in both. Nothing else is carried, and nothing inside it.
+fn carry(before: Tree, after: &mut Tree) {
     if before.tag != after.tag {
         return;
     }
     if after.tag == tree::Tag::of::<Mark>() {
-        if !scrollers {
-            return;
-        }
         let width_fit = before.state.downcast_ref::<Mark>().width_fit;
         let (Some(before), Some(after)) = (
             before.children.into_iter().next(),
@@ -114,14 +90,8 @@ fn carry(before: Tree, after: &mut Tree, entrance: tree::Tag, scrollers: bool) {
         // What it scrolls starts afresh, scrollers in it too.
         return;
     }
-    let Tree {
-        state, children, ..
-    } = before;
-    if after.tag == entrance {
-        after.state = state;
-    }
-    for (before, after) in children.into_iter().zip(&mut after.children) {
-        carry(before, after, entrance, scrollers);
+    for (before, after) in before.children.into_iter().zip(&mut after.children) {
+        carry(before, after);
     }
 }
 
@@ -209,7 +179,6 @@ where
             shown: self.shown,
             keep: self.keep,
             before: None,
-            scrollers: false,
         })
     }
 
@@ -220,7 +189,7 @@ where
         let same = self.keep.is_some() && self.keep == memory.keep;
         memory.keep = self.keep;
         if !same {
-            memory.scrollers = false;
+            memory.before = None;
         }
         if memory.shown == self.shown {
             tree.children[0].diff(&self.content);
@@ -229,9 +198,8 @@ where
             let before = std::mem::replace(&mut tree.children[0], Tree::new(&self.content));
             // Should it change back before a layout, what is carried is
             // still what there was before the first change.
-            if memory.before.is_none() {
+            if same && memory.before.is_none() {
                 memory.before = Some(before);
-                memory.scrollers = same;
             }
         }
     }
@@ -253,8 +221,10 @@ where
         // Every new widget now has its state, so the scroller gets its
         // offset, and the content is laid out again from there; only a
         // lone scroller, before and after, so it is certainly the same one.
-        let scrollers = memory.scrollers && marks(&before) == 1 && marks(&tree.children[0]) == 1;
-        carry(before, &mut tree.children[0], entrance_tag(), scrollers);
+        if marks(&before) != 1 || marks(&tree.children[0]) != 1 {
+            return node;
+        }
+        carry(before, &mut tree.children[0]);
         self.content
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, limits)

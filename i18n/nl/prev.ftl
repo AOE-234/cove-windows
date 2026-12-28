@@ -391,7 +391,6 @@ image-saving-stopped = opslaan is gestopt
 image-markup-stopped = annoteren is gestopt
 image-no-version-store = Geen plek om versies te bewaren
 image-revert-failed = Kan niet terugzetten: { $error }
-image-read-failed = Kan { $path } niet lezen: { $error }
 image-keep-original-failed = Kan de originele versie niet behouden: { $error }
 image-save-failed = Kan { $path } niet opslaan: { $error }
 image-markup-start-failed = Kan annoteren niet starten: { $error }

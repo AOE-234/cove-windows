@@ -93,3 +93,15 @@ pub fn stamp_text(value: &str, ink: [u8; 3]) -> Option<prev_pdf::engine::Bitmap>
         pixels,
     })
 }
+
+#[cfg(all(test, not(feature = "mac-icons")))]
+#[test]
+fn every_icon_asked_for_is_drawn_at_its_size() {
+    for line in include_str!("asked.txt").lines() {
+        let (key, size) = line.split_once(" = ").unwrap();
+        let mut size = size.split(' ').map(|side| side.parse::<u8>().unwrap());
+        let drawn = mask(key).unwrap_or_else(|| panic!("{key} is not in icons.bin"));
+        assert_eq!(Some(drawn[0]), size.next(), "{key}");
+        assert_eq!(Some(drawn[1]), size.next(), "{key}");
+    }
+}

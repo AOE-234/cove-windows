@@ -9,8 +9,8 @@ language. Cove's own controls are in `prev-chrome`, which builds on this.
 ## Vendored crates
 
 Cove uses changed copies of `iced_graphics` and `iced_widget`, in `vendor/`,
-and of `winit`, in Cove's own `vendor/`. `vendor/PATCHES.md` says what was
-changed and why. Cargo reads `[patch.crates-io]` only from the program being
+and of `iced_tiny_skia`, `iced_wgpu`, `iced_winit`, `wgpu-hal` and `winit`, in
+Cove's own `vendor/`. `vendor/PATCHES.md` says what was changed and why. Cargo reads `[patch.crates-io]` only from the program being
 built, so this crate's `Cargo.toml` and Cove's have the same section.
 
 ## Assistant models

@@ -112,10 +112,6 @@ fn with_aliases(languages: Vec<LanguageIdentifier>) -> Vec<LanguageIdentifier> {
 pub fn set_language(tag: Option<&str>) {
     *CHOSEN.write().unwrap_or_else(PoisonError::into_inner) = tag.and_then(|tag| tag.parse().ok());
     select(&LOADER);
-    // scramble-ui's components name their own buttons.
-    crate::ui::labels::set(crate::ui::labels::Labels {
-        more: crate::fl!("app-toolbar-more"),
-    });
 }
 
 /// The languages prev has text for: each one's tag and its name in its
@@ -504,6 +500,18 @@ mod tests {
                     english.len()
                 );
             }
+        }
+    }
+
+    /// What a mark not applied yet was to cover shows in the new file.
+    #[test]
+    fn both_exports_that_leave_redaction_marks_out_say_what_shows() {
+        for detail in [
+            crate::fl!("pages-export-flatten-detail"),
+            crate::fl!("pages-export-without-marks-detail"),
+        ] {
+            assert!(detail.contains("Redaction marks"), "{detail}");
+            assert!(detail.contains("under them"), "{detail}");
         }
     }
 

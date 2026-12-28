@@ -343,7 +343,6 @@ fn decoded_drop_share_binding_and_strip_miss_guards() {
     assert_eq!(std::fs::read(&first).unwrap(), before);
 }
 
-/// The first PDF gives its page up only once the second one has it.
 #[test]
 fn a_page_moved_to_another_pdf_leaves_the_first_once_it_has_arrived() {
     use prev::drag::{Action, Dropped};

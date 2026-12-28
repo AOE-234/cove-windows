@@ -337,6 +337,7 @@ impl Prev {
         }
         match (self.zoom_beside(id, action)).or_else(|| self.reader_shortcut(id, action)) {
             Some(task) => task,
+            None if action == Action::Save => Task::none(),
             None => self.perform(id, action),
         }
     }
@@ -472,21 +473,7 @@ impl Prev {
                 }
                 Task::batch([refresh_default_app_status(), self.assistant_tab_shown()])
             }
-            Action::Save => {
-                if let Some(task) = self.pdf_mut(id).and_then(|pdf| pdf.shortcut(Action::Save)) {
-                    let task = task.map(move |message| Message::Pdf(id, message));
-                    return Task::batch([task, self.with_pdf(id, |_| Task::none())]);
-                }
-                if let Some(document) = self.markdown_mut(id)
-                    && let Some(task) = document.shortcut(Action::Save)
-                {
-                    return task.map(move |message| Message::Markdown(id, message));
-                }
-                self.images_mut(id)
-                    .and_then(|images| images.shortcut(Action::Save))
-                    .map(|task| task.map(move |message| Message::Image(id, message)))
-                    .unwrap_or_else(Task::none)
-            }
+            Action::Save => self.reader_shortcut(id, action).unwrap_or_else(Task::none),
             Action::ToggleFullscreen => self.set_fullscreen(window_id, None),
             Action::Escape => {
                 let window = &self.windows[&window_id];

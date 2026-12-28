@@ -117,14 +117,14 @@ fn ui_invariant_no_tab_name_is_cut_at_the_strip_edge() {
     let mut app = markdown_with_many_matches(1000.);
     let paths: Vec<_> = [
         "Second notes.md",
-        "Week 14 Coastlines Section.md",
-        "Week 14 Coastal Current Notes.md",
-        "Week 14 Sediment Survey Notes.md",
+        "Week 14 River Life Section.md",
+        "Week 14 Tidal Transport Notes.md",
+        "Week 14 Harbor Currents Notes.md",
     ]
     .iter()
     .map(|name| {
         let path = app._dir.path().join(name);
-        std::fs::write(&path, "# Notes\n\nGlycogenesis.\n").unwrap();
+        std::fs::write(&path, "# Notes\n\nTides and sand.\n").unwrap();
         path
     })
     .collect();

@@ -391,7 +391,6 @@ image-saving-stopped = l’enregistrement s’est interrompu
 image-markup-stopped = l’annotation s’est interrompue
 image-no-version-store = Aucun emplacement pour conserver les versions
 image-revert-failed = Impossible de restaurer : { $error }
-image-read-failed = Impossible de lire { $path } : { $error }
 image-keep-original-failed = Impossible de conserver la version d’origine : { $error }
 image-save-failed = Impossible d’enregistrer { $path } : { $error }
 image-markup-start-failed = Impossible de lancer l’annotation : { $error }

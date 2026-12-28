@@ -25,8 +25,7 @@ or a server such as Ollama. Cove holds no model of its own.
   tool results.
 - **Tests** play back each provider's replies from a local server
   (`crates/prev-assist/tests`). Those that need a key, a running Ollama or the
-  Credential Manager are run by hand. `PREV_ASSIST_LOG` names a file that gets a
-  line for each request: sizes, tokens and time, never what was said.
+  Credential Manager are run by hand.
 
 ## The tools
 

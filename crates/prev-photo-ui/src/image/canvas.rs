@@ -69,7 +69,6 @@ pub struct ImageCanvas<'a, Message> {
     svg_tile: Option<SvgTileDraw<'a>>,
     hits: &'a [prev_pdf::text::Hit],
     current: usize,
-    zoom_locked: bool,
     is_svg: bool,
     pixel_grid: bool,
     placement: Placement,
@@ -101,7 +100,6 @@ impl<'a, Message> ImageCanvas<'a, Message> {
             svg_tile: None,
             hits: &[],
             current: 0,
-            zoom_locked: false,
             is_svg: false,
             pixel_grid: false,
             placement,
@@ -126,11 +124,6 @@ impl<'a, Message> ImageCanvas<'a, Message> {
     pub fn search(mut self, hits: &'a [prev_pdf::text::Hit], current: usize) -> Self {
         self.hits = hits;
         self.current = current;
-        self
-    }
-
-    pub fn lock_zoom(mut self, locked: bool) -> Self {
-        self.zoom_locked = locked;
         self
     }
 
@@ -391,12 +384,9 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for ImageCanvas<'_, Message
             state.resize = None;
             state.input.modifiers = iced::keyboard::Modifiers::empty();
         }
-        let mode = Mode::Scale {
-            locked: self.zoom_locked,
-        };
         let gesture = state
             .input
-            .handle(event, cursor, *viewport, self.hand, mode);
+            .handle(event, cursor, *viewport, self.hand, Mode::Scale);
         if let Gesture::Zoom { factor, anchor } = gesture {
             shell.publish((self.on_event)(CanvasEvent::ZoomBy { factor, anchor }));
         }

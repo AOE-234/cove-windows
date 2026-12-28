@@ -141,7 +141,6 @@ fn a_half_redacted_window_closes_without_offering_a_copy() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
 }
 
-/// Dragged by its window or by its title.
 #[test]
 fn pages_of_a_half_redacted_pdf_never_go_into_another_one() {
     use prev::dnd::DragEvent;
@@ -190,10 +189,10 @@ fn pages_of_a_half_redacted_pdf_never_go_into_another_one() {
         settle(&mut s.driver, s.target);
         s.save_target();
         assert_eq!(s.pages(s.target), 1);
-        assert_eq!(std::fs::read(&s.target_path).unwrap(), before);
         let target = s.driver.pdf(s.target).unwrap();
         let said = target.shown_notice().unwrap_or_default();
         assert!(said.contains("Redacting stopped partway"), "{said}");
+        assert_eq!(std::fs::read(&s.target_path).unwrap(), before);
         let half = prev::fl!("pdf-half-redacted");
         let source = s.driver.pdf(source).unwrap();
         assert_eq!(source.shown_notice(), Some(half.as_str()));
@@ -292,8 +291,6 @@ fn a_window_closed_while_redacting_stays_until_the_earlier_versions_are_gone() {
     assert!(notes_on_disk(&path).contains(&"Grade A".into()));
 }
 
-/// A tab whose window is gone, its last write still running, hears the
-/// redaction's answer too.
 #[test]
 fn a_closed_tab_still_deletes_the_versions_a_redaction_made_unsafe() {
     let (_dir, path) = graded(1);

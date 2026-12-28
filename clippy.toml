@@ -9,4 +9,7 @@ disallowed-methods = [
     "std::fs::copy",
     "std::fs::hard_link",
     "std::fs::File::create",
+    { path = "iced_widget::helpers::scrollable", reason = "Use Cove's styled scrolling controls" },
+    { path = "iced_widget::helpers::tooltip", reason = "Use Cove's hover help" },
+    { path = "iced_widget::helpers::toggler", reason = "Use Cove's switch" },
 ]

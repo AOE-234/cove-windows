@@ -380,7 +380,6 @@ image-saving-stopped = การบันทึกหยุดลง
 image-markup-stopped = มาร์กอัปหยุดทำงาน
 image-no-version-store = ไม่มีที่สำหรับเก็บเวอร์ชัน
 image-revert-failed = ไม่สามารถย้อนกลับได้: { $error }
-image-read-failed = ไม่สามารถอ่าน { $path } ได้: { $error }
 image-keep-original-failed = ไม่สามารถเก็บเวอร์ชันต้นฉบับไว้ได้: { $error }
 image-save-failed = ไม่สามารถบันทึก { $path } ได้: { $error }
 image-markup-start-failed = ไม่สามารถเริ่มมาร์กอัปได้: { $error }

@@ -13,6 +13,8 @@ pub use pdf::PdfBuilder;
 mod tests;
 pub use tests::*;
 
+pub const EVERY_READER: [&str; 4] = ["pdf", "png", "svg", "md"];
+
 /// Common vocabulary for the headless app test binaries.
 pub mod prelude {
     pub struct OnDrop(pub fn());

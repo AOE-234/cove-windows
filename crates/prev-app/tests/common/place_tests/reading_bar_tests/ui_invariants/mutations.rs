@@ -98,7 +98,7 @@ fn pdf(path: &Path, target: &Path) -> bool {
 
 fn image(path: &Path, target: &Path, ext: &str) -> bool {
     let pixels = if ext == "svg" {
-        let Ok(svg) = Svg::parse_file(path) else {
+        let Ok(svg) = Svg::parse(&std::fs::read(path).unwrap()) else {
             return false;
         };
         Pixels::Svg(svg)

@@ -52,7 +52,6 @@ pub fn tiff_page_count(file: std::fs::File) -> Option<usize> {
     Some(count)
 }
 
-/// How a JPEG 2000 photo begins: in its box, or bare.
 const JPEG_2000_STARTS: [&[u8]; 2] = [b"\0\0\0\x0cjP  \r\n\x87\n", b"\xff\x4f\xff\x51"];
 
 /// Frames shorter than this are shown for this long, as browsers do.
@@ -94,10 +93,6 @@ impl Decoded {
 
     pub fn height(&self) -> u32 {
         self.frames[0].height
-    }
-
-    pub fn is_animated(&self) -> bool {
-        self.frames.len() > 1
     }
 }
 
@@ -197,7 +192,6 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<Decoded> {
             }
         }
         Jpeg | Bmp | Ico | Tiff => still(bytes, format),
-        // MuPDF goes by the bytes, whatever the file is called.
         Jpeg2000
             if !JPEG_2000_STARTS
                 .iter()
@@ -250,9 +244,8 @@ fn still_decoder(bytes: &[u8], format: ImageFormat) -> Result<impl ImageDecoder 
     let mut reader = ImageReader::new(Cursor::new(bytes));
     reader.set_format(image_crate_format(format).ok_or(DecodeError::Unsupported(format))?);
     let decoder = reader.into_decoder()?;
-    // Reading orientation requires into_decoder(), which skips the allocation
-    // check in ImageReader::decode. Check both the native and RGBA buffers
-    // before DynamicImage allocates from untrusted header dimensions.
+    // Reading orientation bypasses ImageReader’s allocation check.
+    // Budget both the native and RGBA buffers before allocating.
     let (width, height) = decoder.dimensions();
     check_image_size(width, height, decoder.total_bytes())?;
     Ok(decoder)
@@ -369,6 +362,11 @@ fn collect_frames<'a>(
     })
 }
 
+/// Whether one RGBA frame fits the same memory budget as a decoded picture.
+pub fn frame_fits(width: u32, height: u32) -> bool {
+    check_image_size(width, height, 0).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,7 +445,7 @@ mod tests {
                 source.as_raw().clone(),
                 "{format:?}"
             );
-            assert!(!decoded.is_animated());
+            assert_eq!(decoded.frames.len(), 1);
         }
     }
 
@@ -486,7 +484,7 @@ mod tests {
             encoder.encode_frames(frames).unwrap();
         }
         let decoded = decode(&bytes, ImageFormat::Gif).unwrap();
-        assert!(decoded.is_animated());
+        assert!(decoded.frames.len() > 1);
         let mut budget = image::Limits::default();
         budget.max_alloc = Some((4 * 4 * 4 + size_of::<Frame>()) as u64);
         let decoder = GifDecoder::new(Cursor::new(&bytes)).unwrap();

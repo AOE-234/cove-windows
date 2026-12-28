@@ -79,8 +79,7 @@ const TIP_MARGIN: f32 = 5.0;
 /// How long the pointer rests on a control before its help appears.
 pub const TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// The one hover-help card: the interface library's tooltip, with its 12 pt
-/// type, warm paper, corner radius and padding.
+/// Hover help with Cove’s standard type and padding.
 pub fn tip_card<'a, M: 'a>(label: impl text::IntoFragment<'a>) -> Element<'a, M> {
     tip_body(label).style(crate::ui::style::tooltip).into()
 }
@@ -93,6 +92,18 @@ fn tip_body<'a, M: 'a>(label: impl text::IntoFragment<'a>) -> iced::widget::Cont
     .padding([4, 8])
 }
 
+/// iced's `responsive` for a bar: it is built after the rest of the window,
+/// and still names nothing while a menu is open there.
+pub fn responsive<'a, M: 'a>(
+    build: impl Fn(iced::Size) -> Element<'a, M> + 'a,
+) -> iced::widget::Responsive<'a, M> {
+    let suppressed = crate::ui::component::tooltips_suppressed();
+    iced::widget::responsive(move |size| {
+        crate::ui::component::with_tooltips_suppressed(suppressed, || build(size))
+    })
+}
+
+#[allow(clippy::disallowed_methods, reason = "Cove's hover help")]
 fn build_tip<'a, M: 'a>(
     control: impl Into<Element<'a, M>>,
     card: impl Into<Element<'a, M>>,
@@ -304,8 +315,6 @@ fn recent_card<'a, M: 'a>(name: String, path: &std::path::Path) -> Element<'a, M
         .style(crate::ui::style::tooltip)
         .into()
 }
-
-pub use crate::title_bar::buttons_end as native_button_room;
 
 pub fn glyph_button<'a, M: Clone + 'a>(
     glyph: Glyph,

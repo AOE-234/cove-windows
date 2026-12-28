@@ -409,7 +409,6 @@ image-saving-stopped = ukládání bylo přerušeno
 image-markup-stopped = anotování bylo přerušeno
 image-no-version-store = Chybí místo pro ukládání verzí
 image-revert-failed = Nepodařilo se obnovit: { $error }
-image-read-failed = Nepodařilo se přečíst { $path }: { $error }
 image-keep-original-failed = Původní verzi se nepodařilo zachovat: { $error }
 image-save-failed = Nepodařilo se uložit { $path }: { $error }
 image-markup-start-failed = Anotování se nepodařilo spustit: { $error }

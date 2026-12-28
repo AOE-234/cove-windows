@@ -4,6 +4,25 @@
 
 pub use scramble_ui::*;
 
+#[allow(clippy::disallowed_methods, reason = "Cove's standard switch")]
+pub fn toggle<'a, M: 'a>(on: bool) -> iced::widget::Toggler<'a, M> {
+    iced::widget::toggler(on).style(style::switch)
+}
+
+pub(crate) fn mix(from: f32, to: f32, t: f32) -> f32 {
+    from + (to - from) * t
+}
+
+/// The place `t` of the way between two.
+pub(crate) fn mix_bounds(from: iced::Rectangle, to: iced::Rectangle, t: f32) -> iced::Rectangle {
+    iced::Rectangle {
+        x: mix(from.x, to.x, t),
+        y: mix(from.y, to.y, t),
+        width: mix(from.width, to.width, t),
+        height: mix(from.height, to.height, t),
+    }
+}
+
 /// scramble-ui's popovers, each owning the pointer over its surface, as Cove's
 /// reading-bar popovers do, so the page beneath (an eraser or the laser) can
 /// never hide the pointer over an open menu.
@@ -179,6 +198,7 @@ pub mod component {
             .into()
     }
 
+    #[allow(clippy::disallowed_methods, reason = "Cove's hover help")]
     fn tip_at<'a, Message: 'a>(
         content: impl Into<Element<'a, Message>>,
         label: impl text::IntoFragment<'a>,
@@ -231,34 +251,6 @@ pub mod component {
                 .selected(selected)
                 .on_press(message),
             label,
-        )
-    }
-
-    /// The "More" button and its menu of the tools that did not fit.
-    pub fn overflow<'a, Message: Clone + 'a>(
-        hidden: Vec<Element<'a, Message>>,
-        open: bool,
-        on_toggle: Message,
-        on_close: Message,
-    ) -> Element<'a, Message> {
-        let anchor = tip(
-            button::icon_button(Icon::MoreVert)
-                .selected(open)
-                .on_press(on_toggle),
-            scramble_ui::labels::get().more,
-        );
-        let content = open.then(|| {
-            scramble_ui::popover::surface(
-                iced::widget::column(
-                    hidden
-                        .into_iter()
-                        .map(|group| container(group).padding([4, 12]).into()),
-                )
-                .spacing(4),
-            )
-        });
-        super::reading::popover::solid(
-            scramble_ui::popover::popover(anchor, content, on_close).close_on_choice(),
         )
     }
 
@@ -360,11 +352,6 @@ pub mod text_field;
 pub mod window_buttons;
 
 use iced::Element;
-
-/// The open button a window's toolbar starts with.
-pub fn open_file<'a, Message: Clone + 'a>(message: Message) -> Element<'a, Message> {
-    component::tool(Icon::FolderOpen, crate::fl!("action-open"), Some(message))
-}
 
 /// Room for a transparent system title bar `height` tall above `body`, in
 /// the chrome color, so the bar shows prev's toolbar color behind its

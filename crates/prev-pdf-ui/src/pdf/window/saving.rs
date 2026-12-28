@@ -1,23 +1,13 @@
 use super::*;
 use crate::pdf::viewer::Redaction;
 
-pub(super) fn file_identity(stamp: &FileStamp) -> FileIdentity {
-    FileIdentity {
-        len: stamp.len,
-        dev: stamp.dev,
-        ino: stamp.ino,
-        mtime_sec: stamp.mtime_sec,
-        mtime_nsec: stamp.mtime_nsec,
-    }
-}
-
 fn write_document(
     path: &Path,
     bytes: &[u8],
     keep_original: bool,
     expected: Option<&FileStamp>,
 ) -> Result<FileStamp, String> {
-    let expected = expected.map(file_identity);
+    let expected = expected.copied().map(crate::saving::pdf_file_identity);
     if let Some(expected) = &expected {
         expected
             .require_at(path)
@@ -33,13 +23,7 @@ fn write_document(
     if let Some(expected) = &expected {
         crate::saving::follow_versions(path, expected, &saved);
     }
-    Ok(FileStamp {
-        len: saved.len,
-        dev: saved.dev,
-        ino: saved.ino,
-        mtime_sec: saved.mtime_sec,
-        mtime_nsec: saved.mtime_nsec,
-    })
+    Ok(crate::saving::pdf_file_stamp(saved))
 }
 
 /// The banner when saving `path` failed with `error`. A failure
@@ -341,8 +325,6 @@ impl PdfWindow {
         }
         if self.rename_in_progress()
             || self.saves_running > 0
-            // Its answer can leave more to do, such as deleting the earlier
-            // versions a redaction makes unsafe.
             || viewer.page_change_pending()
             || self.pages_leaving > 0
             || (self.has_sibling_tabs() && (self.peer_saving || viewer.has_edits_in_flight()))

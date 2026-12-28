@@ -114,6 +114,7 @@ impl<Message: Clone> iced_overlay::Overlay<Message, Theme, iced::Renderer>
                 self.close(shell);
                 return;
             }
+            Event::Window(window::Event::Unfocused) => self.close(shell),
             _ => {}
         }
         // The rows' choices, each saying whether it closes the menu.
@@ -132,13 +133,17 @@ impl<Message: Clone> iced_overlay::Overlay<Message, Theme, iced::Renderer>
         }
         // Presses and scrolls stay in the menu; moves go on, so what lies
         // under it, such as the button's tooltip, sees the pointer leave.
-        if let Event::Mouse(
-            mouse::Event::ButtonPressed(_)
-            | mouse::Event::ButtonReleased(_)
-            | mouse::Event::WheelScrolled { .. },
-        ) = event
-            && cursor.is_over(bounds)
-        {
+        // Keys stay too, or Delete would act on the page under the menu.
+        let kept = match event {
+            Event::Mouse(
+                mouse::Event::ButtonPressed(_)
+                | mouse::Event::ButtonReleased(_)
+                | mouse::Event::WheelScrolled { .. },
+            ) => cursor.is_over(bounds),
+            Event::Keyboard(keyboard::Event::KeyPressed { .. }) => true,
+            _ => false,
+        };
+        if kept {
             shell.capture_event();
         }
     }

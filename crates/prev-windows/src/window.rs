@@ -10,8 +10,8 @@ use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroIsize;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_CLOAKED, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DwmGetWindowAttribute, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_DEFAULT,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{RDW_INTERNALPAINT, RedrawWindow, ScreenToClient};
 use windows::Win32::System::LibraryLoader::GetProcAddress;
@@ -505,16 +505,17 @@ pub fn paint(window: usize, [r, g, b]: [u8; 3], dark: bool) {
             size_of::<COLORREF>() as u32,
         );
         // The edge follows the theme, a little apart from the paper.
-        let _ = if dark.as_bool() {
-            DwmSetWindowAttribute(
-                window,
-                DWMWA_BORDER_COLOR,
-                (&raw const color).cast(),
-                size_of::<COLORREF>() as u32,
-            )
+        let edge = if dark.as_bool() {
+            color
         } else {
-            Ok(())
+            COLORREF(DWMWA_COLOR_DEFAULT)
         };
+        let _ = DwmSetWindowAttribute(
+            window,
+            DWMWA_BORDER_COLOR,
+            (&raw const edge).cast(),
+            size_of::<COLORREF>() as u32,
+        );
     }
     menus(dark.as_bool());
 }

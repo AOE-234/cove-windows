@@ -343,8 +343,7 @@ pub(super) fn display_palette(style: TextMarkup) -> &'static palette::Swatches {
     }
 }
 
-/// Shared swatch row + custom dot + spectrum picker + expandable picker card,
-/// used by both tool option popovers and the Notes sidebar color strip.
+/// Tool and note colors.
 pub(super) struct SwatchStrip<'a> {
     pub palette: ColorPalette,
     pub swatches: &'static palette::Swatches,
@@ -740,9 +739,8 @@ pub(in crate::pdf::window) fn popover<'a>(
                     .align_y(Center)
                     .push(text(label).size(13.0).width(Fill))
                     .push(
-                        iced::widget::toggler(enabled)
+                        crate::ui::toggle(enabled)
                             .size(20)
-                            .style(style::switch)
                             .on_toggle(move |on| setting(change(on), false)),
                     );
                 Column::new()

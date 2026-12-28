@@ -8,6 +8,7 @@ mod forms;
 mod history_updates;
 mod pointer;
 mod text_field;
+mod text_marks;
 mod transfer;
 mod types;
 
@@ -234,17 +235,13 @@ pub struct Editing {
     pen_color_chosen: bool,
     pub(crate) image_mode: bool,
     pub selected: Option<(usize, String)>,
-    /// The last selection an answered edit made, and the last edit sent then.
     answered_selection: Option<(u64, (usize, String))>,
-    /// Set by a control still being dragged, not yet on the selected mark.
     previewed: Option<ToolSetting>,
     pub(super) drag: Option<Drag>,
     circle: Option<CircleSwipe>,
-    /// An annotation may still have its previous geometry in the page
-    /// snapshot while an edit is waiting for acknowledgement.
+    /// The page can still show the previous geometry until acknowledgement.
     pending_annotations: HashMap<u64, (usize, String)>,
-    /// Marks as last sent, with their page and edit number, until the page
-    /// shown has that edit. A mark opened or changed again starts from here.
+    /// Use the latest sent mark until the page acknowledges its edit number.
     pub(super) sent_marks: Vec<(usize, u64, Annotation)>,
     /// Pages whose accepted edit deferred tile/thumbnail refresh while a
     /// subsequent edit for the same page was still in flight, so even if the
@@ -493,7 +490,6 @@ pub struct Sent {
     /// An undo or redo acts on a change that already happened.
     replay: Option<Replay>,
     select: Option<String>,
-    /// What was selected when it was sent.
     selected: Option<(usize, String)>,
     /// The page as seen when sending a single local edit. A later reply
     /// might include other changes (even a stamp with unchanged geometry).

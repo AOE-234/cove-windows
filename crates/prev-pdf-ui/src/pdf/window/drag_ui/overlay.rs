@@ -394,7 +394,7 @@ fn drop_veil<'a, M: 'a>(
     let cards = column![cards, hint]
         .spacing(DROP_FOOTER_GAP)
         .align_x(Center);
-    let cards = ui::enter::enter(cards, ui::enter::From::Scale(0.96));
+    let cards = ui::enter::enter(cards, 0.96);
     let veil = container(cards)
         .width(Fill)
         .height(Fill)

@@ -54,13 +54,10 @@ fn start_opens_at_1100_by_760_and_documents_keep_their_default() {
     assert_eq!(window_sizes(&start, 0).0, Size::new(1100.0, 760.0));
     assert_eq!(window_sizes(&start, 12).0, Size::new(1100.0, 760.0));
     let mut prev = Prev::with_settings(Settings::default(), None, None);
-    let document = Content::Document(Document {
-        path: PathBuf::from("paper.pdf"),
-        kind: Ok(Some(FileKind::Pdf)),
-        pdf: None,
-        images: None,
-        markdown: None,
-    });
+    let document = Content::Document(Document::new(
+        PathBuf::from("paper.pdf"),
+        Ok(Some(FileKind::Pdf)),
+    ));
     let _ = prev.open_window(document);
     let window = prev.windows.values().next().unwrap();
     assert_eq!(window.size, Size::new(1002.0, 700.0));
@@ -69,13 +66,10 @@ fn start_opens_at_1100_by_760_and_documents_keep_their_default() {
 
 fn document_window(prev: &mut Prev, size: Size, at: iced::Point) -> (window::Id, DocId) {
     let id = window::Id::unique();
-    let tab = prev.new_tab(Content::Document(Document {
-        path: PathBuf::from("/class/Lab notes.md"),
-        kind: Ok(Some(FileKind::Markdown)),
-        pdf: None,
-        images: None,
-        markdown: None,
-    }));
+    let tab = prev.new_tab(Content::Document(Document::new(
+        PathBuf::from("/class/Lab notes.md"),
+        Ok(Some(FileKind::Markdown)),
+    )));
     let doc = tab.id;
     let mut window = Window::new(tab, size);
     window.position = Some(at);

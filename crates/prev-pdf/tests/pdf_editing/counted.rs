@@ -74,6 +74,47 @@ fn find_opens_a_page_again_only_when_a_mark_changed_it() {
 }
 
 #[test]
+fn find_reads_only_the_changed_page_and_never_keeps_old_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut doc = MupdfEngine.open_bytes(&common::form_fixture()).unwrap();
+    doc.insert_document(1, &book(70)).unwrap();
+    let path = write_file(&dir, "form.pdf", &doc.save().unwrap());
+    let opens = Arc::new(AtomicUsize::new(0));
+    let (handle, opened) = DocumentHandle::open(Arc::new(Counting(opens.clone())), path);
+    flatten(block_on(opened)).unwrap();
+    let field = markup_of(&handle, 0)
+        .fields
+        .into_iter()
+        .find(|f| f.name == "name")
+        .unwrap();
+    assert_eq!(matches(&handle, "thesis"), 70);
+    assert_eq!(opens.swap(0, Ordering::SeqCst), 71);
+    let check = |edit, present: &str, absent: &str| {
+        edit_doc(&handle, 0, edit);
+        assert_eq!(matches(&handle, present), 1, "{present}");
+        assert_eq!(matches(&handle, absent), 0, "{absent}");
+        assert_eq!(matches(&handle, "thesis"), 70);
+        assert_eq!(opens.swap(0, Ordering::SeqCst), 1, "{present}");
+    };
+    let mut mark = Annotation::new(new_id(), Kind::FreeText, Rect::new(72., 400., 300., 440.));
+    mark.contents = "Zebra".into();
+    check(Edit::Add(mark.clone(), None), "Zebra", "Gazelle");
+    mark.contents = "Gazelle".into();
+    check(Edit::Update(mark.clone(), None), "Gazelle", "Zebra");
+    check(Edit::Remove(mark.id), "Annotate", "Gazelle");
+    for (value, old) in [("Lemon", "Berry"), ("Berry", "Lemon")] {
+        check(
+            Edit::SetField {
+                id: field.id,
+                value: value.into(),
+            },
+            value,
+            old,
+        );
+    }
+}
+
+#[test]
 fn a_save_that_swaps_or_turns_pages_never_replaces_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let bytes = book(3);

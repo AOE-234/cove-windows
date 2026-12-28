@@ -145,7 +145,7 @@ fn paired_pdfs_scroll_link_zoom_gesture_drop_and_restore_positions() {
         viewer(&app, a).layout.zoom > z1 && viewer(&app, b).layout.zoom == z2 && app.doc() == b
     );
 
-    // Dragging a tab onto the split edge pairs it and keeps key across new responses.
+    // A new response keeps the key paired.
     let mut app = named_fixture(1060., "Key.pdf");
     let a = app.doc();
     let b = add(&mut app, "Response 1.pdf", &[(540, 790); 5]);

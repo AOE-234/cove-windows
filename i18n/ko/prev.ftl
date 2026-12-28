@@ -374,7 +374,6 @@ image-saving-stopped = 저장이 중단됨
 image-markup-stopped = 마크업이 중단됨
 image-no-version-store = 버전을 보관할 위치가 없습니다
 image-revert-failed = 되돌릴 수 없습니다: { $error }
-image-read-failed = { $path }을(를) 읽을 수 없습니다: { $error }
 image-keep-original-failed = 원본 버전을 보관할 수 없습니다: { $error }
 image-save-failed = { $path }을(를) 저장할 수 없습니다: { $error }
 image-markup-start-failed = 마크업을 시작할 수 없습니다: { $error }

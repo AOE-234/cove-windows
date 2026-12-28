@@ -346,12 +346,8 @@ impl PdfWindow {
         Some(self.queue_pending_insert(map, gap))
     }
 
-    /// This whole document as a PDF with every edit accepted in it, for its
-    /// pages to be copied into another window. Typing is
-    /// committed first; the worker takes it before writing, and validates
-    /// the PDF it writes. The drop's pages never go into this document's
-    /// file; only its own committed typing is saved to it, by the usual
-    /// autosave, as when switching tabs.
+    /// Export a validated copy for another window. Commit typing before the
+    /// snapshot and let ordinary autosave persist those edits to the source.
     #[expect(
         clippy::type_complexity,
         reason = "Return immediate UI work separately from the deferred PDF bytes"

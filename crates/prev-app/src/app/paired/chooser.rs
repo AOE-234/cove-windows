@@ -471,7 +471,7 @@ impl Prev {
         let pair = win.pair()?;
         let other = pair.other(active)?;
         let peer = self.tab(other)?;
-        if win.live_pair_candidate(active).is_some() && win.live_pair_candidate(other).is_some() {
+        if win.comparing_pdfs() {
             // Retain the two-PDF canvas, pinch routing and linking controls.
             return None;
         }

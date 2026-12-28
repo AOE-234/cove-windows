@@ -107,7 +107,7 @@ impl PdfWindow {
         let actions = vec![
             PillAction {
                 glyph: PillGlyph::HighlightDot(hl_color),
-                tip: "Highlight".to_owned(),
+                tip: crate::fl!("markup-tool-highlight"),
                 on_press: Message::PillHighlight,
             },
             PillAction {
@@ -116,15 +116,12 @@ impl PdfWindow {
                 } else {
                     PillGlyph::Icon(Icon::ContentCopy)
                 },
-                tip: match crate::shortcuts::label(Action::Copy) {
-                    Some(keys) => format!("Copy {keys}"),
-                    None => "Copy".to_owned(),
-                },
+                tip: crate::shortcuts::hint(crate::fl!("reading-copy"), Action::Copy),
                 on_press: Message::PillCopy,
             },
             PillAction {
                 glyph: PillGlyph::Icon(Icon::StickyNote),
-                tip: "Add Note".to_owned(),
+                tip: crate::fl!("reading-add-note"),
                 on_press: Message::PillNote {
                     page: geom.page,
                     point: geom.note_anchor,
@@ -132,7 +129,7 @@ impl PdfWindow {
             },
             PillAction {
                 glyph: PillGlyph::Icon(Icon::Search),
-                tip: "Look Up on Google".to_owned(),
+                tip: crate::fl!("pdf-look-up-plain"),
                 on_press: Message::PillLookUp,
             },
         ];
@@ -517,17 +514,8 @@ impl PdfWindow {
         &self.path
     }
 
-    /// Marks an export as running until the returned guard is dropped.
-    pub fn start_export(&self) -> ExportGuard {
-        self.exports_running
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        ExportGuard(Arc::clone(&self.exports_running))
-    }
-
     pub fn has_exports_running(&self) -> bool {
-        self.exports_running
-            .load(std::sync::atomic::Ordering::SeqCst)
-            > 0
+        self.exports_running > 0
     }
 
     pub fn save_failed(&self) -> bool {

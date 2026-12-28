@@ -408,8 +408,6 @@ fn ui_invariant_share_settings_rows_and_arrows() {
     assert_eq!(saved(&mut app), [two, one, three]);
 }
 
-/// The window draws a sheet as soon as it opens, before any other message
-/// lays it out again.
 #[test]
 fn ui_invariant_customize_share_draws_its_first_frame() {
     use iced::advanced::Renderer as _;

@@ -16,7 +16,7 @@ const BACK: [&str; 2] = [
     "You can restore them from the Recycle Bin.",
 ];
 
-struct Landed(Vec<PathBuf>);
+pub(in crate::app) struct Landed(pub(in crate::app) Vec<PathBuf>);
 
 impl Drop for Landed {
     fn drop(&mut self) {
@@ -731,25 +731,6 @@ fn the_warning_names_few_files() {
     assert_eq!(title, "Move 7 files to the Recycle Bin?");
     assert!(detail.starts_with("Essay 1.pdf\nEssay 2.pdf\nEssay 3.pdf\nEssay 4.pdf\nand 3 more\n"));
     assert!(!detail.contains("Essay 5.pdf"));
-}
-
-#[test]
-fn markdown_replaced_before_trash_prompt_stays_open_and_untouched() {
-    let dir = crate::app::test_folder();
-    let path = dir.path().join("notes.md");
-    std::fs::write(&path, "Original").unwrap();
-    let mut d = Driver::new();
-    let (_, doc) = d.open_markdown(&path, LIMIT);
-    let other = dir.path().join("replacement");
-    std::fs::write(&other, "Replacement").unwrap();
-    std::fs::rename(other, &path).unwrap();
-    let task = d.prev.shortcut(doc, Action::MoveToTrash);
-    d.add(task);
-    assert!(d.prev.trash_asked.is_empty());
-    assert!(d.run_until(LIMIT, |d| !d.prev.trash_notes.is_empty()));
-    assert!(d.prev.trash_notes[0].1.contains("Another app changed it"));
-    assert_eq!(d.prev.tab_showing(&path), Some(doc));
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "Replacement");
 }
 
 #[test]

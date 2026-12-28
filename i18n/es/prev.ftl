@@ -388,7 +388,6 @@ image-saving-stopped = el guardado se ha detenido
 image-markup-stopped = la marcación se ha detenido
 image-no-version-store = No hay dónde guardar versiones
 image-revert-failed = No se ha podido restaurar: { $error }
-image-read-failed = No se ha podido leer { $path }: { $error }
 image-keep-original-failed = No se ha podido conservar la versión original: { $error }
 image-save-failed = No se ha podido guardar { $path }: { $error }
 image-markup-start-failed = No se ha podido iniciar la marcación: { $error }

@@ -625,71 +625,7 @@ fn source_find_uses_unsaved_spelling_and_selects_the_chosen_result() {
     assert_eq!(std::fs::read_to_string(path).unwrap(), "A cup of café.\n");
 }
 
-/// Starts a save of first.md, leaves for second.md without waiting, and
-/// returns the save's answer with `before_it` done to first.md beforehand.
-fn left_while_saving(
-    before_it: impl FnOnce(&Path),
-) -> (tempfile::TempDir, PathBuf, PathBuf, MarkdownWindow, Message) {
-    use iced::futures::{StreamExt, executor::block_on};
-    let (dir, path, mut window) = open_md("first.md", "initial");
-    let next = dir.path().join("second.md");
-    std::fs::write(&next, "next").unwrap();
-    window.edit.content = Some(typed("grade A"));
-    before_it(&path);
-    let saving = window.start_save();
-    window.edit.pending_leave = Some(edit::PendingLeave::FollowLink {
-        path: next.clone(),
-        section: None,
-    });
-    let _ = window.update(Message::LeaveDecision(LeaveChoice::DontSave));
-    let _ = window.update(Message::FileLoaded(
-        window.load_generation,
-        next.clone(),
-        Ok(read_revision(&next).unwrap()),
-    ));
-    let mut stream = iced_runtime::task::into_stream(saving).unwrap();
-    let late = loop {
-        let action = block_on(stream.next()).expect("save reply");
-        if let iced_runtime::Action::Output(msg @ Message::SaveFinished(_)) = action {
-            break msg;
-        }
-    };
-    (dir, path, next, window, late)
-}
-
-#[test]
-fn a_late_save_never_changes_the_next_file() {
-    let (_dir, path, next, mut window, late) = left_while_saving(|_| {});
-    let _ = window.update(late);
-    assert_eq!(window.source.as_str(), "next");
-    assert!(!window.has_unsaved_edits());
-    // The next file still saves over the text it was opened with.
-    window.edit.content = Some(typed("next, graded"));
-    let saving = window.start_save();
-    // A second late answer must not end the save now under way.
-    let _ = window.update(Message::SaveFinished(
-        edit::SaveOutcome::Failed("late".into()).begun_in(path.clone(), 1),
-    ));
-    assert!(window.is_saving());
-    drop(saving);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "grade A");
-    assert_ne!(std::fs::read_to_string(&next).unwrap(), "grade A");
-}
-
-#[test]
-fn a_late_save_that_failed_names_its_own_file() {
-    let (_dir, path, _, mut window, late) =
-        left_while_saving(|path| std::fs::write(path, "from another program").unwrap());
-    let _ = window.update(late);
-    let notice = window.notice.clone().unwrap();
-    assert!(notice.contains("first.md"), "{notice}");
-    assert!(!window.save_failed() && !window.edit.conflict_sheet && !window.edit.external_change);
-    assert_eq!(window.source.as_str(), "next");
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        "from another program"
-    );
-}
+mod saving;
 
 #[test]
 fn typing_inside_a_code_block_keeps_the_colours_below_it() {

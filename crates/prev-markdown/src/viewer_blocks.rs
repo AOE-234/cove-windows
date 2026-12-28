@@ -239,14 +239,13 @@ impl<'a> Viewer<'a> {
         let lines: Element<'static, Message> = if indented {
             lines.into()
         } else {
-            scrollable(lines)
+            ui::reading::reading_scroll::styled(lines)
                 .direction(scrollable::Direction::Horizontal(
                     scrollable::Scrollbar::default()
                         .width(5)
                         .scroller_width(5)
                         .margin(3),
                 ))
-                .style(ui::reading::reading_scroll::style)
                 .into()
         };
         container(lines)
@@ -370,11 +369,10 @@ impl<'a> Viewer<'a> {
                     }
                     let diagram = container(content).id(PICTURE);
                     let body: Element<'a, Message> = if scroll {
-                        scrollable(diagram)
+                        ui::reading::reading_scroll::styled(diagram)
                             .direction(scrollable::Direction::Horizontal(
                                 scrollable::Scrollbar::default().width(6).scroller_width(6),
                             ))
-                            .style(ui::reading::reading_scroll::style)
                             .width(Fill)
                             .into()
                     } else {
@@ -508,7 +506,7 @@ impl<'a> Viewer<'a> {
                         .center_x(Fill)
                         .into()
                 } else {
-                    scrollable(
+                    ui::reading::reading_scroll::styled(
                         container(picture.view(self.extra_rich.is_none(), Some((width, height))))
                             .id(PICTURE)
                             .padding([0, 4]),
@@ -516,7 +514,6 @@ impl<'a> Viewer<'a> {
                     .direction(scrollable::Direction::Horizontal(
                         scrollable::Scrollbar::default().width(6).scroller_width(6),
                     ))
-                    .style(ui::reading::reading_scroll::style)
                     .width(Fill)
                     .into()
                 };
@@ -948,7 +945,7 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
         if min_width <= self.table_width {
             return container(table).width(Fill).into();
         }
-        scrollable(container(table).width(min_width).padding(Padding {
+        ui::reading::reading_scroll::styled(container(table).width(min_width).padding(Padding {
             top: 0.,
             right: 0.,
             bottom: 8.,
@@ -1002,6 +999,10 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
 /// external links (`http://`, `https://`, `mailto:`) show a tiny 9 pt `↗` arrow
 /// in `primary` inside the overlay tooltip (zero text reflow!) + clean domain +
 /// middle-truncated monospace path. Long local names wrap inside the card.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Cove’s Markdown link preview follows the pointer"
+)]
 fn link_hover_tooltip<'a>(url: &str) -> Element<'a, Message> {
     use iced::widget::{column, container, row, text, tooltip};
 
@@ -1100,8 +1101,6 @@ fn link_hover_tooltip<'a>(url: &str) -> Element<'a, Message> {
         };
 
     let target = iced::widget::space().width(Fill).height(Fill);
-    // It waits as long as every other hover help, so a pointer crossing
-    // a paragraph never flashes a card.
     tooltip(target, card, tooltip::Position::FollowCursor)
         .gap(8)
         .delay(bar::TIP_DELAY)

@@ -241,11 +241,6 @@ impl Prev {
         if !self.settings.ask_before_trash {
             return self.begin_trash(question);
         }
-        let paths: Vec<_> = question
-            .files
-            .iter()
-            .map(|(path, _)| path.clone())
-            .collect();
         let open = photo.is_none()
             && paths
                 .iter()
@@ -429,7 +424,7 @@ impl Prev {
                         batch
                             .stayed
                             .push((file.path, "Cove quit before its edits were saved.".into()));
-                    } else if docs.iter().all(|doc| self.tab_closing(*doc)) {
+                    } else if self.quit_wanted() || docs.iter().all(|doc| self.tab_closing(*doc)) {
                         still.push(file);
                     } else {
                         batch.stayed.push((

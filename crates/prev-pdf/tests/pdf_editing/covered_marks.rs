@@ -460,6 +460,9 @@ fn redactions_find_what_lies_under_them_on_turned_and_cropped_pages() {
 
         let written = qpdf_whole_file(&path);
         assert_eq!(words(&written, "SECRET"), BTreeSet::new(), "turned {turn}");
+        let (saved, _, _) = open_handle(&dir, "read-back.pdf", &std::fs::read(&path).unwrap());
+        assert_eq!(cove_fields(&saved, 0), cove_fields(&handle, 0));
+        assert_eq!(markup_of(&saved, 0).annotations.len(), 5, "turned {turn}");
         let names: Vec<_> = cove_fields(&handle, 0)
             .into_iter()
             .map(|(name, _)| name)

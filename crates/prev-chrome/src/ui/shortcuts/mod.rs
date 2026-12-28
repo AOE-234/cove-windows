@@ -564,15 +564,6 @@ pub fn binding(action: Action) -> Option<Binding> {
         .map(|(binding, _)| binding.clone())
 }
 
-/// All shortcuts to register for native tab switching.
-pub fn bindings(action: Action) -> Vec<Binding> {
-    keymap()
-        .iter()
-        .filter(|(_, bound)| *bound == action)
-        .map(|(binding, _)| binding.clone())
-        .collect()
-}
-
 impl Action {
     pub fn switches_tabs(self) -> bool {
         matches!(self, Self::NextTab | Self::PreviousTab | Self::SelectTab(_))

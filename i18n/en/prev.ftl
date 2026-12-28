@@ -373,7 +373,7 @@ pages-export-clean = Clean Copy…
 pages-export-without-marks = Clean copy without highlights, notes or markup
 pages-export-without-marks-detail = Highlights, notes, text boxes, drawings, stamps and signatures are left out. Applied redactions stay hidden. Redaction marks not yet applied are left out too, so the words under them show. The pages, links and filled-in fields stay as they are, and this PDF keeps all its markup.
 pages-export-flatten = Flatten annotations and form fields
-pages-export-flatten-detail = Markup and filled-in fields become part of the pages and can no longer be edited. Redaction marks not yet applied are left out.
+pages-export-flatten-detail = Markup and filled-in fields become part of the pages and can no longer be edited. Redaction marks you haven't applied yet are left out, so what's under them stays visible.
 pages-export-encrypt = Encrypt with a password
 pages-export-password = Password
 pages-export-verify-password = Verify password
@@ -409,6 +409,7 @@ pages-export-done-images = Exported { $count } images.
 pages-export-failed = Could not export: { $error }
 # Shown after "Could not export:" when exporting was interrupted.
 pages-export-stopped = exporting stopped
+pages-export-too-large = page { $page } is too large for a picture at { $dpi } dpi. Choose a lower resolution.
 
 ## Start window
 
@@ -604,7 +605,6 @@ image-saving-stopped = saving stopped
 image-markup-stopped = the markup stopped
 image-no-version-store = No place to keep versions
 image-revert-failed = Could not revert: { $error }
-image-read-failed = Could not read { $path }: { $error }
 image-keep-original-failed = Could not keep the original version: { $error }
 image-revert-markup = Export or discard this photo’s markup before you revert it.
 image-save-failed = Could not save { $path }: { $error }
@@ -692,7 +692,6 @@ image-no-versions = No earlier versions.
 image-revert = Revert
 revert-saving = Saving your changes…
 revert-running = Reverting…
-# A version's file size; $size is a number such as 512 or 1.5.
 # Asked when closing a window whose markup was not exported. $count is
 # how many images have such markup.
 image-close-title = Close without exporting the markup?
@@ -835,6 +834,8 @@ menu-close = Close Window
 menu-export = Export…
 menu-export-flattened = Export Flattened Copy…
 menu-export-clean = Export Clean Copy…
+menu-open-from-explorer = Open from File Explorer…
+recents-clear-failed = Cove couldn’t clear all recent files and reading places.
 menu-share = Share
 menu-print = Print…
 menu-edit = Edit
@@ -1011,6 +1012,8 @@ assistant-problem-other = { $model } did not answer: { $message }
 pdf-look-up = Look Up “{ $text }” on Google
 # The right-click Look Up row when the selection is too long to quote whole.
 pdf-look-up-plain = Look Up on Google
+# $reason is a sentence of its own, such as “Try again.”
+pdf-words-unread = Cove couldn’t read the words on this page. { $reason }
 # The right-click submenu holding the view, sharing and printing commands.
 reading-view-share-print = View, Share and Print
 # The Markdown right-click row that searches the document for a long selection.
@@ -1233,7 +1236,7 @@ notes-clear-title = { $count ->
    *[other] Clear all { $count } notes?
 }
 notes-clear-markups-title = { $count ->
-    [one] Clear 1 note or markup?
+    [one] Clear 1 mark?
    *[other] Clear all { $count } notes and markups?
 }
 notes-clear-detail = This removes { $breakdown } from “{ $file }”. Undo (Ctrl+Z) brings them all back.
@@ -1712,7 +1715,7 @@ redo-delete-redaction = Redo Delete Redaction
 
 image-tiff-read = Cove couldn’t read every page in this TIFF.
 image-tiff-page-only = This TIFF has several pages. Export a copy of this page only. The original will stay unchanged.
-image-depth-copy = This scan has more than 8 bits per channel. Export an 8-bit copy to keep the original detail.
+image-depth-copy = This image has more color detail than Cove can save directly. Export a copy with less color detail instead. Your original stays unchanged.
 image-export-no-details = The original photo is unavailable or has changed. The copy won’t include its details.
 save-missing-folder = The folder is missing. Reconnect the drive or save a copy in another folder.
 pdf-repaired-copy = Cove repaired this PDF to open it. Some pages may be incomplete. Export a recovery copy to keep the original intact.

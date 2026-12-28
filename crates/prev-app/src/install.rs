@@ -161,13 +161,13 @@ pub fn tidy() {
     }));
 }
 
-/// Whether the program is Cove, by what `build.rs` writes in each. Other
-/// programs may well be called Cove too, and install themselves here.
+/// What `build.rs` writes in each Cove, which knows the one before by it.
+const MARK: &str = "Built on prev by Scramble Tools";
+
+/// Whether the program is Cove, by its [`MARK`]. Other programs may well be
+/// called Cove too, and install themselves here.
 fn is_cove(program: &Path) -> io::Result<bool> {
-    let mark: Vec<u8> = "Built on prev by Scramble Tools"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
+    let mark: Vec<u8> = MARK.encode_utf16().flat_map(u16::to_le_bytes).collect();
     use std::io::Read;
     let mut file = std::fs::File::open(program)?;
     let mut held = vec![0; 64 * 1024];
@@ -337,8 +337,27 @@ fn is_setup(program: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().to_lowercase().contains("setup"))
 }
 
-/// Offers to install the file people download. True when the installed
-/// Cove has started in its place.
+/// What there is to do once Cove is installed.
+#[derive(Debug, PartialEq)]
+enum Next {
+    Start(PathBuf),
+    /// Another Cove is open, and would take the new one's start for its own.
+    Say(&'static str),
+}
+
+fn next(program: PathBuf, running: bool) -> Next {
+    if running {
+        Next::Say(
+            "The Cove you have open is still the one from before. Close it, then open Cove \
+             again to use the new one.",
+        )
+    } else {
+        Next::Start(program)
+    }
+}
+
+/// Offers to install the file people download. True when the installed Cove
+/// has started in its place, or the reader knows how to get to it.
 pub fn offered() -> bool {
     if !std::env::current_exe().is_ok_and(|exe| is_setup(&exe)) {
         return false;
@@ -355,8 +374,16 @@ pub fn offered() -> bool {
     if ask(None, &offer).is_none_or(|answer| answer.button != 0) {
         return false;
     }
-    let started = install().and_then(|program| prev_windows::share::open_with(&program, None));
-    match started {
+    // Asked before the program gets another name.
+    let running = program().is_ok_and(|program| prev_windows::system::running(&program));
+    let done = install().and_then(|program| match next(program, running) {
+        Next::Start(program) => prev_windows::share::open_with(&program, None),
+        Next::Say(text) => {
+            say("Cove is installed", text.into());
+            Ok(())
+        }
+    });
+    match done {
         Ok(()) => true,
         Err(error) => {
             say("Cove could not be installed", error.to_string());
@@ -370,15 +397,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_build_still_writes_the_mark() {
+        let built = include_str!("../../prev/build.rs");
+        assert!(built.contains(&format!("\"LegalCopyright\", \"{MARK}")));
+    }
+
+    #[test]
     fn setup_marker_can_cross_a_read_boundary() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("test.exe");
         let mut data = vec![0; 65535];
-        data.extend(
-            "Built on prev by Scramble Tools"
-                .encode_utf16()
-                .flat_map(u16::to_le_bytes),
-        );
+        data.extend(MARK.encode_utf16().flat_map(u16::to_le_bytes));
         std::fs::write(&path, &data).unwrap();
         assert!(is_cove(&path).unwrap());
         data.pop();
@@ -532,6 +561,16 @@ mod tests {
         let _ = running.wait();
         swapped.unwrap();
         assert_eq!(std::fs::read_to_string(&program).unwrap(), "new");
+    }
+
+    #[test]
+    fn with_a_cove_open_the_reader_is_told_to_close_it() {
+        let program = PathBuf::from(r"C:\Programs\Cove\Cove.exe");
+        assert_eq!(next(program.clone(), false), Next::Start(program.clone()));
+        let Next::Say(text) = next(program, true) else {
+            panic!("a second Cove was started");
+        };
+        assert!(text.contains("Close it"));
     }
 
     #[test]

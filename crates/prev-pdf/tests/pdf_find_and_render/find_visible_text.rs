@@ -50,20 +50,20 @@ fn top_of(baseline: f32) -> f32 {
 fn hidden_covered_clipped_and_transparent_text_visibility() {
     // 1. Heading painted over with background is skipped; covering heading & visible body stay.
     let covered = page_pdf(
-        b"0 0 0 rg BT /F1 10 Tf 60 750 Td (Question 7 \\(cont.\\). Describe glycogenesis and glycogenolysis.) Tj ET\n\
+        b"0 0 0 rg BT /F1 10 Tf 60 750 Td (Stop 7 \\(cont.\\). Describe lowtide and lowtidemark.) Tj ET\n\
           1 1 1 rg 40 700 532 72 re f\n\
-          0 0 0 rg BT /F1 24 Tf 60 740 Td (Question 7) Tj ET\n\
-          BT /F1 12 Tf 60 650 Td (Describe the processes of glycogenesis and glycogenolysis.) Tj ET\n",
+          0 0 0 rg BT /F1 24 Tf 60 740 Td (Stop 7) Tj ET\n\
+          BT /F1 12 Tf 60 650 Td (Describe the processes of lowtide and lowtidemark.) Tj ET\n",
         "",
         vec![],
     );
-    let hits = found(&covered, "glycogen");
+    let hits = found(&covered, "lowtide");
     assert_eq!(hits.len(), 2, "{hits:?}");
     assert!(
         hits.iter()
             .all(|h| h.y0 > top_of(665.0) && h.y1 < top_of(640.0))
     );
-    assert_eq!(found(&covered, "Question 7").len(), 1);
+    assert_eq!(found(&covered, "Stop 7").len(), 1);
 
     // 2. Same-colour, clipped, curved-card-covered, and transparent/invisible-over-picture rules.
     let with_pic = |tail: &[u8]| [PICTURE, tail].concat();

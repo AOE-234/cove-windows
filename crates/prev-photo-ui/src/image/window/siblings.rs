@@ -119,7 +119,7 @@ impl ImageWindow {
                 self.last_shown = None;
                 self.color = ColorAdjust::default();
                 self.live_reload_generation = self.live_reload_generation.wrapping_add(1);
-                self.live_reload_in_flight = false;
+                self.live_reload_in_flight = None;
                 self.selection = None;
                 self.inspector = None;
                 tasks.push(self.load_item_now(index));

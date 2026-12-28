@@ -395,7 +395,6 @@ fn edits_made_before_redacting_are_saved_first() {
         assert_eq!(tab.save_state(), SaveState::Saved);
         assert_eq!(tab.shown_notice(), Some(half.as_str()));
         assert!(!tab.save_failed && !tab.can_revert());
-        // None of its pages leave it for another file.
         assert!(tab.export_document().1.is_none());
         tab.sidebar = Some(Sidebar::Thumbnails);
         let _ = tab.update(Message::ThumbnailPressed(0));
@@ -409,8 +408,6 @@ fn edits_made_before_redacting_are_saved_first() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
 }
 
-/// The save another tab makes may be all a redaction waits for, and that tab
-/// is the only one told.
 #[test]
 fn a_redaction_waiting_for_another_tabs_save_goes_on_once_it_is_done() {
     let (_dir, path, mut a) = open(&WIDTHS[..1]);
@@ -436,7 +433,6 @@ fn a_redaction_waiting_for_another_tabs_save_goes_on_once_it_is_done() {
     );
 }
 
-/// A question about work the file lacks is over once the file has it all.
 #[test]
 fn a_half_redacted_pdf_asks_nothing_about_unsaved_work() {
     let (_dir, _path, mut a) = open(&WIDTHS[..1]);
@@ -463,8 +459,6 @@ fn an_edit_made_while_redacting_waits_for_the_save_asks_again() {
     assert_eq!(marks.len(), 2);
 }
 
-/// Another program's file, or an earlier version put back, starts a document
-/// of its own, whose first edits no earlier save can have written.
 #[test]
 fn a_reloaded_pdf_owes_its_first_edit_whatever_was_saved_before() {
     let (_dir, path, mut a) = open(&WIDTHS);

@@ -330,12 +330,13 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
         }
         let command = state.input.command();
         let shift = state.input.modifiers.shift();
-        let mode = Mode::Scale {
-            locked: self.viewer.locks.zoom,
-        };
-        let gesture = state
-            .input
-            .handle(event, cursor, *viewport, self.viewer.hand_active(), mode);
+        let gesture = state.input.handle(
+            event,
+            cursor,
+            *viewport,
+            self.viewer.hand_active(),
+            Mode::Scale,
+        );
         let current = state.input.command();
         let shifted = state.input.modifiers.shift();
         if command != current {

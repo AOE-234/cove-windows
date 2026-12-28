@@ -327,9 +327,6 @@ pub fn prompt_bar<'a, Message: Clone + 'a>(
     input: text_input::TextInput<'a, Message>,
     width: impl Into<Length>,
 ) -> Element<'a, Message> {
-    // A text input reads in the interface's direction even inside a bar:
-    // the icon at its start, the placeholder on the interface's side.
-    let _reading = super::dir::reading();
     let input = input
         .style(style::bare_field)
         .padding([0, 4])

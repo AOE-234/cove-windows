@@ -229,7 +229,14 @@ impl AppHarness {
         while !(done(self)
             && (streams.is_empty() || last.is_some_and(|l| l.elapsed() >= quiet_limit)))
         {
-            assert!(started.elapsed() < Duration::from_secs(30), "{never}");
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "{never}: done={}, streams={}, ready={}, pending={}",
+                done(self),
+                streams.len(),
+                self.ready.len(),
+                self.pending.len()
+            );
             let mut outputs = Vec::new();
             streams.retain_mut(|stream| {
                 loop {
@@ -1166,31 +1173,5 @@ pub fn actual_size_at_two(sizes: &[(u32, u32)]) -> App {
     app
 }
 
-pub fn find_text(app: &mut App, query: &str) {
-    let task = app.prev.update(Message::Pdf(
-        app.doc(),
-        pdf_window::Message::Viewer(PdfMessage::SearchChanged(query.into())),
-    ));
-    app.load(task);
-    app.settle(vec![]);
-}
-
-pub fn read_tool(app: &mut App, name: &str) -> serde_json::Value {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let call = prev::control::Call::local(
-        "tools/call",
-        serde_json::json!({ "name": name, "arguments": {"window": tools::number(app.id)} }),
-        move |result| tx.send(result).unwrap(),
-    );
-    let task = app.prev.run_tool_for_user(call, "fixture reader".into());
-    if name == "page_text" {
-        app.load(task);
-    } else {
-        app.absorb(task);
-    }
-    app.settle(vec![]);
-    rx.recv_timeout(std::time::Duration::from_secs(4))
-        .unwrap()
-        .unwrap()["structuredContent"]
-        .clone()
-}
+mod requests;
+pub use requests::{find_text, read_tool};

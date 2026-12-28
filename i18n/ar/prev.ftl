@@ -420,7 +420,6 @@ image-saving-stopped = توقف الحفظ
 image-markup-stopped = توقف التوصيف
 image-no-version-store = لا يوجد مكان للاحتفاظ بالإصدارات
 image-revert-failed = تعذّر الرجوع: { $error }
-image-read-failed = تعذّرت قراءة { $path }: { $error }
 image-keep-original-failed = تعذّر الاحتفاظ بالإصدار الأصلي: { $error }
 image-save-failed = تعذّر حفظ { $path }: { $error }
 image-markup-start-failed = تعذّر بدء التوصيف: { $error }

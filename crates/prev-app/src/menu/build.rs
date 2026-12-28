@@ -41,7 +41,7 @@ fn about_says_what_cove_is_built_on() {
     assert!(about.credits.is_none());
 }
 
-fn build() -> muda::Result<Menu> {
+pub(super) fn build() -> muda::Result<Menu> {
     LAST_MENU_STATE.set(None);
     use crate::fl;
     let separator = PredefinedMenuItem::separator;
@@ -64,12 +64,10 @@ fn build() -> muda::Result<Menu> {
     let new_tab_menu = Submenu::with_items(
         "Open in New Tab",
         true,
-        &[&item(
-            "new-tab",
-            "Open from File Explorer…".to_owned(),
-            &mut items,
-        )],
+        &[&item("new-tab", fl!("menu-open-from-explorer"), &mut items)],
     )?;
+    // Also in Page Tools, as in the page's own menu.
+    let clean_copy = item("export-clean", fl!("menu-export-clean"), &mut items);
     let file = Submenu::with_items(
         fl!("menu-file"),
         true,
@@ -107,7 +105,7 @@ fn build() -> muda::Result<Menu> {
             &separator(),
             &item("export", fl!("menu-export"), &mut items),
             &item("export-flattened", fl!("menu-export-flattened"), &mut items),
-            &item("export-clean", fl!("menu-export-clean"), &mut items),
+            &clean_copy,
             &separator(),
             &item("print", fl!("menu-print"), &mut items),
         ],
@@ -411,15 +409,16 @@ fn build() -> muda::Result<Menu> {
             &separator(),
             &item("insert-blank-page", fl!("pages-insert-blank"), &mut items),
             &item("insert-file", fl!("pages-insert-file"), &mut items),
-            &item("copy-pages", "Copy Pages".into(), &mut items),
+            &item("copy-pages", fl!("pages-copy", count = 0), &mut items),
             &item("paste-pages", "Paste Pages".into(), &mut items),
             &item("select-pages", fl!("pages-select-all"), &mut items),
-            &item("delete-pages", "Delete Pages".into(), &mut items),
+            &item("delete-pages", fl!("pages-delete", count = 0), &mut items),
             &separator(),
             &crop,
             &sharpen,
             &item("recognize-text", "Recognize Text".into(), &mut items),
             &item("redact", fl!("pages-apply-redactions"), &mut items),
+            &clean_copy,
         ],
     )?;
     let image_tools = Submenu::with_items(

@@ -173,13 +173,40 @@ impl MarkdownWindow {
             let _ = self.refresh_find(false);
         }
         self.release_if_clean();
-        match self.edit.pane {
+        match self.edit_pane(self.edit.pane_width.get()).0 {
             edit::EditPane::Source => Task::none(),
-            edit::EditPane::Split => self.sync_preview_from_buffer(),
+            edit::EditPane::Split if self.edit.preview_pending => Task::none(),
+            edit::EditPane::Split => {
+                self.edit.preview_pending = true;
+                Task::perform(crate::bg::delay(Duration::from_millis(90)), |()| {
+                    Message::PreviewDue
+                })
+            }
             edit::EditPane::Preview => {
                 Task::batch([self.sync_preview_from_buffer(), self.refresh_find(false)])
             }
         }
+    }
+
+    pub(super) fn preview_due(&mut self) -> Task<Message> {
+        self.edit.preview_pending = false;
+        if self.edit.active && self.edit_pane(self.edit.pane_width.get()).0 == edit::EditPane::Split
+        {
+            self.sync_preview_from_buffer()
+        } else {
+            Task::none()
+        }
+    }
+
+    pub(crate) fn pointed_layout(&self) -> (u8, bool) {
+        self.peer_zoom
+            .get()
+            .map_or((self.font_size, self.full_width), |peer| {
+                (
+                    peer.text_size.unwrap_or(self.font_size),
+                    peer.selected == Some(Action::FitWidth),
+                )
+            })
     }
 
     pub(super) fn sync_preview_from_buffer(&mut self) -> Task<Message> {
@@ -201,6 +228,20 @@ impl MarkdownWindow {
         self.images.retain(|k, _| wanted.contains(k));
         self.images_requested.retain(|k| wanted.contains(k));
         Task::batch([self.request_images(urls), self.request_all_rich()])
+    }
+
+    pub(super) fn report_save_failure(&mut self, error: String, offer_copy: bool) -> Task<Message> {
+        self.edit.saving = false;
+        self.edit.revert = None;
+        self.edit.finish_leave_after_save = false;
+        self.edit.last_save_failed = true;
+        self.edit.conflict_sheet = offer_copy;
+        if offer_copy {
+            self.edit.external_change = false;
+        }
+        self.edit.save_failed_notice = Some(error.clone());
+        self.notice = Some(error);
+        Task::none()
     }
 
     pub(super) fn start_save(&mut self) -> Task<Message> {

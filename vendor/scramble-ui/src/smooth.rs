@@ -102,8 +102,12 @@ impl<'a, Message: 'a> Widget<Message, Theme, iced::Renderer> for Smooth<'a, Mess
             Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
                 state.modifiers = *modifiers;
             }
-            // A press holds the page, so that it acts on what is drawn under it.
-            Event::Mouse(mouse::Event::ButtonPressed(_)) => state.remaining = Vector::ZERO,
+            // A press holds the page, so that it acts on what is drawn under
+            // it, and a key such as Page Down moves it from where it is.
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+            | Event::Keyboard(keyboard::Event::KeyPressed { .. }) => {
+                state.remaining = Vector::ZERO;
+            }
             // With Ctrl held the wheel zooms, a step per notch.
             Event::Mouse(mouse::Event::WheelScrolled {
                 delta: delta @ ScrollDelta::Lines { .. },
@@ -227,12 +231,12 @@ mod tests {
         }
 
         fn frame(&mut self, events: &[mouse::Event]) -> f32 {
+            self.frame_of(events.iter().map(|event| Event::Mouse(*event)).collect())
+        }
+
+        fn frame_of(&mut self, mut events: Vec<Event>) -> f32 {
             self.now += Duration::from_secs_f32(1.0 / 120.0);
-            let events: Vec<Event> = events
-                .iter()
-                .map(|event| Event::Mouse(*event))
-                .chain([Event::Window(window::Event::RedrawRequested(self.now))])
-                .collect();
+            events.push(Event::Window(window::Event::RedrawRequested(self.now)));
             let content = iced::widget::scrollable(iced::widget::space().width(280).height(9000))
                 .height(200)
                 .on_scroll(|view: scrollable::Viewport| view.absolute_offset());
@@ -304,6 +308,25 @@ mod tests {
                 assert_eq!(page.after(SETTLED), pressed_at, "drift after the release");
             }
         }
+    }
+
+    #[test]
+    fn a_key_stops_the_glide_where_it_is() {
+        let key = keyboard::Key::Named(keyboard::key::Named::PageDown);
+        let key = Event::Keyboard(keyboard::Event::KeyPressed {
+            modified_key: key.clone(),
+            key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::PageDown),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut page = Page::new();
+        let at = page.frame(&[NOTCH]);
+        assert!(0.0 < at && at < FAR, "gliding: {at}");
+        assert_eq!(page.frame_of(vec![key]), at);
+        assert_eq!(page.after(SETTLED), at, "drift after the key");
     }
 
     #[test]

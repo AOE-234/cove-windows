@@ -1,7 +1,6 @@
 //! SVG documents, parsed once and rendered at whatever scale the view needs.
 //! Scripts and animation are not supported.
 
-use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -22,20 +21,7 @@ pub const MAX_EXPORT_SIDE: u32 = 8192;
 
 fn demultiply_pixmap(pixmap: tiny_skia::Pixmap) -> Vec<u8> {
     let mut data = pixmap.take();
-    for chunk in data.as_chunks_mut::<4>().0 {
-        let a = chunk[3];
-        if a == 0 {
-            chunk[0] = 0;
-            chunk[1] = 0;
-            chunk[2] = 0;
-        } else if a < 255 {
-            let a32 = u32::from(a);
-            let half = a32 >> 1;
-            chunk[0] = ((u32::from(chunk[0]) * 255 + half) / a32).min(255) as u8;
-            chunk[1] = ((u32::from(chunk[1]) * 255 + half) / a32).min(255) as u8;
-            chunk[2] = ((u32::from(chunk[2]) * 255 + half) / a32).min(255) as u8;
-        }
-    }
+    crate::unpremultiply(&mut data);
     data
 }
 
@@ -185,11 +171,6 @@ impl Svg {
 
     pub fn declares_size(&self) -> bool {
         self.declares_size
-    }
-
-    pub fn parse_file(path: &Path) -> Result<Self, DecodeError> {
-        let bytes = std::fs::read(path).map_err(|error| DecodeError::Io(error.to_string()))?;
-        Self::parse(&bytes)
     }
 
     /// Intrinsic size in CSS pixels.

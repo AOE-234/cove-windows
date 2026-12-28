@@ -155,6 +155,8 @@ pub struct State {
     pub pill_copied: bool,
     pub pill_copy_ticket: u64,
     pub pill_pointer: std::cell::Cell<Option<iced::Point>>,
+    /// Where in the window the pill was right-clicked.
+    pub pill_pressed: std::cell::Cell<Option<iced::Point>>,
     pub selecting: std::cell::Cell<bool>,
 }
 
@@ -194,6 +196,7 @@ impl Default for State {
             pill_copied: false,
             pill_copy_ticket: 0,
             pill_pointer: std::cell::Cell::new(None),
+            pill_pressed: std::cell::Cell::new(None),
             selecting: std::cell::Cell::new(false),
         }
     }
@@ -391,12 +394,14 @@ fn layout_with(width: f32, bar: Bar, stepper: bool, pan_allowed: bool) -> Layout
 
 impl MarkdownWindow {
     pub fn folder_blocked(&self) -> bool {
-        self.export_open()
-            || self
-                .chrome
-                .name
-                .as_ref()
-                .is_some_and(|n| n.phase != bar::rename::RenamePhase::Editing)
+        self.export_open() || self.rename_in_progress()
+    }
+
+    pub fn rename_in_progress(&self) -> bool {
+        self.chrome
+            .name
+            .as_ref()
+            .is_some_and(|n| n.phase != bar::rename::RenamePhase::Editing)
     }
 
     pub fn blocks_shortcut_input(&self) -> bool {
@@ -530,7 +535,7 @@ impl MarkdownWindow {
                 if self.overflow && self.reading.open_panel() == Some(Group::Layout) {
                     let _ = self.reading.update(Control::Show(Group::Layout));
                 }
-                self.chrome.font_draft = Some(self.font_size.to_string());
+                self.chrome.font_draft = Some(self.pointed_layout().0.to_string());
                 let id = self.chrome.font_id.clone();
                 Task::batch([operation::focus(id.clone()), operation::select_all(id)])
             }
@@ -689,39 +694,10 @@ impl MarkdownWindow {
                 }
                 Task::none()
             }
-            Message::Context(point) => {
-                if point.is_some() {
-                    self.chrome.context_revision = self.content_revision;
-                    self.chrome.pill_dismissed = true;
-                    if self.chrome.pending_word_context {
-                        self.chrome.pending_word_context = false;
-                        self.chrome.context_word = true;
-                        self.chrome.context_cleared_selection = None;
-                    } else {
-                        self.chrome.context_word = false;
-                        // Hold any cleared selection briefly so a paired
-                        // `RightClickWord` emitted by the inner text widget on
-                        // the same right-click can restore it when the click
-                        // landed inside that highlighted phrase.
-                        self.chrome.context_cleared_selection = self.chrome.selection.take();
-                    }
-                } else {
-                    self.chrome.context_word = false;
-                    self.chrome.pending_word_context = false;
-                    self.chrome.context_cleared_selection = None;
-                }
-                self.chrome.context = point;
-                self.chrome.context_drill = false;
-                self.chrome.context_link = None;
-                // The inner block and the outer reader can report the same
-                // press in either order.
-                let pending = std::mem::take(&mut self.chrome.pending_block_context);
-                self.chrome.context_block_hit = point.is_some() && pending;
-                if !self.chrome.context_block_hit {
-                    self.chrome.context_rich = None;
-                    self.chrome.context_code = None;
-                }
-                Task::none()
+            Message::Context(point) => self.open_context(point, false),
+            Message::PillContext => {
+                let point = self.chrome.pill_pressed.get();
+                self.open_context(point, true)
             }
             Message::RightClickWord {
                 block,
@@ -887,6 +863,10 @@ impl MarkdownWindow {
             Message::RenameInput(value) => RenameController::input(&mut self.chrome.name, value),
             Message::RevealFile => {
                 RenameController::reveal(&mut self.chrome.name, &self.path);
+            }
+            Message::Rename if self.edit.saving => {
+                self.notice = Some(crate::fl!("rename-still-saving"));
+                return Task::none();
             }
             Message::Rename => {
                 if self.file_edits.shared() {

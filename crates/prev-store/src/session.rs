@@ -300,6 +300,7 @@ impl Store {
             file.sync_all()?;
             let written = crate::atomic::written(&file)?;
             drop(file);
+            crate::atomic::require_read_back(&temp, text.as_bytes())?;
             if identity(path)? != self.expected {
                 return Err(invalid());
             }

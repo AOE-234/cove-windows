@@ -76,6 +76,9 @@ impl Window {
     }
 
     pub(in crate::app) fn companion_length(&self) -> Option<f32> {
+        if self.comparing_pdfs() {
+            return None;
+        }
         let bounds = self.companion_bounds.get();
         let (first, ratio) = self.companion_side()?;
         let extent = match self.comparison_state?.orientation() {
@@ -214,5 +217,15 @@ impl Prev {
             _ => return Task::none(),
         };
         Task::batch([self.select(id, other), self.update_inner(menu)])
+    }
+}
+
+impl Window {
+    /// Both panes hold an open PDF, drawn as one canvas.
+    pub(in crate::app::paired) fn comparing_pdfs(&self) -> bool {
+        self.pair().is_some_and(|pair| {
+            let mut docs = pair.docs.iter();
+            docs.all(|&doc| self.live_pair_candidate(doc).is_some())
+        })
     }
 }

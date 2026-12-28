@@ -87,7 +87,7 @@ fn list_recents() {
                 let _ = menu.append(&line());
             }
             if at == 0 {
-                let title = "Open from File Explorer…";
+                let title = crate::fl!("menu-open-from-explorer");
                 let _ = menu.append(&MenuItem::with_id(EXPLORER, title, enabled, None));
             }
             let _ = menu.append(own);

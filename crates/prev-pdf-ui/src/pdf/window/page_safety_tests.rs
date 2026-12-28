@@ -1,6 +1,4 @@
-//! Page numbers held while the pages move under them: a drag between two views
-//! of one PDF, and marks added while a page change is on its way. Each page has
-//! its own width, and the file is opened again to see what it really holds.
+//! Reopen PDFs with distinct page widths after drags and overlapping edits.
 use super::*;
 use crate::drag::{Action as Drag, Dropped};
 use crate::pdf::markup::Tool;

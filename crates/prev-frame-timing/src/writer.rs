@@ -132,7 +132,6 @@ struct Log {
     dir: Folder,
     lock: File,
     file: File,
-    new: bool,
 }
 
 impl Log {
@@ -140,21 +139,17 @@ impl Log {
         let dir = open_folder(path)?;
         // New when it can be made, else the one already there.
         let open = |name| match dir.open(name, true) {
-            Ok(file) => Ok((file, true)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                Ok((dir.open(name, false)?, false))
-            }
-            Err(e) => Err(e),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => dir.open(name, false),
+            made => made,
         };
-        let (lock, _) = open(LOCK)?;
+        let lock = open(LOCK)?;
         lock.try_lock().map_err(io::Error::from)?;
-        let (file, new) = open(FILE)?;
+        let file = open(FILE)?;
         Ok(Self {
             path: path.into(),
             dir,
             lock,
             file,
-            new,
         })
     }
 
@@ -169,19 +164,19 @@ impl Log {
         }
         let f = &mut self.file;
         let size = meta.len;
-        if self.new && size == 0 {
-            self.new = false;
-            f.write_all(header.as_bytes())?;
-            f.write_all(rows)?;
-            return f.flush();
-        }
-        self.new = false;
         // Check the full two-line signature before touching an existing file.
         f.rewind()?;
         let mut prefix = Vec::new();
         (&mut *f)
             .take((FIELDS.len() + 80) as u64)
             .read_to_end(&mut prefix)?;
+        if cut_off(&prefix) {
+            f.rewind()?;
+            f.set_len(0)?;
+            f.write_all(header.as_bytes())?;
+            f.write_all(rows)?;
+            return f.flush();
+        }
         let mut lines = prefix.split_inclusive(|b| *b == b'\n');
         let recorded = lines
             .next()
@@ -226,6 +221,22 @@ impl Log {
         f.set_len(0)?;
         f.write_all(&rotated)?;
         f.flush()
+    }
+}
+
+/// Whether a file that holds just `text` is new, or stopped inside its header
+/// when Cove or the computer did.
+fn cut_off(text: &[u8]) -> bool {
+    const START: &[u8] = b"# prev-frame-v3 build=";
+    let Some(rest) = text.strip_prefix(START) else {
+        return START.starts_with(text);
+    };
+    match rest.iter().position(|b| *b == b'\n') {
+        Some(at) => valid_build(&rest[..at]) && FIELDS.as_bytes().starts_with(&rest[at + 1..]),
+        None => {
+            b"unknown".starts_with(rest)
+                || rest.len() <= 41 && rest.iter().all(|b| b.is_ascii_hexdigit() || *b == b'+')
+        }
     }
 }
 
@@ -535,11 +546,10 @@ mod tests {
 
     #[test]
     fn unsafe_existing_logs_are_left_alone() {
-        for kind in ["empty", "unrelated", "hardlinked"] {
+        for kind in ["unrelated", "hardlinked"] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join(FILE);
             let content = match kind {
-                "empty" => String::new(),
                 "unrelated" => "# prev-frame-v3 build=abc1234\nprivate notes\n".into(),
                 _ => header("abc1234"),
             };
@@ -553,6 +563,28 @@ mod tests {
                 content.as_bytes(),
                 "expected unchanged {kind} file"
             );
+        }
+    }
+
+    #[test]
+    fn a_file_cut_off_inside_its_header_starts_anew() {
+        let (mine, unknown) = (header("abc1234"), header("unknown"));
+        for left in [
+            "",
+            &mine[..9],
+            &mine[..26],
+            &mine[..60],
+            &unknown[..27],
+            &unknown[..unknown.len() - 1],
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(FILE);
+            fs::write(&path, left).unwrap();
+            let batch = data("abc1234", 1);
+            let mut log = Log::open(dir.path()).unwrap();
+            log.append(&mine, batch.as_bytes(), CAP).unwrap();
+            let now = fs::read_to_string(&path).unwrap();
+            assert_eq!(now, mine.clone() + &batch, "after {left:?}");
         }
     }
 

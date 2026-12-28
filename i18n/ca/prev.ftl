@@ -394,7 +394,6 @@ image-saving-stopped = el desament s'ha aturat
 image-markup-stopped = el marcatge s'ha aturat
 image-no-version-store = No hi ha cap lloc on guardar les versions
 image-revert-failed = No s'ha pogut revertir: { $error }
-image-read-failed = No s'ha pogut llegir { $path }: { $error }
 image-keep-original-failed = No s'ha pogut conservar la versió original: { $error }
 image-save-failed = No s'ha pogut desar { $path }: { $error }
 image-markup-start-failed = No s'han pogut iniciar les marques: { $error }

@@ -6,30 +6,6 @@ impl PdfViewer {
         1.0 / layout::points_to_pixels(self.layout.zoom)
     }
 
-    /// The mark as it was last left, even if the page does not show that yet.
-    pub fn annotation(&self, page: usize, id: &str) -> Option<&Annotation> {
-        let shown = self
-            .markup
-            .get(&page)?
-            .annotations
-            .iter()
-            .find(|annotation| annotation.id == id)?;
-        Some(self.latest(page, shown))
-    }
-
-    fn latest<'a>(&'a self, page: usize, shown: &'a Annotation) -> &'a Annotation {
-        self.edit
-            .sent_marks
-            .iter()
-            .find(|(on, _, sent)| *on == page && sent.id == shown.id)
-            .map_or(shown, |(_, _, sent)| sent)
-    }
-
-    pub fn selected_annotation(&self) -> Option<(usize, &Annotation)> {
-        let (page, id) = self.edit.selected.as_ref()?;
-        Some((*page, self.annotation(*page, id)?))
-    }
-
     /// Whether the annotation being pressed on has moved far enough to
     /// count as a move rather than a click.
     pub(super) fn moving(&self) -> bool {

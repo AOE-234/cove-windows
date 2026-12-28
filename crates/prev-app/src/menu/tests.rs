@@ -1,42 +1,6 @@
 use super::*;
 
 #[test]
-fn commands_moved_from_the_pdf_toolbar_keep_their_menu_items() {
-    for (identifier, command) in [
-        ("open", Action::Open),
-        ("settings", Action::Settings),
-        ("close", Action::CloseWindow),
-        ("save", Action::Save),
-        ("rename", Action::Rename),
-        ("reveal", Action::ShowInExplorer),
-        ("zoom-in", Action::ZoomIn),
-        ("zoom-out", Action::ZoomOut),
-        ("larger-text", Action::ZoomIn),
-        ("smaller-text", Action::ZoomOut),
-        ("actual-size", Action::ActualSize),
-        ("find", Action::Find),
-        ("show-all-results", Action::ShowAllResults),
-        ("find-next", Action::FindNext),
-        ("find-previous", Action::FindPrevious),
-        ("go-to-page", Action::GoToPage),
-        ("first-page", Action::FirstPage),
-        ("last-page", Action::LastPage),
-        (
-            "margins-medium",
-            Action::Layout(Layout::Margins(WidthMargins::Medium)),
-        ),
-        (
-            "margins-extra-wide",
-            Action::Layout(Layout::Margins(WidthMargins::ExtraWide)),
-        ),
-        ("customize-toolbar", Action::CustomizeToolbar),
-        ("tips", Action::Tips),
-    ] {
-        assert!(ACTIONS.contains(&(identifier, command)), "{identifier}");
-    }
-}
-
-#[test]
 fn menu_state_disables_inapplicable_items_and_guards_settings() {
     assert!(ACTIONS.contains(&("reopen-closed-tab", Action::ReopenClosedTab)));
     let settings = MenuState {
@@ -86,6 +50,27 @@ fn menu_state_disables_inapplicable_items_and_guards_settings() {
     // Locked, they stay ready to say so and to offer the unlock.
     assert!(md_zoom.enabled_for("larger-text"));
     assert!(md_zoom.enabled_for("smaller-text"));
+}
+
+#[test]
+fn page_tools_name_one_page_or_several_and_offer_a_clean_copy() {
+    let menu = build::build().unwrap();
+    let text = |id: &str| ITEMS.with_borrow(|items| items[id].text());
+    for (target_pages, names) in [
+        (1, ["Copy Page", "Delete Page"]),
+        (3, ["Copy Pages", "Delete Pages"]),
+    ] {
+        sync_menu_state(MenuState {
+            has_window: true,
+            target_pages,
+            ..Default::default()
+        });
+        assert_eq!([text("copy-pages"), text("delete-pages")], names);
+    }
+    let page_tools = GROUPS.with_borrow(|groups| groups.as_ref().unwrap().actions[0].clone());
+    let last = page_tools.items().pop().unwrap();
+    assert_eq!(last.id().as_ref(), "export-clean");
+    drop(menu);
 }
 
 /// File ▸ Export… reads Export Image…

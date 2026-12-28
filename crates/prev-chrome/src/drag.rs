@@ -20,10 +20,7 @@ use crate::paste::{IMAGE_TYPES, PAGES_TYPE, TEXT_TYPE};
 /// Largest side of a drag's preview image, in pixels.
 const ICON_SIDE: u32 = 128;
 
-/// Set while a drag of page thumbnails is under way inside a window, so
-/// the app reports the pointer leaving the window, where the drag becomes
-/// one other windows and apps can take; and while an image annotation
-/// moves on an image's markup, which may be let go over the sidebar.
+/// Track page drags across windows and image drags over the sidebar.
 pub static WATCH_POINTER: AtomicBool = AtomicBool::new(false);
 
 pub fn watch_pointer(watch: bool) {

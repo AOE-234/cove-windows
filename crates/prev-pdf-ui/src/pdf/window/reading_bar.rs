@@ -202,7 +202,7 @@ fn tip(glyph: Glyph) -> String {
         Glyph::Info => (crate::fl!("pdf-inspector"), Some(Action::Inspector)),
         Glyph::Share => (crate::fl!("menu-share"), None),
         Glyph::Laser => (crate::fl!("laser-pointer"), Some(Action::LaserPointer)),
-        Glyph::More => (ui::labels::get().more.to_string(), None),
+        Glyph::More => (crate::fl!("app-toolbar-more"), None),
         // Markdown's alone; a PDF bar never shows it.
         Glyph::Edit => (crate::fl!("markdown-edit"), Some(Action::EditMarkdown)),
     };
