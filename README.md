@@ -8,6 +8,10 @@ Windows 10 and 11.
 [Tell us what went wrong](https://github.com/AOE-234/cove-windows/issues/new) ·
 [Ask or suggest something](https://github.com/AOE-234/cove-windows/discussions)
 
+Please don’t include student files in a public issue or an email.
+
+Suggestions, improvements, or feedback? Email Cove Support at [coveapp.support@gmail.com](mailto:coveapp.support@gmail.com).
+
 > **This is a test version.** It passes its tests on GitHub's machines, which run Windows Server 2022 and 2025. We have
 > not tried it on Windows 10 or 11 itself, and know of nobody who has used it on a PC of their own yet. Keep a copy of
 > every file that matters while you try it.
