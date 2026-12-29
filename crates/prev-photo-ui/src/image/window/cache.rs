@@ -91,6 +91,64 @@ pub(super) fn decode_fitted_neighbor(
     })
 }
 
+impl FittedPayload {
+    pub fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    /// Whether `file`, just looked at, still seems the one the picture was
+    /// made from.
+    pub fn is_of(&self, file: &prev_store::atomic::FileIdentity) -> bool {
+        (self.revision.as_ref())
+            .and_then(editor::Revision::snapshot)
+            .is_some_and(|made_from| made_from.seems(file))
+    }
+}
+
+/// Makes the picture a window opened on `path` soon would show first.
+pub fn prepare(path: &Path, format: ImageFormat) -> Option<FittedPayload> {
+    decode_fitted_neighbor(path, format, screen_target_px())
+}
+
+/// The longest side of a picture that fills the screen.
+pub(super) fn screen_target_px() -> u32 {
+    let longest = prev_image::system::main_display_pixels()
+        .map_or(0.0, |(w, h)| (w.max(h) as f32).min(3840.0));
+    longest.max(1600.0).round() as u32
+}
+
+impl ImageWindow {
+    /// The picture this window made ahead for the photo at `path`, beside
+    /// the one it shows.
+    pub fn prepared(&self, path: &Path) -> Option<FittedPayload> {
+        let item = self.items.iter().find(|item| item.path == path)?;
+        let fitted = item.fitted.as_ref()?;
+        Some(FittedPayload {
+            handle: fitted.handle.clone(),
+            thumbnail: item.thumbnail.clone(),
+            size: item.size?,
+            revision: fitted.revision.clone(),
+        })
+    }
+
+    /// Shows `photo` until the photo just opened is decoded whole.
+    pub fn show_prepared(&mut self, photo: FittedPayload) {
+        let item = &mut self.items[self.current];
+        if !matches!(item.state, ItemState::Loading) {
+            return;
+        }
+        item.size = Some(photo.size);
+        if photo.thumbnail.is_some() {
+            item.thumbnail = photo.thumbnail;
+            item.thumbnail_early = true;
+        }
+        item.early = Some(early::Early {
+            handle: photo.handle,
+            allocation: None,
+        });
+    }
+}
+
 pub(super) fn load(path: &Path, source: Source) -> Result<LoadedImage, String> {
     load_for_display(path, source, None, |_| None)
 }

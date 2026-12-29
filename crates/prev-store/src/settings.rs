@@ -593,6 +593,14 @@ impl std::fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
+/// Whether a file is only the start of one, or empty. Every Cove writes the
+/// storage places, and the shortcuts in a table behind all plain settings.
+fn cut_off(present: &toml::Table) -> bool {
+    ["signatures", "versions", "bookmarks", "keys"]
+        .iter()
+        .any(|key| !present.contains_key(*key))
+}
+
 pub fn default_path() -> Option<PathBuf> {
     paths::config_file()
 }
@@ -601,29 +609,40 @@ impl Settings {
     /// Loads `path`, and writes it when it does not exist yet or misses a
     /// setting, so that it lists every one, the storage paths included.
     pub fn load_or_create(path: &Path) -> Result<Self, LoadError> {
-        if path.exists() {
-            let settings = Self::load_from(path)?;
-            // Every setting shows in the file, so a file missing some, such
-            // as one from before a setting existed, gets them. This also
-            // pins the storage paths once.
-            let text = std::fs::read_to_string(path).map_err(LoadError::Io)?;
-            let present = toml::from_str::<toml::Table>(&text).map_err(LoadError::Parse)?;
-            let all = toml::Table::try_from(&settings)
-                .map_err(|error| LoadError::Io(io::Error::other(error)))?;
-            if all.keys().any(|key| !present.contains_key(key)) {
-                settings.write_on_start(path);
-            }
+        let (settings, whole, _) = Self::at_start(path)?;
+        if whole {
             return Ok(settings);
         }
-        let settings = Self::default();
-        settings.write_on_start(path);
+        // Settings that were read stay in use when this write cannot be. The
+        // next change writes them again, and says so if it cannot.
+        let Ok(_guard) = crate::catalog_lock(path) else {
+            return Ok(settings);
+        };
+        // Another Cove may have changed them meanwhile.
+        let (settings, whole, damaged) = Self::at_start(path)?;
+        if !whole && damaged.is_none_or(|bytes| crate::keep_unreadable(path, &bytes).is_ok()) {
+            let _ = settings.save_to(path);
+        }
         Ok(settings)
     }
 
-    /// Settings that were read stay in use when the disk refuses this write.
-    /// The next change writes them again, and says so if it cannot.
-    fn write_on_start(&self, path: &Path) {
-        let _ = self.save_to(path);
+    /// The settings at `path`, else those a new file starts from; whether the
+    /// file has them all; and what it holds if that is only the start of one.
+    fn at_start(path: &Path) -> Result<(Self, bool, Option<Vec<u8>>), LoadError> {
+        if !path.exists() {
+            return Ok((Self::default(), false, None));
+        }
+        let settings = Self::load_from(path)?;
+        // Every setting shows in the file, so a file missing some, such
+        // as one from before a setting existed, gets them. This also
+        // pins the storage paths once.
+        let text = std::fs::read_to_string(path).map_err(LoadError::Io)?;
+        let present = toml::from_str::<toml::Table>(&text).map_err(LoadError::Parse)?;
+        let all = toml::Table::try_from(&settings)
+            .map_err(|error| LoadError::Io(io::Error::other(error)))?;
+        let whole = all.keys().all(|key| present.contains_key(key));
+        let damaged = cut_off(&present).then(|| text.into_bytes());
+        Ok((settings, whole, damaged))
     }
 
     fn parse(text: &str) -> Result<Self, toml::de::Error> {
@@ -665,10 +684,14 @@ impl Settings {
         let current = match std::fs::read(path) {
             Ok(bytes) => {
                 let text = std::str::from_utf8(&bytes).ok();
-                let current = text.and_then(|text| Self::understood(text).ok());
+                let whole = text.filter(|text| {
+                    let table = toml::from_str::<toml::Table>(text);
+                    table.is_ok_and(|table| !cut_off(&table))
+                });
+                let current = whole.and_then(|text| Self::understood(text).ok());
                 if current.is_none() {
                     // It may hold shortcuts written by hand, with a slip in one.
-                    crate::atomic::write(&path.with_extension("unreadable.toml"), &bytes)?;
+                    crate::keep_unreadable(path, &bytes)?;
                 }
                 current
             }
@@ -743,4 +766,54 @@ fn a_damaged_settings_file_can_be_saved_over() {
         let kept = dir.path().join("settings.unreadable.toml");
         assert_eq!(std::fs::read(kept).unwrap(), damaged);
     }
+}
+
+/// Nothing at the start of a file tells that the rest is gone, so what is
+/// there is kept beside it, at the start and when a choice changes.
+#[test]
+fn a_cut_off_settings_file_is_copied_before_it_is_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    let copy = dir.path().join("settings.unreadable.toml");
+    let base = Settings {
+        laser_gravity: false,
+        bookmarks: r"C:\elsewhere\bookmarks.toml".into(),
+        ..Settings::default()
+    };
+    base.save_to(&path).unwrap();
+    assert_eq!(Settings::load_or_create(&path).unwrap(), base);
+    assert!(!copy.exists(), "a whole file needs no copy");
+    let whole = std::fs::read_to_string(&path).unwrap();
+    let cut = &whole[..whole.find("bookmarks").unwrap()];
+
+    std::fs::write(&path, cut).unwrap();
+    Settings::load_or_create(&path).unwrap();
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), cut);
+    // An empty file adds nothing to that copy.
+    std::fs::write(&path, "").unwrap();
+    Settings::load_or_create(&path).unwrap();
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), cut);
+
+    std::fs::remove_file(&copy).unwrap();
+    std::fs::write(&path, cut).unwrap();
+    let mut after = base.clone();
+    after.selection_pill = !base.selection_pill;
+    Settings::save_changes(&path, &base, &after).unwrap();
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), cut);
+    assert_eq!(Settings::load_from(&path).unwrap(), after);
+}
+
+#[test]
+fn completing_the_settings_waits_for_another_cove() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    let old = "appearance = \"dark\"\n";
+    std::fs::write(&path, old).unwrap();
+    let other = crate::catalog_lock(&path).unwrap();
+    let settings = Settings::load_or_create(&path).unwrap();
+    assert_eq!(settings.appearance, Appearance::Dark);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+    drop(other);
+    Settings::load_or_create(&path).unwrap();
+    assert_ne!(std::fs::read_to_string(&path).unwrap(), old);
 }

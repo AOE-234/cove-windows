@@ -69,20 +69,6 @@ fn save_held_later() -> Task<Message> {
     Task::perform(crate::bg::delay(HELD_RETRY), |_| Message::SaveHeldAgain)
 }
 
-/// `bytes` in a new file only the user can read, deleted when the path
-/// is dropped.
-fn private_copy(bytes: &[u8]) -> Result<tempfile::TempPath, String> {
-    use std::io::Write;
-    let mut file = tempfile::Builder::new()
-        .prefix("prev-print-")
-        .suffix(".pdf")
-        .tempfile()
-        .map_err(|error| error.to_string())?;
-    file.write_all(bytes).map_err(|error| error.to_string())?;
-    file.flush().map_err(|error| error.to_string())?;
-    Ok(file.into_temp_path())
-}
-
 impl PdfWindow {
     /// Saves edits the autosave has not written yet, for a closing window,
     /// unless the reader chose to close without them.
@@ -303,6 +289,8 @@ impl PdfWindow {
                 "drag-pdf-save-failed",
                 save = crate::drag::how_to_save()
             )),
+            // A save from here leaves out words being typed in another tab.
+            _ if self.has_sibling_draft() => Some(crate::fl!("drag-editing-elsewhere")),
             SaveState::Saving | SaveState::Owed => Some(crate::fl!("drag-saving")),
             SaveState::Saved => (matches!(self.state, State::Ready(_))
                 && !self.disk_identity_matches())
@@ -386,9 +374,9 @@ impl PdfWindow {
                 let bytes = flatten(receiver.await)
                     .map_err(|error| crate::fl!("print-failed", error = error.describe()))?;
                 spawn(move || {
-                    private_copy(&bytes)
+                    crate::print::private_copy(&bytes)
                         .map(Arc::new)
-                        .map_err(|error| crate::fl!("print-failed", error = error))
+                        .map_err(|error| crate::fl!("print-failed", error = error.to_string()))
                 })
                 .await
                 .unwrap_or_else(|_| Err(crate::fl!("print-stopped")))
@@ -479,7 +467,6 @@ impl PdfWindow {
         let named = self.path.clone();
         let keep_original = !self.original_kept;
         let covered = viewer.edits_sent();
-        self.remember_bookmark_order();
         let wrote = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let written = Arc::clone(&wrote);
         let writer: prev_pdf::worker::GuardedWriter = Box::new(move |bytes, expected| {

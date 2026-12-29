@@ -1179,9 +1179,8 @@ fz_get_pixmap_from_image(fz_context *ctx, fz_image *image, const fz_irect *subar
 	if (ctx->cove_display && subarea)
 	{
 		fz_compressed_buffer *buf = fz_compressed_image_buffer(ctx, image);
-		int64_t pixels = (int64_t)image->w * image->h;
 		if (buf && (buf->params.type == FZ_IMAGE_JPX ||
-			(image->n <= 3 && pixels <= 10000000)))
+			(image->n <= 3 && (int64_t)image->w * image->h <= 10000000)))
 		{
 			subarea = NULL;
 			/* A picture with a matte decodes its mask as well. */

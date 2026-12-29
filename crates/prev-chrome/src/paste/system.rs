@@ -2,15 +2,16 @@
 //! files and text.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use prev_pdf::engine::Bitmap;
 use prev_windows::clipboard::{self, Clipboard, FILES, Format, PICTURE, TEXT, format};
 
 use prev_image::ImageFormat;
 
-use super::{Clip, PAGES_TYPE, decode, photo_file, png_bytes};
+use super::{Clip, FigureData, PAGES_TYPE, decode, photo_file};
 
-type Forms = Vec<(Format, Vec<u8>)>;
+type Forms = Vec<(Format, Arc<[u8]>)>;
 
 thread_local! {
     /// What a test thread copied. Tests must not read or replace the
@@ -39,7 +40,7 @@ fn replace(forms: Forms) -> Result<(), String> {
         |error: std::io::Error| crate::fl!("app-clipboard-open-failed", error = error.to_string());
     let forms: Vec<_> = forms
         .iter()
-        .map(|(kind, bytes)| (*kind, bytes.as_slice()))
+        .map(|(kind, bytes)| (*kind, &**bytes))
         .collect();
     Clipboard::open()
         .map_err(failed)?
@@ -62,7 +63,7 @@ pub fn test_board(kind: &str) -> Option<Vec<u8>> {
         forms
             .iter()
             .find(|(known, _)| *known == kind)
-            .map(|(_, bytes)| bytes.clone())
+            .map(|(_, bytes)| bytes.to_vec())
     })?;
     if kind == PICTURE {
         bmp_file(&bytes)
@@ -76,8 +77,8 @@ pub fn test_board(kind: &str) -> Option<Vec<u8>> {
 pub fn copy_test_files(paths: &[&Path]) {
     let effect = format("Preferred DropEffect");
     replace(vec![
-        (effect, 5u32.to_le_bytes().to_vec()),
-        (FILES, clipboard::files(paths)),
+        (effect, Arc::from(5u32.to_le_bytes())),
+        (FILES, clipboard::files(paths).into()),
     ])
     .unwrap();
 }
@@ -99,7 +100,7 @@ fn fetch(kind: Format) -> std::io::Result<Option<Vec<u8>>> {
     if TESTING {
         return Ok(TEST.with_borrow(|forms| {
             let form = forms.iter().find(|(known, _)| *known == kind);
-            form.map(|(_, bytes)| bytes.clone())
+            form.map(|(_, bytes)| bytes.to_vec())
         }));
     }
     if !offers(kind) {
@@ -173,37 +174,31 @@ pub fn read() -> Result<Clip, String> {
 /// Marks pages as the latest thing copied, replacing what the clipboard
 /// held.
 pub fn mark_pages() -> Result<(), String> {
-    replace(vec![(format(PAGES_TYPE), b"pages".to_vec())])
+    replace(vec![(format(PAGES_TYPE), Arc::from(*b"pages"))])
 }
 
 pub fn copy_ask(draft: &crate::ask::Draft) -> Result<(), String> {
     match &draft.image {
         Some(image) => copy_figure(image),
-        None => replace(vec![(TEXT, clipboard::text(&draft.text))]),
+        None => replace(vec![(TEXT, clipboard::text(&draft.text).into())]),
     }
 }
 
-pub fn copy_figure(data: &super::FigureData) -> Result<(), String> {
-    replace(vec![
-        (format("PNG"), data.png.to_vec()),
-        (PICTURE, data.dib.to_vec()),
-    ])
+pub fn copy_figure(data: &FigureData) -> Result<(), String> {
+    replace(picture_forms(data))
 }
 
-/// A picture in the kinds programs take, and its file while that is there.
-fn picture_forms(path: Option<&Path>, png: Vec<u8>, plain: Option<Vec<u8>>) -> Forms {
-    let mut forms = vec![(format("PNG"), png)];
-    forms.extend(plain.map(|plain| (PICTURE, plain)));
-    if let Some(path) = path.filter(|path| !crate::recents::gone(path)) {
-        forms.push((FILES, clipboard::files(&[path])));
-    }
-    forms
+/// A picture in the kinds programs take.
+fn picture_forms(data: &FigureData) -> Forms {
+    vec![
+        (format("PNG"), data.png.clone()),
+        (PICTURE, data.dib.clone()),
+    ]
 }
 
 /// Copies `bitmap`, replacing what the clipboard held.
 pub fn copy_image(bitmap: &Bitmap) -> Result<(), String> {
-    let png = png_bytes(bitmap.width, bitmap.height, &bitmap.pixels)?;
-    replace(picture_forms(None, png, Some(dib(bitmap))))
+    copy_figure(&FigureData::as_is(bitmap)?)
 }
 
 /// Windows' own count of what was put on the clipboard.
@@ -241,16 +236,18 @@ impl CopyTurn {
     }
 }
 
-/// Copies a finished PNG, unless something was copied since `turn` began.
-/// Programs that take no PNG get the plain kind, and when `path` is there the
-/// file goes too, so programs that want a picture paste the picture and File
-/// Explorer pastes the file.
-pub fn copy_png(path: Option<&Path>, png: &[u8], turn: CopyTurn) -> Result<(), String> {
+/// Copies a finished picture, unless something was copied since `turn` began.
+/// When `path` is there the file goes too, so programs that want a picture
+/// paste the picture and File Explorer pastes the file.
+pub fn copy_photo(path: Option<&Path>, photo: &FigureData, turn: CopyTurn) -> Result<(), String> {
     if !turn.is_latest() {
         return Ok(());
     }
-    let plain = decode(png, ImageFormat::Png).map(|bitmap| dib(&bitmap));
-    replace(picture_forms(path, png.to_vec(), plain))
+    let mut forms = picture_forms(photo);
+    if let Some(path) = path.filter(|path| !crate::recents::gone(path)) {
+        forms.push((FILES, clipboard::files(&[path]).into()));
+    }
+    replace(forms)
 }
 
 /// A BMP file from a picture on the clipboard, which is the file without
@@ -286,7 +283,7 @@ pub(crate) fn bmp_file(dib: &[u8]) -> Option<Vec<u8>> {
 
 /// `bitmap` as a picture for the clipboard: 32 bits to the pixel, bottom
 /// row first.
-pub(crate) fn dib(bitmap: &Bitmap) -> Vec<u8> {
+pub fn dib(bitmap: &Bitmap) -> Vec<u8> {
     let row = bitmap.width as usize * 4;
     let mut dib = Vec::with_capacity(40 + bitmap.pixels.len());
     dib.extend_from_slice(&40u32.to_le_bytes());
@@ -317,14 +314,23 @@ mod tests {
         }
     }
 
-    fn png(bitmap: &Bitmap) -> Vec<u8> {
-        png_bytes(bitmap.width, bitmap.height, &bitmap.pixels).unwrap()
+    fn png(bitmap: &Bitmap) -> Arc<[u8]> {
+        FigureData::as_is(bitmap).unwrap().into_png()
+    }
+
+    fn pixel() -> FigureData {
+        FigureData::as_is(&Bitmap {
+            width: 1,
+            height: 1,
+            pixels: vec![255; 4],
+        })
+        .unwrap()
     }
 
     #[test]
     fn a_picture_comes_back_from_the_plain_kind_the_right_way_up() {
         let file = bmp_file(&dib(&bitmap())).unwrap();
-        let read = super::super::decode(&file, prev_image::ImageFormat::Bmp).unwrap();
+        let read = decode(&file, ImageFormat::Bmp).unwrap();
         assert_eq!((read.width, read.height), (2, 2));
         assert_eq!(&read.pixels[..3], &[255, 0, 0]);
         assert_eq!(&read.pixels[12..15], &[9, 9, 9]);
@@ -333,7 +339,7 @@ mod tests {
 
     #[test]
     fn a_figure_has_white_paper_in_both_kinds() {
-        let figure = super::super::FigureData::encode(Bitmap {
+        let figure = FigureData::encode(Bitmap {
             width: 3,
             height: 1,
             pixels: vec![0, 0, 0, 255, 0, 0, 0, 128, 0, 0, 0, 0],
@@ -347,10 +353,10 @@ mod tests {
             copy.unwrap();
             assert!(test_board("text/plain;charset=utf-8").is_none());
             for (kind, format) in [
-                ("image/png", prev_image::ImageFormat::Png),
-                ("image/bmp", prev_image::ImageFormat::Bmp),
+                ("image/png", ImageFormat::Png),
+                ("image/bmp", ImageFormat::Bmp),
             ] {
-                let read = super::super::decode(&test_board(kind).unwrap(), format).unwrap();
+                let read = decode(&test_board(kind).unwrap(), format).unwrap();
                 assert_eq!((read.width, read.height), (3, 1));
                 assert_eq!(
                     read.pixels,
@@ -366,7 +372,12 @@ mod tests {
         let path = folder.path().join("photo.png");
         std::fs::write(&path, "png").unwrap();
         let pixels = bitmap();
-        copy_png(Some(&path), &png(&pixels), CopyTurn::begin()).unwrap();
+        copy_photo(
+            Some(&path),
+            &FigureData::as_is(&pixels).unwrap(),
+            CopyTurn::begin(),
+        )
+        .unwrap();
         let plain = decode(&test_board("image/bmp").unwrap(), ImageFormat::Bmp).unwrap();
         assert_eq!(plain.pixels, pixels.pixels);
         let files = clipboard::files_in(&test_board("text/uri-list").unwrap());
@@ -380,7 +391,7 @@ mod tests {
         mark_pages().unwrap();
         assert!(matches!(super::read(), Ok(Clip::Pages)));
         assert!(!can_paste_markup());
-        replace(vec![(format("com.example.unknown"), b"x".to_vec())]).unwrap();
+        replace(vec![(format("com.example.unknown"), Arc::from(*b"x"))]).unwrap();
         assert!(!can_paste_markup());
     }
 
@@ -401,8 +412,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let photo = folder.path().join("photo.png");
         std::fs::write(&photo, "png").unwrap();
-        let pixel = png_bytes(1, 1, &[255; 4]).unwrap();
-        copy_png(Some(&photo), &pixel, CopyTurn::begin()).unwrap();
+        let pixel = pixel();
+        copy_photo(Some(&photo), &pixel, CopyTurn::begin()).unwrap();
         assert!(test_board("text/uri-list").is_some());
         assert!(copied_files().is_none());
         copy_test_files(&[&paths[0]]);
@@ -412,15 +423,15 @@ mod tests {
 
     #[test]
     fn a_copy_that_took_long_does_not_replace_a_later_one() {
-        let pixel = png_bytes(1, 1, &[255; 4]).unwrap();
+        let pixel = pixel();
         let early = CopyTurn::begin();
         copy_ask(&crate::ask::Draft::text("later".into())).unwrap();
-        copy_png(None, &pixel, early).unwrap();
+        copy_photo(None, &pixel, early).unwrap();
         assert!(matches!(read(), Ok(Clip::Text(text)) if text == "later"));
         let (first, second) = (CopyTurn::begin(), CopyTurn::begin());
-        copy_png(None, &pixel, first).unwrap();
+        copy_photo(None, &pixel, first).unwrap();
         assert!(matches!(read(), Ok(Clip::Text(_))));
-        copy_png(None, &pixel, second).unwrap();
+        copy_photo(None, &pixel, second).unwrap();
         assert!(matches!(read(), Ok(Clip::Image(_))));
     }
 
@@ -429,15 +440,15 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let photo = folder.path().join("copied.png");
         std::fs::write(&photo, png(&bitmap())).unwrap();
-        let text = (TEXT, clipboard::text("caption"));
-        let file = (FILES, clipboard::files(&[&photo]));
+        let text = (TEXT, clipboard::text("caption").into());
+        let file = (FILES, clipboard::files(&[&photo]).into());
         let small = Bitmap {
             width: 1,
             height: 1,
             pixels: vec![5; 4],
         };
         let png = (format("PNG"), png(&small));
-        let pages = (format(PAGES_TYPE), b"pages".to_vec());
+        let pages = (format(PAGES_TYPE), Arc::from(*b"pages"));
         let width = |clip| match clip {
             Ok(Clip::Image(bitmap)) => bitmap.width,
             other => panic!("expected a picture, got {other:?}"),
@@ -454,7 +465,7 @@ mod tests {
         assert_eq!(width(read()), 1);
         replace(vec![text, file, png, pages]).unwrap();
         assert!(matches!(read(), Ok(Clip::Pages)));
-        replace(vec![(TEXT, clipboard::text("  "))]).unwrap();
+        replace(vec![(TEXT, clipboard::text("  ").into())]).unwrap();
         assert!(matches!(read(), Ok(Clip::Nothing)));
         replace(Vec::new()).unwrap();
         assert!(matches!(read(), Ok(Clip::Nothing)));

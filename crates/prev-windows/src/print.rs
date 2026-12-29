@@ -2,11 +2,13 @@
 
 use crate::{Wide, bitmap, clipboard::bytes_of, io_error};
 use std::io;
+use std::panic::resume_unwind;
+use std::thread::{Builder, ScopedJoinHandle};
 use windows::Win32::Foundation::{ERROR_CANCELLED, GetLastError, GlobalFree, HWND};
 use windows::Win32::Graphics::Gdi::{
-    CreateDCW, DEVMODEW, DIB_RGB_COLORS, DM_ORIENTATION, DM_OUT_BUFFER, DMORIENT_LANDSCAPE,
-    DMORIENT_PORTRAIT, DeleteDC, GetDeviceCaps, HALFTONE, HDC, HORZRES, LOGPIXELSX, LOGPIXELSY,
-    ResetDCW, SRCCOPY, SetStretchBltMode, StretchDIBits, VERTRES,
+    BITMAPINFOHEADER, CreateDCW, DEVMODEW, DIB_RGB_COLORS, DM_ORIENTATION, DM_OUT_BUFFER,
+    DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DeleteDC, GetDeviceCaps, HALFTONE, HDC, HORZRES,
+    LOGPIXELSX, LOGPIXELSY, RGBQUAD, ResetDCW, SRCCOPY, SetStretchBltMode, StretchDIBits, VERTRES,
 };
 use windows::Win32::Graphics::Printing::{
     ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_HANDLE,
@@ -172,16 +174,102 @@ fn fit(
     ((room.0 - w) / 2, (room.1 - h) / 2, w, h)
 }
 
-/// Turns red, green, blue and how solid into what the printer takes, on
-/// white.
-fn on_white(rgba: &mut [u8]) {
-    let over = |c: u8, a: u8| {
-        ((u16::from(c) * u16::from(a) + 255 * (255 - u16::from(a)) + 127) / 255) as u8
-    };
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        let [r, g, b, a] = *pixel;
-        *pixel = [over(b, a), over(g, a), over(r, a), 0];
+/// A page drawn for the printer, on white, rows from the top.
+struct Sheet {
+    across: i32,
+    down: i32,
+    /// A page without color holds one byte a dot instead of four: less for
+    /// the printer to wait for, most of all on a network.
+    gray: bool,
+    pixels: Vec<u8>,
+}
+
+/// How `Sheet` holds its dots, for Windows: 256 grays, or blue, green, red.
+#[repr(C)]
+struct Kind {
+    header: BITMAPINFOHEADER,
+    grays: [RGBQUAD; 256],
+}
+
+impl Sheet {
+    /// From red, green, blue and how solid.
+    fn new((across, down, mut rgba): (u32, u32, Vec<u8>)) -> Self {
+        let over = |c: u8, a: u8| {
+            ((u16::from(c) * u16::from(a) + 255 * (255 - u16::from(a)) + 127) / 255) as u8
+        };
+        let pixels = rgba.as_chunks_mut::<4>().0;
+        for pixel in &mut *pixels {
+            let [r, g, b, a] = *pixel;
+            *pixel = [over(b, a), over(g, a), over(r, a), 0];
+        }
+        let gray = pixels.chunks(across.max(1) as usize).all(|row| {
+            let color = |all, [b, g, r, _]: &[u8; 4]| all | (b ^ g) | (g ^ r);
+            row.iter().fold(0, color) == 0
+        });
+        if gray {
+            // Rows begin at every fourth byte.
+            let row = across.next_multiple_of(4) as usize;
+            let mut packed = vec![255; row * down as usize];
+            let rows = pixels.chunks_exact(across.max(1) as usize);
+            for (to, from) in packed.chunks_exact_mut(row.max(1)).zip(rows) {
+                for (to, from) in to.iter_mut().zip(from) {
+                    *to = from[0];
+                }
+            }
+            rgba = packed;
+        }
+        Self {
+            across: across as i32,
+            down: down as i32,
+            gray,
+            pixels: rgba,
+        }
     }
+
+    /// Whether Windows took it, for this place on `canvas`.
+    unsafe fn put(&self, canvas: HDC, (x, y, w, h): (i32, i32, i32, i32)) -> bool {
+        let mut kind = Kind {
+            header: bitmap::header(self.across, self.down).bmiHeader,
+            grays: std::array::from_fn(|level| {
+                let level = level as u8;
+                RGBQUAD {
+                    rgbBlue: level,
+                    rgbGreen: level,
+                    rgbRed: level,
+                    rgbReserved: 0,
+                }
+            }),
+        };
+        if self.gray {
+            kind.header.biBitCount = 8;
+        }
+        // SAFETY: the dots and how they are held live through the call.
+        unsafe {
+            SetStretchBltMode(canvas, HALFTONE);
+            StretchDIBits(
+                canvas,
+                x,
+                y,
+                w,
+                h,
+                0,
+                0,
+                self.across,
+                self.down,
+                Some(self.pixels.as_ptr().cast()),
+                (&raw const kind).cast(),
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            ) > 0
+        }
+    }
+}
+
+/// The page whose turn comes next: read, or being drawn already while the
+/// printer takes the one before.
+enum Coming<'scope, P> {
+    Read(P),
+    Drawn(ScopedJoinHandle<'scope, Result<Sheet, String>>),
 }
 
 impl Printer {
@@ -216,17 +304,34 @@ impl Printer {
         }
     }
 
+    /// Where a page of this many points goes on the sheet as it is turned
+    /// now, and at how many pixels to the point it is drawn: as fine as the
+    /// sheet shows it, for a photo's own page can be a yard wide.
+    fn place(&self, size: (f32, f32)) -> ((i32, i32, i32, i32), f32) {
+        // SAFETY: only asks about the canvas, which is ours.
+        let can = |what| unsafe { GetDeviceCaps(Some(self.canvas), what) };
+        let dots = (can(LOGPIXELSX) as f32, can(LOGPIXELSY) as f32);
+        let place = fit(size, (can(HORZRES), can(VERTRES)), dots);
+        let sharpness = dots.0.min(dots.1).clamp(72., MOST_DOTS);
+        (place, place.2 as f32 / dots.0 * sharpness / size.0)
+    }
+
     /// Prints `pages`. Each is opened by `open`, which also gives its size in
-    /// points, once its turn comes, and drawn by `draw` at so many pixels to
-    /// the point. Returns once Windows has the whole job, or the reader
+    /// points, and drawn by `draw` at so many pixels to the point, on a
+    /// thread with room for `stack` while the printer takes the page before
+    /// it. Returns once Windows has the whole job, or the reader
     /// called it off where a printer that makes files asks for a name.
     pub fn print<P>(
         mut self,
         title: &str,
         pages: &[usize],
+        stack: usize,
         open: impl Fn(usize) -> Result<((f32, f32), P), String>,
-        draw: impl Fn(P, f32) -> Result<(u32, u32, Vec<u8>), String>,
-    ) -> Result<(), Trouble> {
+        draw: impl Fn(P, f32) -> Result<(u32, u32, Vec<u8>), String> + Sync,
+    ) -> Result<(), Trouble>
+    where
+        P: Send,
+    {
         let title = Wide::new(title);
         let about = DOCINFOW {
             cbSize: size_of::<DOCINFOW>() as i32,
@@ -243,53 +348,49 @@ impl Printer {
                     Err(Trouble::NotStarted)
                 };
             }
-            let stop = |canvas, trouble| {
-                AbortDoc(canvas);
-                Err(trouble)
-            };
-            for &page in pages {
-                let (size, page) = match open(page) {
-                    Ok(page) => page,
-                    Err(error) => return stop(self.canvas, Trouble::Page(error)),
-                };
-                self.turn(size.0 > size.1);
-                let canvas = self.canvas;
-                let can = |what| GetDeviceCaps(Some(canvas), what);
-                let dots = (can(LOGPIXELSX) as f32, can(LOGPIXELSY) as f32);
-                let (x, y, w, h) = fit(size, (can(HORZRES), can(VERTRES)), dots);
-                // As fine as the sheet shows it: a photo's own page can be a
-                // yard wide.
-                let sharpness = dots.0.min(dots.1).clamp(72., MOST_DOTS);
-                let scale = w as f32 / dots.0 * sharpness / size.0;
-                let (across, down, mut pixels) = match draw(page, scale) {
-                    Ok(picture) => picture,
-                    Err(error) => return stop(canvas, Trouble::Page(error)),
-                };
-                if StartPage(canvas) <= 0 {
-                    return stop(canvas, Trouble::Stopped);
+            let draw = |page, scale| draw(page, scale).map(Sheet::new);
+            let sent = std::thread::scope(|scope| {
+                let mut pages = pages.iter().map(|&page| open(page));
+                let mut coming = pages
+                    .next()
+                    .map(|page| page.map(|(size, page)| (size, Coming::Read(page))));
+                while let Some(page) = coming {
+                    let (size, page) = page.map_err(Trouble::Page)?;
+                    let landscape = size.0 > size.1;
+                    self.turn(landscape);
+                    let (place, scale) = self.place(size);
+                    let sheet = match page {
+                        Coming::Read(page) => draw(page, scale),
+                        Coming::Drawn(thread) => {
+                            thread.join().unwrap_or_else(|panic| resume_unwind(panic))
+                        }
+                    }
+                    .map_err(Trouble::Page)?;
+                    coming = pages.next().map(|page| {
+                        let (size, page) = page?;
+                        // Another way round, the sheet may have other room.
+                        if (size.0 > size.1) != landscape {
+                            return Ok((size, Coming::Read(page)));
+                        }
+                        let (_, scale) = self.place(size);
+                        let thread = Builder::new()
+                            .stack_size(stack)
+                            .spawn_scoped(scope, move || draw(page, scale))
+                            .map_err(|error| error.to_string())?;
+                        Ok((size, Coming::Drawn(thread)))
+                    });
+                    if StartPage(self.canvas) <= 0
+                        || !sheet.put(self.canvas, place)
+                        || EndPage(self.canvas) <= 0
+                    {
+                        return Err(Trouble::Stopped);
+                    }
                 }
-                SetStretchBltMode(canvas, HALFTONE);
-                let (across, down) = (across as i32, down as i32);
-                let info = bitmap::header(across, down);
-                on_white(&mut pixels);
-                let drawn = StretchDIBits(
-                    canvas,
-                    x,
-                    y,
-                    w,
-                    h,
-                    0,
-                    0,
-                    across,
-                    down,
-                    Some(pixels.as_ptr().cast()),
-                    &info,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
-                if drawn <= 0 || EndPage(canvas) <= 0 {
-                    return stop(canvas, Trouble::Stopped);
-                }
+                Ok(())
+            });
+            if sent.is_err() {
+                AbortDoc(self.canvas);
+                return sent;
             }
             if EndDoc(self.canvas) <= 0 {
                 return Err(Trouble::Stopped);
@@ -302,6 +403,7 @@ impl Printer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteObject, GetPixel, SelectObject};
 
     #[test]
     fn chosen_ranges_become_pages_in_order() {
@@ -323,8 +425,43 @@ mod tests {
 
     #[test]
     fn clear_parts_print_white() {
-        let mut pixels = [10, 20, 30, 255, 0, 0, 0, 0];
-        on_white(&mut pixels);
-        assert_eq!(pixels, [30, 20, 10, 0, 255, 255, 255, 0]);
+        let sheet = Sheet::new((2, 1, vec![10, 20, 30, 255, 0, 0, 0, 0]));
+        assert!(!sheet.gray);
+        assert_eq!(sheet.pixels, [30, 20, 10, 0, 255, 255, 255, 0]);
+    }
+
+    #[test]
+    fn a_page_without_color_prints_the_same_in_a_quarter_of_the_room() {
+        // Three by two, so that a row does not end on a fourth byte.
+        let grays = [0, 90, 255, 128, 7, 200];
+        let page: Vec<u8> = grays.iter().flat_map(|&g| [g, g, g, 255]).collect();
+        let gray = Sheet::new((3, 2, page.clone()));
+        assert!(gray.gray);
+        assert_eq!(gray.pixels, [0, 90, 255, 255, 128, 7, 200, 255]);
+        let color = Sheet {
+            gray: false,
+            pixels: page,
+            ..gray
+        };
+        assert_eq!(on_canvas(&gray), grays);
+        assert_eq!(on_canvas(&color), grays);
+    }
+
+    /// The reds of three by two dots.
+    fn on_canvas(sheet: &Sheet) -> Vec<u8> {
+        // SAFETY: a canvas of our own in memory, given back at the end.
+        unsafe {
+            let canvas = CreateCompatibleDC(None);
+            let paper = bitmap::from_rgba(3, 2, &[255; 3 * 2 * 4]).unwrap();
+            let before = SelectObject(canvas, paper.into());
+            assert!(sheet.put(canvas, (0, 0, 3, 2)));
+            let row = (0..6)
+                .map(|i| GetPixel(canvas, i % 3, i / 3).0 as u8)
+                .collect();
+            SelectObject(canvas, before);
+            let _ = DeleteObject(paper.into());
+            let _ = DeleteDC(canvas);
+            row
+        }
     }
 }

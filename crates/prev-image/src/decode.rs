@@ -298,10 +298,26 @@ pub(crate) fn still(bytes: &[u8], format: ImageFormat) -> Result<Decoded> {
         _ => Some(decoder.orientation()?),
     }
     .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let frame = to_frame(DynamicImage::from_decoder(decoder)?);
+    let photo = (format == ImageFormat::Jpeg)
+        .then(|| photo(bytes, decoder.dimensions()))
+        .flatten();
+    let frame = match photo {
+        Some(photo) => photo,
+        None => to_frame(DynamicImage::from_decoder(decoder)?),
+    };
     Ok(Decoded {
         frames: vec![upright(frame, orientation)],
         display_profile,
+    })
+}
+
+/// A JPEG as cameras make them, read in less than half the time.
+fn photo(bytes: &[u8], (width, height): (u32, u32)) -> Option<Frame> {
+    Some(Frame {
+        width,
+        height,
+        pixels: mupdf::read_photo(bytes, width, height)?,
+        delay: Duration::ZERO,
     })
 }
 
@@ -504,6 +520,32 @@ pub(crate) mod tests {
             .max()
             .unwrap();
         assert!(worst < 24, "worst channel error {worst}");
+    }
+
+    #[test]
+    fn both_readers_give_a_photo_the_same_look() {
+        let quick = |bytes: &[u8]| photo(bytes, (301, 199));
+        let slow = |bytes: &[u8]| {
+            let decoder = still_decoder(bytes, ImageFormat::Jpeg).unwrap();
+            to_frame(DynamicImage::from_decoder(decoder).unwrap())
+        };
+        let color = DynamicImage::ImageRgb8(image::RgbImage::from_fn(301, 199, |x, y| {
+            image::Rgb([(x * y / 90) as u8, (y + 20) as u8, (x / 2) as u8])
+        }));
+        for source in [color.clone(), color.to_luma8().into()] {
+            let mut bytes = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
+                .encode_image(&source)
+                .unwrap();
+            let (a, b) = (quick(&bytes).unwrap(), slow(&bytes));
+            assert_eq!((a.width, a.height), (b.width, b.height));
+            assert_eq!(a.pixels.len(), b.pixels.len());
+            let mut pairs = a.pixels.iter().zip(&b.pixels);
+            assert!(pairs.all(|(a, b)| a.abs_diff(*b) <= 4));
+            // One with its end missing is read as it always was.
+            assert!(quick(&bytes[..bytes.len() / 2]).is_none());
+        }
+        assert!(quick(b"junk").is_none());
     }
 
     #[test]

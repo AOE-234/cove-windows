@@ -18,7 +18,7 @@ from pathlib import Path
 import desk
 import psutil
 import pypdf
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageGrab, ImageStat
 
 IN, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 ONLY = sys.argv[3] if len(sys.argv) > 3 else ""
@@ -1087,6 +1087,11 @@ def _():
         assert desk.wait(lambda file=file: any(file in desk.title(x) for x in mine()), 20), f"{file}: {[desk.title(x) for x in mine()]}"
         window = main_window()
         desk.settle(window)
+        # A large one can still be on its way while the window stands still: its sheet is one color then.
+        left, top, right, bottom = desk.rect(window)
+        wide, high = right - left, bottom - top
+        middle = (left + wide // 4, top + high // 4, right - wide // 4, bottom - high // 4)
+        assert desk.wait(lambda middle=middle: len(ImageGrab.grab(bbox=middle).convert("RGB").resize((60, 40)).getcolors(4000)) > 100, 20, 0.2), f"{file}: never shown"
         said.append(f"{file} {time.time() - began:.1f} s")
         desk.shot(SHOTS / f"56 {file}.png")
     path = WORK / "Kinds" / "Kind.heic"

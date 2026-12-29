@@ -601,26 +601,33 @@ a change here, also draw tiles on many threads with the C code built with
 so (22 Dec 2026), only lcms2's `cmsD50_xyY` was named: it writes the same
 constants every time and did so before these patches.
 
-### Faster scans
+### libjpeg-turbo for JPEG pictures (29 Dec 2026)
 
-`fitz/filter-dct.c` copies decoded rows whole instead of a byte at a time. In
-`thirdparty/libjpeg`, `jidctint.c` does the 8x8 and 16x16 transforms on eight
-columns or rows at once and `jdcolor.c` converts eight pixels at once, with SSE4.1.
-The arithmetic is the library's own, so the pixels do not change; coefficients too
-large for 32 bits, which only a damaged file has, still go to the C code.
-`a_scan_keeps_its_exact_pixels` holds the sums of the unmodified decoder's pixels.
+`thirdparty/libjpeg-turbo` replaces the IJG library and the changes Cove had made to
+it, as in the Mac app since 26 Dec. It holds the parts Cove needs of libjpeg-turbo
+3.2.0, from https://github.com/libjpeg-turbo/libjpeg-turbo/releases (the archive's
+SHA-256 is `6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e`): no
+tools, tests, TurboJPEG interface or code for other processors. Two of its files are
+changed: `src/jdhuff.c` (its quick way also works with restart markers, and a second way
+to read large pictures is added at its end) and `src/jpegint.h` (the declaration of that
+second way). `scripts/libjpeg-turbo` holds the three headers its own build would write.
 
-### The JPEG library's own notice (28 Dec 2026)
+- `simd/x86_64` is its code for SSE2 and AVX2, as published. It picks one of the two
+  when it runs. `build.rs` has NASM assemble it, which `packaging/windows/nasm.zsh`
+  builds.
+- `source/fitz/jmemcust.c`, which gives the library MuPDF's memory, counts in `size_t`
+  as libjpeg-turbo does.
+- `fitz/filter-dct.c` copies decoded rows whole instead of a byte at a time.
+- `fitz/filter-dct-rows.c` reads a large picture on two threads, the second one lent by
+  Windows. See the note at its top; `mupdf_large_jpegs.rs` compares both ways.
+- `fitz/photo-jpeg.c`, called from `vendor/mupdf/src/photo.rs`, reads a photo opened as
+  a file with the same two threads, straight into the dots that are shown. It takes only
+  what cameras make and refuses damaged files, which `prev-image` reads as before.
 
-`thirdparty/libjpeg` is release 9f of the Independent JPEG Group's library. Its `README`,
-which holds the copyright and the terms, stands beside it as the group wrote it. The
-copy that came with MuPDF had none. Against release 9f:
-
-- `jidctint.c` and `jdcolor.c` are changed as told above.
-- `jdarith.c` and `jerror.c` came changed with MuPDF: two casts, and message
-  numbers that start at zero.
-- Every other change is a branch or a whole file left out (see "Building, and what is
-  left out").
+A picture with color at half size comes out slightly different at sharp color edges,
+because the two libraries enlarge the color in different ways. This way is the one of
+most browsers. `a_scan_keeps_its_exact_pixels` holds the sums of the pixels that
+libjpeg-turbo's plain C code gives.
 
 ### Damaged files
 
@@ -643,9 +650,9 @@ Each change carries a `Cove:` comment.
   find out which layers are hidden, counted on `pdf_document`. What is left when
   they run out shows. A group is looked up in the sorted list, not by reading it.
 - `pdf-op-run.c`: the names of layers have a like limit, and as many layers end as
-  began. After two million forms and patterns the rest are left out and the page
-  shows what it has. `pdf-run.c` starts the counts with the first thing drawn on a
-  device (`pdf_started`).
+  began. After two million forms and patterns, the rest are
+  left out and the page shows what it has. `pdf-run.c` starts the counts with the
+  first thing drawn on a device (`pdf_started`).
 - `path.c`: a shape has at most 2^27 numbers, 67 million points, and as many steps.
   `tests/mupdf_damaged_sizes.rs` checks this.
 - `filter-lzw.c`: a string longer than a whole table can hold ends the data with an
@@ -782,9 +789,12 @@ to the other landed 4 GB away and the program crashed. This is a fault in MuPDF
 Unless it says otherwise, a change here gives the same bytes as before. To check
 one, draw the same pages with a build from before it and compare every byte.
 The Mac's code for its own processor, its system's zlib and its helper threads are
-not here.
+not here; see "Vector code for Intel and AMD processors" below.
 
-- `filter-flate.c` skips the checksum, whose result was ignored.
+- `filter-flate.c` skips the checksum, whose result was ignored. The zlib written
+  in Rust unpacks (`src/flate.rs`, called through `z-imp.h`), which the rest of
+  Cove uses too; zlib's own files for that are gone. Both gave the same bytes and
+  the same errors for 48,000 whole and damaged streams.
 - `pixmap-imp.h` holds a table of colors already converted. Pictures, ink
   mixtures (`pixmap.c`, `colorspace.c`) and mesh shadings (`draw-mesh.c`,
   `shade.c`) use it instead of a hash with chains.
@@ -1093,6 +1103,12 @@ drawn and written as before, byte for byte.
 
 `mupdf_memory_net.rs` in `crates/prev-pdf/tests` checks both.
 
+### Fonts of damaged files (28 Dec 2026)
+
+- `subset-cff.c`: a font within a font needs a private part, given in two whole numbers.
+  Else the font stays as it is in the file.
+  (`mupdf_damaged_sizes.rs`)
+
 ### Lengths and places that are not given (28 Dec 2026)
 
 - `pdf-stream.c`: a `/Length` is never taken for more than the file has. With 100 GB
@@ -1149,6 +1165,24 @@ None of this changes a pixel. The tests are in `shape_edges.rs` and
 - `pdf-lex.c` reads a number that begins with a plus or a point as quickly as
   others, and to the same value.
 - `pdf-font.c` goes over the widths of a font once, not twice.
+
+### Vector code for Intel and AMD processors (29 Dec 2026)
+
+The Mac's engine has such code for its own processor. These places have it here,
+for SSE4.1, which every PC with Windows 11 has. The pixels are the same.
+
+- `draw-scale-simple.c` scales pictures several samples at a time.
+- `cmsintrp.c` of lcms2 turns whole rows of ink and wide colors into screen colors,
+  and a run of one color once. Where a picture is transparent it now rounds to
+  the nearest level. The division was cut off, at most one level away.
+- `tcd.c` of OpenJPEG rounds four samples at a time.
+
+Two parts use several cores, through `share-jobs.c`: the threads that Windows keeps
+ready help the one that asks, which never waits for a helper to begin.
+
+- `cmslut.c` of lcms2 fills the table of a color conversion.
+- `thread.c` of OpenJPEG collects its jobs and shares them out. `load-jpx.c` allows
+  one core for every 16 KB of the picture, and counts the memory of all of them.
 
 ## mupdf 0.8.0 (the Rust wrapper around MuPDF)
 
@@ -1347,6 +1381,16 @@ other letter too, and took the whole line. (`door_tests` in `prev-image`.)
 `morphology.rs` looks along rows, then along columns, with the same result.
 
 When updating, compare many drawings, old against new, dot for dot.
+
+## cryoglyph 0.1.0
+
+MIT, Apache 2.0 or Zlib. It draws text for `iced_wgpu`. Examples and benchmarks are left
+out.
+
+- `src/text_atlas.rs`, `src/text_render.rs`: the sheet of letters is kept in memory too,
+  and the part that is new goes to the graphics card once for each group of text. Each
+  letter went alone, in a buffer of its own, and a sheet that grew drew all its letters
+  again. The pictures are the same.
 
 ## cosmic-text 0.15.0
 

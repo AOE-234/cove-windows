@@ -1,7 +1,7 @@
 //! XMP packets, and the notes of JPEG, PNG and WebP files put where other
 //! programs look for them.
 
-use std::io::Read;
+use std::io::{Read, Write};
 
 use bytes::Bytes;
 use img_parts::DynImage;
@@ -10,9 +10,9 @@ use img_parts::png::PngChunk;
 use img_parts::riff::{RiffChunk, RiffContent};
 use img_parts::webp::{CHUNK_EXIF, CHUNK_ICCP, CHUNK_VP8L, CHUNK_VP8X, CHUNK_XMP, WebP};
 
-const JPEG_XMP_PREFIX: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+pub(crate) const JPEG_XMP_PREFIX: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 /// What starts each part of the notes that are too long for one segment.
-const JPEG_MORE_XMP: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
+pub(crate) const JPEG_MORE_XMP: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
 /// The most one JPEG segment holds, after the two bytes of its length.
 pub(crate) const JPEG_SEGMENT: usize = 65_533;
 const PNG_XMP_NAME: &[u8] = b"XML:com.adobe.xmp\0";
@@ -27,7 +27,7 @@ fn is_jpeg_exif(segment: &JpegSegment) -> bool {
     segment.marker() == markers::APP1 && segment.contents().starts_with(b"Exif\0\0")
 }
 
-fn is_png_xmp(chunk: &PngChunk) -> bool {
+pub(crate) fn is_png_xmp(chunk: &PngChunk) -> bool {
     &chunk.kind() == b"iTXt" && chunk.contents().starts_with(PNG_XMP_NAME)
 }
 
@@ -44,12 +44,42 @@ fn png_itxt_text(contents: &[u8]) -> Option<Vec<u8>> {
     if *flag == 0 {
         return Some(text.to_vec());
     }
+    unpacked(text)
+}
+
+fn unpacked(text: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     flate2::read::ZlibDecoder::new(text)
         .take(MOST_XMP + 1)
         .read_to_end(&mut out)
         .ok()?;
     (out.len() as u64 <= MOST_XMP).then_some(out)
+}
+
+/// The text of any of a PNG's three kinds of text.
+pub(crate) fn png_text(kind: [u8; 4], contents: &[u8]) -> Option<Vec<u8>> {
+    let rest = &contents[contents.iter().position(|byte| *byte == 0)? + 1..];
+    match &kind {
+        b"tEXt" => Some(rest.to_vec()),
+        b"zTXt" => unpacked(rest.strip_prefix(b"\0")?),
+        _ => png_itxt_text(contents),
+    }
+}
+
+/// The contents of a text of this kind. ASCII only.
+pub(crate) fn png_text_contents(kind: [u8; 4], keyword: &str, text: &[u8]) -> Vec<u8> {
+    let name = keyword.as_bytes();
+    match &kind {
+        b"tEXt" => [name, b"\0", text].concat(),
+        b"zTXt" => {
+            let start = [name, b"\0\0"].concat();
+            let mut out = flate2::write::ZlibEncoder::new(start, flate2::Compression::default());
+            // Writing to memory cannot fail.
+            let _ = out.write_all(text);
+            out.finish().unwrap_or_default()
+        }
+        _ => [name, &[0; 5], text].concat(),
+    }
 }
 
 /// A JPEG, PNG or WebP file taken apart, to read or change its notes.
@@ -141,12 +171,15 @@ pub(crate) fn further_on(image: &DynImage) -> Result<Vec<u8>, ()> {
         .iter()
         .filter(|s| s.marker() == markers::APP1)
     {
-        if let Some(part) = segment.contents().strip_prefix(JPEG_MORE_XMP) {
-            if part.len() <= 40 || parts.len() >= 4096 {
-                return Err(());
-            }
-            parts.push(part);
-        }
+        parts.extend(segment.contents().strip_prefix(JPEG_MORE_XMP));
+    }
+    joined(parts)
+}
+
+/// The packet these parts make, each with the number and the places of all.
+pub(crate) fn joined(mut parts: Vec<&[u8]>) -> Result<Vec<u8>, ()> {
+    if parts.len() > 4096 || parts.iter().any(|part| part.len() <= 40) {
+        return Err(());
     }
     let Some(&first) = parts.first() else {
         return Ok(Vec::new());
@@ -300,18 +333,23 @@ fn mark_webp(webp: &mut WebP) -> Option<()> {
 
 /// The packet of a photo for a picture made from it: upright now, and
 /// without the small preview some programs keep, which shows the photo as
-/// it was, with what has been cropped away or covered. `None` when it cannot
+/// it was, with what has been cropped away or covered. Empty when it cannot
 /// be read, so cannot be told free of one.
-pub(crate) fn for_edited(mut packet: Vec<u8>) -> Option<Vec<u8>> {
+pub(crate) fn for_edited(mut packet: Vec<u8>) -> Vec<u8> {
     const XMP_NS: &str = "http://ns.adobe.com/xap/1.0/";
     reset_orientation(&mut packet);
-    let text = std::str::from_utf8(&packet).ok()?;
-    if !text.contains("Thumbnails") {
-        return Some(packet);
+    match std::str::from_utf8(&packet) {
+        Ok(text) if text.contains("Thumbnails") => {
+            let text = text.trim_end_matches('\0');
+            crate::metadata::remove_properties(text, |namespace, name| {
+                namespace == Some(XMP_NS) && name == "Thumbnails"
+            })
+            .unwrap_or_default()
+            .into()
+        }
+        Ok(_) => packet,
+        Err(_) => Vec::new(),
     }
-    let text = text.trim_end_matches('\0');
-    crate::metadata::remove_properties(text, XMP_NS, |name| name == "Thumbnails")
-        .map(String::into_bytes)
 }
 
 /// Edit only TIFF properties. Some cameras omit namespace declarations.
@@ -361,7 +399,7 @@ fn reset_orientation(packet: &mut [u8]) {
 #[test]
 fn only_orientation_properties_are_reset() {
     let xml = r#"<r xmlns:t="http://ns.adobe.com/tiff/1.0/" t:Orientation = '6'><t:Orientation> 8 </t:Orientation><d>tiff:Orientation="7"</d></r>"#;
-    let result = String::from_utf8(for_edited(xml.as_bytes().to_vec()).unwrap()).unwrap();
+    let result = String::from_utf8(for_edited(xml.as_bytes().to_vec())).unwrap();
     assert_eq!(result, xml.replace("'6'", "'1'").replace(" 8 ", " 1 "));
 }
 

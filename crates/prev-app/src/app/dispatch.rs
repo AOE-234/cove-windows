@@ -246,6 +246,10 @@ impl Prev {
                 }
                 Task::none()
             }
+            Message::FolderAhead(ticket, read) => {
+                self.on_folder_ahead(ticket, read);
+                Task::none()
+            }
             Message::FolderPicture(doc, path, result) => {
                 if let Some(f) = self.document_mut(doc).and_then(Document::folder_mut)
                     && f.loading.remove(&path) == Some(true)
@@ -459,10 +463,7 @@ impl Prev {
             }
             Message::Image(id, image_window::Message::Share) => {
                 self.dismiss_reading_menu(id);
-                match self.images_mut(id).and_then(ImageWindow::prepare_share) {
-                    Some(task) => task.map(move |message| Message::Image(id, message)),
-                    None => self.non_pdf_share_menu(id),
-                }
+                self.share_photo(id)
             }
             Message::Image(id, image_window::Message::SharePrepared(origin, result)) => {
                 let Some((window, _)) = self.locate(id) else {
@@ -489,6 +490,8 @@ impl Prev {
                         }
                     } else if images.has_unsaved_metadata() {
                         images.show_unsaved_metadata_notice();
+                    } else if images.share_lacks_changes(origin) {
+                        return self.share_photo(id);
                     }
                 }
                 Task::none()

@@ -1,6 +1,7 @@
 //! Image decoding, editing, metadata and export.
 
 pub mod decode;
+mod details;
 pub mod edit;
 pub mod encode;
 pub mod exif_edit;

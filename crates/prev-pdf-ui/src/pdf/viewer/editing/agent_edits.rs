@@ -172,6 +172,12 @@ impl PdfViewer {
             EditMessage::Undo | EditMessage::Redo => {
                 let redo = matches!(message, EditMessage::Redo);
                 if !self.undo_state().available(redo) {
+                    let typing = self.edit.text.is_some() || self.edit.typing_field();
+                    if self.page_changes_in_flight > 0 && !typing {
+                        let early = &mut self.edit.pressed_early;
+                        // Undo and Redo, one after the other, change nothing.
+                        *early = early.is_none_or(|first| first == redo).then_some(redo);
+                    }
                     return Task::none();
                 }
                 if let Some(edit) = &mut self.edit.text {
@@ -316,9 +322,20 @@ impl PdfViewer {
             EditMessage::ToggleField => self.toggle_field(),
             EditMessage::CommitField => self.commit_field(),
             EditMessage::Choose(value) => self.choose_field(value),
-            EditMessage::PlaceStamp { image, subject } => {
+            EditMessage::PlaceStamp {
+                image,
+                subject,
+                width,
+            } => {
                 let page = self.current.min(self.page_count().saturating_sub(1));
-                self.place_stamp(page, image, subject, String::new(), SIGNATURE_WIDTH, None)
+                self.place_stamp(
+                    page,
+                    image,
+                    subject,
+                    String::new(),
+                    width.unwrap_or(SIGNATURE_WIDTH),
+                    None,
+                )
             }
             EditMessage::PasteImage(image, at) => self.paste_image(image, at),
             EditMessage::PasteText(text, at) => self.paste_text(text, at),

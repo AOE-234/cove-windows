@@ -51,9 +51,12 @@ fn png(width: u32, height: u32, kind: u8, interlaced: bool, rows: &[u8]) -> Vec<
 /// A one-sample TIFF whose only picture data is a few zeros.
 fn tiff(tags: &[(u16, u32)]) -> Vec<u8> {
     let mut tags = tags.to_vec();
-    let data = 8 + 2 + 12 * (tags.len() as u32 + 2) + 4;
-    tags.extend([(259, 32773), (277, 1)]); // runs of the same byte, one sample
+    tags.push((277, 1)); // one sample
+    if !tags.iter().any(|(tag, _)| *tag == 259) {
+        tags.push((259, 32773)); // runs of the same byte
+    }
     tags.sort_unstable();
+    let data = 8 + 2 + 12 * tags.len() as u32 + 4;
     let mut out = b"II*\0\x08\0\0\0".to_vec();
     out.extend((tags.len() as u16).to_le_bytes());
     for (tag, value) in tags {
@@ -167,6 +170,25 @@ fn a_tiff_whose_samples_grow_is_measured_again() {
     // Only opened. Drawing it with the old code would read outside the row.
     let refused = Image::from_bytes(&file).unwrap_err().to_string();
     assert!(refused.contains("too large"), "{refused}");
+}
+
+/// The readers for two ways of packing that only old TIFFs know are gone.
+#[test]
+fn a_tiff_packed_as_only_old_scanners_did_is_refused() {
+    for (packed, bits) in [(32809, 4), (34676, 16), (34677, 8)] {
+        let file = tiff(&[
+            (256, 8),
+            (257, 1),
+            (258, bits),
+            (259, packed),
+            (262, 1),
+            (273, 8),
+            (278, 1),
+            (279, 8),
+        ]);
+        let refused = decoded(&file).unwrap_err().to_string();
+        assert!(refused.contains("unknown TIFF compression"), "{refused}");
+    }
 }
 
 fn jpeg_2000_with_an_unlisted_part() -> Vec<u8> {

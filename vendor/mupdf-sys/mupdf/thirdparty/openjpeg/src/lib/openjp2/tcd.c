@@ -39,6 +39,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <smmintrin.h>
 #include "opj_includes.h"
 
 #include "opj_common.h"
@@ -2254,6 +2255,16 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
         } else {
             for (j = 0; j < l_height; ++j) {
                 i = 0;
+                /* The same for four samples. Past 2^31 a sample is l_max, and
+                 * a conversion that has no result gives INT_MIN, as below. */
+                for (; l_tccp->m_dc_level_shift >= 0 && i + 4 <= l_width; i += 4) {
+                    __m128 l_f = _mm_min_ps(_mm_set1_ps(2147483520.0f), _mm_loadu_ps((const OPJ_FLOAT32 *) l_current_ptr));
+                    __m128i l_v = _mm_min_epi32(_mm_cvtps_epi32(l_f), _mm_set1_epi32(INT_MAX - l_tccp->m_dc_level_shift));
+                    l_v = _mm_add_epi32(l_v, _mm_set1_epi32(l_tccp->m_dc_level_shift));
+                    l_v = _mm_min_epi32(_mm_max_epi32(l_v, _mm_set1_epi32(l_min)), _mm_set1_epi32(l_max));
+                    _mm_storeu_si128((__m128i *) l_current_ptr, l_v);
+                    l_current_ptr += 4;
+                }
                 for (; i < l_width; ++i) {
                     OPJ_FLOAT32 l_value = *((OPJ_FLOAT32 *) l_current_ptr);
                     if (l_value > (OPJ_FLOAT32)INT_MAX) {

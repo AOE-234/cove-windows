@@ -251,7 +251,7 @@ pub enum Message {
     Tips(bool),
     MoreTips(bool),
     CopyImage,
-    Copied(Copying, Result<Arc<[u8]>, String>),
+    Copied(Copying, Result<crate::paste::FigureData, String>),
     CopySvg,
     DragTitle,
     TrashCurrent,

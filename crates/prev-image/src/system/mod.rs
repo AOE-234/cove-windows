@@ -365,7 +365,9 @@ pub fn encode_heic(frame: &Frame, original: Option<Vec<u8>>) -> Result<Vec<u8>, 
     if let Some(exif) = &mut exif {
         crate::exif_edit::set_size(exif, frame.width, frame.height);
     }
-    let xmp = xmp.and_then(crate::xmp::for_edited);
+    let xmp = xmp
+        .map(crate::xmp::for_edited)
+        .filter(|packet| !packet.is_empty());
     prev_heif::encode(
         (frame.width, frame.height),
         &frame.pixels,

@@ -708,6 +708,10 @@ cmsInterpParams*                         _cmsComputeInterpParamsEx(cmsContext Co
 CMSCHECKPOINT void             CMSEXPORT _cmsFreeInterpParams(cmsContext ContextID, cmsInterpParams* p);
 cmsBool                                  _cmsSetInterpolationRoutine(cmsContext ContextID, cmsInterpParams* p);
 
+/* Cove: transforms whole rows of 8-bit pixels, if eval is plain interpolation from three or four inputs to three. */
+cmsBool                                  _cmsTransformRows8(_cmsPipelineEval16Fn eval, const void* data, cmsUInt32Number inputs, cmsBool premultiplied,
+                                                            const void* in, void* out, cmsUInt32Number pixels, cmsUInt32Number lines, const cmsStride* stride);
+
 // Curves ----------------------------------------------------------------------------------------------------------------
 
 // This struct holds information about a segment, plus a pointer to the function that implements the evaluation.
@@ -990,6 +994,10 @@ cmsBool   _cmsBuildRGB2XYZtransferMatrix(cmsContext ContextID, cmsMAT3* r, const
 void _cmsFindFormatter(_cmsTRANSFORM* p, cmsUInt32Number InputFormat, cmsUInt32Number OutputFormat, cmsUInt32Number flags);
 
 cmsUInt32Number _cmsAdjustReferenceCount(cmsUInt32Number *rc, int delta);
+
+/* Cove: the sampler can run on several threads at once. */
+#define SAMPLER_PARALLEL 0x02000000
+#define SAMPLES_AT_ONCE 256
 
 // thread-safe gettime
 cmsBool _cmsGetTime(struct tm* ptr_time);

@@ -1034,9 +1034,20 @@ fn the_page_beside_a_short_note_is_free() {
     assert_eq!(mark.contents, "Hi");
 }
 
+/// Waits until a box held by the pointer would follow it, which it does once
+/// the page without it is drawn. So these tests do not notice that a box not
+/// yet chosen, or just moved, starts late on a slow Mac.
+fn follow(app: &mut AppHarness) {
+    wait_for(app, |app| {
+        let lift = app.viewer().edit.lift.as_ref();
+        lift.is_none_or(|lift| lift.images.is_some())
+    });
+}
+
 /// The first and last rows of the words in the window, in its pixels. The
 /// caret is too thin to count.
 fn word_rows(app: &mut AppHarness) -> (usize, usize) {
+    follow(app);
     finish_sharp(app);
     let frame = outline(app);
     let (w, _, pixels) = render_app_rgba(app, cove_theme(false));
@@ -1275,7 +1286,7 @@ fn drag_out_and_back(on: Sheet, words: &str, edge: (i8, i8), typed: bool, let_go
     move_pointer(&mut app, from);
     let mut held = on_page(&mut app, from);
     app.mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
-    finish(&mut app);
+    follow(&mut app);
     glide(&mut app, from, outside - towards * 41.);
     leave(&mut app);
     move_pointer(&mut app, outside);
@@ -1292,7 +1303,7 @@ fn drag_out_and_back(on: Sheet, words: &str, edge: (i8, i8), typed: bool, let_go
         move_pointer(&mut app, last);
         held = on_page(&mut app, last);
         app.mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
-        finish(&mut app);
+        follow(&mut app);
     }
     glide(&mut app, last, back);
     let to = on_page(&mut app, back);

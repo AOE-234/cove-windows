@@ -18,6 +18,7 @@ use crate::dnd::{Action, Drag, DragEvent, DragPayloadInfo, URI_LIST_MIME};
 
 const TEXT_MIME: &str = crate::paste::TEXT_TYPE;
 const PAGES_MIME: &str = crate::paste::PAGES_TYPE;
+const PLAIN_PICTURE: &str = crate::paste::PLAIN_PICTURE;
 const PDF_MIME: &str = "application/pdf";
 /// A file with no path, as a mail program or browser drags one: its name,
 /// then what is in it.
@@ -313,10 +314,8 @@ fn forms(data: &[(String, Vec<u8>)]) -> Vec<(clipboard::Format, Vec<u8>)> {
             }
             "image/png" => {
                 add(format("PNG"), bytes.clone());
-                if let Some(bitmap) = crate::paste::decode(bytes, prev_image::ImageFormat::Png) {
-                    add(PICTURE, crate::paste::dib(&bitmap));
-                }
             }
+            PLAIN_PICTURE => add(PICTURE, bytes.clone()),
             PDF_MIME => add(format("Portable Document Format"), bytes.clone()),
             PAGES_MIME => add(format(PAGES_MIME), bytes.clone()),
             TEXT_MIME => {
@@ -482,6 +481,7 @@ mod tests {
         let png = crate::drag::png(&bitmap).unwrap();
         let forms = forms(&[
             ("image/png".into(), png),
+            (PLAIN_PICTURE.into(), crate::paste::dib(&bitmap)),
             (TEXT_MIME.into(), b"caption".to_vec()),
         ]);
         let kinds: Vec<_> = forms.iter().map(|(kind, _)| *kind).collect();

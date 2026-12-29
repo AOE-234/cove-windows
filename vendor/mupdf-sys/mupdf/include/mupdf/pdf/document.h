@@ -52,8 +52,6 @@ typedef struct
 	int64_t i;
 	float f;
 	char *scratch;
-	/* Cove: where the last number is written, until something else is read. */
-	const char *number;
 	char buffer[PDF_LEXBUF_SMALL];
 } pdf_lexbuf;
 

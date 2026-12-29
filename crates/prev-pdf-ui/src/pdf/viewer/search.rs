@@ -1,5 +1,19 @@
 use super::*;
 
+/// The place of the page's words among those Find read last.
+fn kept_reading(last: &LastRead, display: &Arc<dyn PageDisplay>) -> Arc<PageRead> {
+    let mut last = last
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(kept) = last.iter().find(|kept| Arc::ptr_eq(&kept.0, display)) {
+        return kept.clone();
+    }
+    last.truncate(crate::pdf::ocr::MOST_AT_ONCE - 1);
+    let kept = Arc::new((display.clone(), Default::default()));
+    last.push_front(Arc::clone(&kept));
+    kept
+}
+
 impl PdfViewer {
     pub(super) fn start_search(&mut self, query: String, select_first: bool) -> Task<PdfMessage> {
         self.restart_search(query, select_first, None)
@@ -311,13 +325,14 @@ impl PdfViewer {
             .name("prev-pdf-search-ocr".into())
             .spawn(move || {
                 let cancelled = || ticket.is_cancelled() || alive.is_cancelled();
-                for (i, page) in candidates.into_iter().enumerate() {
+                // Every candidate reports one outcome: its words, that it
+                // needed no reading, or that reading it failed.
+                let read = |i: usize| {
+                    let page = candidates[i];
                     if cancelled() {
-                        break;
+                        return None;
                     }
-                    // Every candidate reports one outcome: its words, that it
-                    // needed no reading, or that reading it failed.
-                    let read = || {
+                    let words = || {
                         let display = prev_pdf::worker::flatten(iced::futures::executor::block_on(
                             handle.display(page),
                         ))
@@ -327,21 +342,20 @@ impl PdfViewer {
                         if !scan && !native.has_unreadable() {
                             return Ok(None);
                         }
+                        let kept = kept_reading(&last_read, &display);
                         let recognised = {
-                            let mut last = last_read
+                            let mut text = kept
+                                .1
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                             if cancelled() {
                                 return Ok(None);
                             }
-                            match &*last {
-                                Some((of, text)) if Arc::ptr_eq(of, &display) => text.clone(),
-                                _ => {
-                                    let text =
-                                        Arc::new(crate::pdf::ocr::recognize_page(&*display)?);
-                                    *last = Some((display.clone(), text.clone()));
-                                    text
-                                }
+                            match &*text {
+                                Some(text) => text.clone(),
+                                None => text
+                                    .insert(Arc::new(crate::pdf::ocr::recognize_page(&*display)?))
+                                    .clone(),
                             }
                         };
                         let scanned = i + 1;
@@ -368,20 +382,22 @@ impl PdfViewer {
                             }
                         }))
                     };
-                    let words = read();
+                    let words = words();
                     let failed = words.is_err();
-                    let msg = words
-                        .ok()
-                        .flatten()
-                        .unwrap_or(PdfMessage::SearchOcrSkipped {
-                            generation,
-                            page,
-                            failed,
-                        });
-                    if cancelled() || sender.unbounded_send(msg).is_err() {
-                        break;
-                    }
-                }
+                    Some(
+                        words
+                            .ok()
+                            .flatten()
+                            .unwrap_or(PdfMessage::SearchOcrSkipped {
+                                generation,
+                                page,
+                                failed,
+                            }),
+                    )
+                };
+                crate::pdf::ocr::side_by_side(total, read, |message| {
+                    !cancelled() && sender.unbounded_send(message).is_ok()
+                });
                 let _ = sender.unbounded_send(PdfMessage::SearchOcrFinished(generation));
             });
         if worker.is_err() {

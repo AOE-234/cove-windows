@@ -8,4 +8,6 @@
 #![allow(non_snake_case)]
 #![allow(clippy::all)]
 
+mod flate;
+
 include!(concat!(env!("OUT_DIR"), "/bindings.rs"));

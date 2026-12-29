@@ -22,7 +22,6 @@
 
 #include "mupdf/fitz.h"
 #include "pdf-annot-imp.h"
-#include "pdf-cove.h"
 #include "pdf-imp.h"
 
 /* Cove: the contents, marks and form boxes of one page share what they may take. */

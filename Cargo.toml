@@ -75,16 +75,9 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
-# Favor size where nobody waits. What draws a page or a picture, and what lays
-# out a window again on every change (prev-chrome, scramble-ui, iced_core,
-# iced_widget), stays at the release default: for size, a window with a long
-# folder list took 1.5 to 1.8 times as long to lay out (Mac, 22 Dec 2026).
-[profile.release.package.prev-app]
-opt-level = "z"
-
-[profile.release.package.prev-markdown]
-opt-level = "z"
-
+# Favor size in support libraries. Keep PDF, image and GPU rendering paths, and
+# the interface libraries that run on every frame, key or scroll, at the release
+# default: a long note scrolls and types about 40% quicker for 3 MB (29 Dec 2026).
 [profile.release.package.prev-store]
 opt-level = "z"
 
@@ -100,7 +93,10 @@ opt-level = "z"
 [profile.release.package.latex-rust]
 opt-level = "z"
 
-[profile.release.package.winit]
+[profile.release.package.rmcp]
+opt-level = "z"
+
+[profile.release.package.tokio]
 opt-level = "z"
 
 [profile.release.package.muda]
@@ -110,9 +106,6 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.regex-syntax]
-opt-level = "z"
-
-[profile.release.package.pulldown-cmark]
 opt-level = "z"
 
 [profile.release.package.toml]
@@ -128,18 +121,6 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.aho-corasick]
-opt-level = "z"
-
-[profile.release.package.i18n-embed]
-opt-level = "z"
-
-[profile.release.package.fluent-bundle]
-opt-level = "z"
-
-[profile.release.package.iced_winit]
-opt-level = "z"
-
-[profile.release.package.iced_runtime]
 opt-level = "z"
 
 [profile.release.package.iced_program]
@@ -165,6 +146,8 @@ resvg = { path = "vendor/resvg" }
 simplecss = { path = "vendor/simplecss" }
 # Text that changes direction at a hidden separator, and endless syllables.
 cosmic-text = { path = "vendor/cosmic-text" }
+# The letters of a picture go to the graphics card together.
+cryoglyph = { path = "vendor/cryoglyph" }
 # Dropped files, pointers and the keyboard layout in use; see vendor/PATCHES.md.
 winit = { path = "vendor/winit" }
 # Windows' graphics card ready sooner; see vendor/PATCHES.md.

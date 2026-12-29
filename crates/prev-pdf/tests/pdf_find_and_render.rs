@@ -9,6 +9,8 @@ mod random;
 mod crowded_pages;
 #[path = "pdf_find_and_render/find_visible_text.rs"]
 mod find_visible_text;
+#[path = "pdf_find_and_render/forms_and_clips.rs"]
+mod forms_and_clips;
 #[path = "pdf_find_and_render/large_file.rs"]
 mod large_file;
 #[path = "pdf_find_and_render/many_threads.rs"]
@@ -17,6 +19,8 @@ mod many_threads;
 mod mupdf_engine;
 #[path = "pdf_find_and_render/page_features.rs"]
 mod page_features;
+#[path = "pdf_find_and_render/page_tree.rs"]
+mod page_tree;
 #[path = "pdf_find_and_render/patterns.rs"]
 mod patterns;
 #[path = "pdf_find_and_render/render_regression.rs"]
@@ -25,3 +29,5 @@ mod render_regression;
 mod shape_edges;
 #[path = "pdf_find_and_render/store_race.rs"]
 mod store_race;
+#[path = "pdf_find_and_render/tiles.rs"]
+mod tiles;

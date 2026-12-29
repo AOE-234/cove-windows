@@ -32,12 +32,17 @@ runs:
           echo "COVE_HEIF_DIR=$RUNNER_TEMP/heif"
           echo "CARGO_INCREMENTAL=0"
         } >> "$GITHUB_ENV"
+    - name: NASM
+      shell: bash
+      run: |
+        packaging/windows/nasm.zsh "$RUNNER_TEMP/nasm"
+        echo "$RUNNER_TEMP/nasm" >> "$GITHUB_PATH"
     - uses: ./.github/actions/made-before
       id: heif
       if: inputs.photo-libraries != 'anew'
       with:
         what: photo-libraries
-        from: packaging/windows/build-heif.zsh .github/actions/toolchain
+        from: packaging/windows/build-heif.zsh packaging/windows/nasm.zsh .github/actions/toolchain
         into: ${{ runner.temp }}/heif
     - name: Photo libraries
       if: ${{ !steps.heif.outputs.run }}

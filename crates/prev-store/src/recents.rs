@@ -3,18 +3,12 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
-use crate::paths;
+use crate::{list, paths};
 
 /// Maximum number of recent files persisted on disk, matching `recents::KEPT`.
 pub const LIMIT: usize = 50;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Catalog {
-    #[serde(default)]
-    paths: Vec<PathBuf>,
-}
+const KEY: &str = "paths";
 
 /// The list as it is on disk.
 #[derive(Clone, Default)]
@@ -31,14 +25,10 @@ impl Recents {
         Self { path }
     }
 
-    fn read_disk(path: &Path) -> io::Result<Catalog> {
-        let mut catalog: Catalog = crate::read_toml(path)?;
-        let entries = catalog
-            .paths
-            .into_iter()
-            .filter(|p| !p.as_os_str().is_empty());
-        catalog.paths = Self::merge_with_live(entries, []);
-        Ok(catalog)
+    fn read_disk(path: &Path) -> io::Result<(Vec<PathBuf>, list::Rest)> {
+        let (paths, rest) = list::read::<PathBuf>(path, KEY)?;
+        let paths = paths.into_iter().filter(|p| !p.as_os_str().is_empty());
+        Ok((Self::merge_with_live(paths, []), rest))
     }
 
     /// Reads the stored recent paths, newest first.
@@ -47,7 +37,7 @@ impl Recents {
             return Vec::new();
         };
         Self::read_disk(path)
-            .map(|catalog| catalog.paths)
+            .map(|(paths, _)| paths)
             .unwrap_or_default()
     }
 
@@ -64,8 +54,8 @@ impl Recents {
             return Ok(());
         };
         let _lock = crate::catalog_lock(path)?;
-        let paths = Self::noted(Self::read_disk(path)?.paths, paths, previous);
-        crate::write_toml(path, &Catalog { paths })
+        let (old, rest) = Self::read_disk(path)?;
+        list::write(path, KEY, &Self::noted(old, paths, previous), &rest)
     }
 
     fn noted(old: Vec<PathBuf>, paths: Vec<PathBuf>, previous: Option<&Path>) -> Vec<PathBuf> {
@@ -79,9 +69,9 @@ impl Recents {
             return Ok(());
         };
         let _lock = crate::catalog_lock(path)?;
-        let mut catalog = Self::read_disk(path)?;
-        catalog.paths.retain(|entry| entry != file);
-        crate::write_toml(path, &catalog)
+        let (mut paths, rest) = Self::read_disk(path)?;
+        paths.retain(|entry| entry != file);
+        list::write(path, KEY, &paths, &rest)
     }
 
     /// Empties the stored recent list (called when the user confirms Clear Recents).
@@ -90,7 +80,7 @@ impl Recents {
             return Ok(());
         };
         let _lock = crate::catalog_lock(path)?;
-        crate::write_toml(path, &Catalog::default())
+        list::write::<PathBuf>(path, KEY, &[], &list::Rest::default())
     }
 
     /// The files noted since Cove started, newest first, then those kept

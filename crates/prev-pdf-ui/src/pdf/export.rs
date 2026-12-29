@@ -127,7 +127,7 @@ fn rgb(bitmap: &Bitmap) -> Vec<u8> {
 
 /// The most memory the pixels of pages drawn side by side may take.
 const PIXELS_AT_ONCE: usize = 256 << 20;
-/// The most a single page may take.
+/// The most that a page written as a picture of its own may take.
 const LARGEST_PAGE: usize = 1 << 30;
 
 fn page_bytes(page: &Arc<dyn PageDisplay>, dpi: f32) -> usize {
@@ -137,11 +137,15 @@ fn page_bytes(page: &Arc<dyn PageDisplay>, dpi: f32) -> usize {
         .saturating_mul(4)
 }
 
-/// The place in `pages` of the first that is too large to draw at `dpi`.
-pub fn too_large(pages: &[Arc<dyn PageDisplay>], dpi: f32) -> Option<usize> {
-    pages
-        .iter()
-        .position(|page| page_bytes(page, dpi) > LARGEST_PAGE)
+/// Whether `page` is too large for a picture of this `format` at `dpi`.
+pub fn too_large(page: &Arc<dyn PageDisplay>, format: Format, dpi: f32) -> bool {
+    let (width, height) = page_pixels(page.size(), dpi / 72.0);
+    let longest = match format {
+        Format::WebP => 16_384,
+        Format::Jpeg => 65_535,
+        _ => u32::MAX,
+    };
+    width.max(height) > longest || (format != Format::Tiff && page_bytes(page, dpi) > LARGEST_PAGE)
 }
 
 fn threads_per_page(pages: usize) -> usize {
@@ -350,7 +354,7 @@ fn write_picture(
             Format::WebP => image::ImageFormat::WebP,
             _ => image::ImageFormat::Png,
         };
-        // Cove's own picture, whose size `too_large` has allowed already.
+        // Cove's own bytes, of a size it chose: the library's limit is for others.
         let mut reader = image::ImageReader::with_format(std::io::Cursor::new(staged), kind);
         reader.no_limits();
         let picture = reader.decode().map_err(std::io::Error::other)?;
@@ -395,6 +399,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn large_pages_are_drawn_a_few_at_a_time() {
+        let letter: Arc<dyn PageDisplay> = Arc::new(Sized(612., 792.));
+        let tabloid: Arc<dyn PageDisplay> = Arc::new(Sized(792., 1224.));
+        let pages = [letter, tabloid];
+        let dir = tempfile::tempdir().unwrap();
+        for format in [Format::Png, Format::Tiff] {
+            let file = dir.path().join("scan").with_extension(format.extension());
+            let target = atomic::ExportTarget::capture(file);
+            let files = write_images(&target, &pages, format, 600., 90).unwrap();
+            assert!(files.iter().all(|file| file.is_file()));
+        }
+    }
+
+    /// 11,600 pixels square, which is 19.3 inches at 600 dpi.
+    #[test]
+    fn a_large_page_is_published_as_a_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("poster.png");
+        let side = 11_600;
+        let frame = Frame {
+            width: side,
+            height: side,
+            pixels: vec![0; side as usize * side as usize * 4],
+            delay: std::time::Duration::ZERO,
+        };
+        let bytes = encode::encode_page(&frame, SaveFormat::Png, 1).unwrap();
+        write_picture(&path, &bytes, &frame, Format::Png).unwrap();
+        assert!(path.is_file());
+    }
+
+    #[test]
+    fn a_page_no_picture_can_hold_is_known_before_it_is_drawn() {
+        let page = |width, height| Arc::new(Sized(width, height)) as Arc<dyn PageDisplay>;
+        for (page, format, wanted) in [
+            (page(612., 792.), Format::Png, false),
+            (page(1400., 1400.), Format::Jpeg, false),
+            (page(3000., 3000.), Format::Png, true),
+            (page(3000., 3000.), Format::Tiff, false),
+            (page(2000., 700.), Format::Png, false),
+            (page(2000., 700.), Format::WebP, true),
+        ] {
+            assert_eq!(too_large(&page, format, 600.), wanted, "{format:?}");
+        }
+    }
+
     /// A page of this many points that draws only four pixels.
     struct Sized(f32, f32);
 
@@ -408,23 +458,6 @@ mod tests {
         fn shared_text(&self) -> prev_pdf::engine::Result<Arc<prev_pdf::text::TextLayout>> {
             Ok(Arc::default())
         }
-    }
-
-    #[test]
-    fn a_large_page_is_exported_and_one_beyond_measure_is_named() {
-        let letter: Arc<dyn PageDisplay> = Arc::new(Sized(612., 792.));
-        let tabloid: Arc<dyn PageDisplay> = Arc::new(Sized(792., 1224.));
-        let poster: Arc<dyn PageDisplay> = Arc::new(Sized(3000., 3000.));
-        let pages = [letter.clone(), tabloid];
-        assert_eq!(too_large(&pages, 600.), None);
-        let dir = tempfile::tempdir().unwrap();
-        for format in [Format::Png, Format::Tiff] {
-            let file = dir.path().join("scan").with_extension(format.extension());
-            let target = atomic::ExportTarget::capture(file);
-            let files = write_images(&target, &pages, format, 600., 90).unwrap();
-            assert!(files.iter().all(|file| file.is_file()));
-        }
-        assert_eq!(too_large(&[letter, poster], 600.), Some(1));
     }
 
     /// A page that draws this many pixels across, or fails to draw.

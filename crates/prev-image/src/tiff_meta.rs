@@ -127,7 +127,8 @@ pub fn edited_exif(original: &[u8], most: usize) -> Option<Vec<u8>> {
 /// notes only when they are asked for and stand by themselves.
 fn kept(source: &exif::Exif, maker: bool) -> Option<Vec<Field>> {
     let packet = packet(source)
-        .and_then(crate::xmp::for_edited)
+        .map(crate::xmp::for_edited)
+        .filter(|packet| !packet.is_empty())
         .map(|packet| Field {
             tag: Tag(Context::Tiff, XMP),
             ifd_num: In::PRIMARY,

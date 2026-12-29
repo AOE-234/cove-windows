@@ -39,6 +39,7 @@ intermediate results rather than ints.
 
 #include <math.h>
 #include <string.h>
+#include <smmintrin.h>
 #include <assert.h>
 #include <limits.h>
 
@@ -609,253 +610,171 @@ scale_row_to_temp(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_REST
 }
 
 
-static void
-scale_row_to_temp1(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights)
+/* Cove: scale_row_to_temp keeps bits 8 to 15 of 128 + sum(sample * weight), so
+ * sums that wrap around at 16 bits give the very same bytes, whatever the
+ * weights. These add up to eight samples at a time.
+ *
+ * The weights of the columns are laid out again for that: one for each sample,
+ * with a gap for the fourth of three, and as many for every output pixel, with
+ * zeros at the end, or at the start where the row would end too soon. */
+typedef struct
+{
+	int len; /* source pixels to an output pixel */
+	int *start; /* first source pixel of each output pixel */
+	int16_t *weight;
+} sse_columns;
+
+#define SAMPLES(n) ((n) == 3 ? 4 : (n))
+
+static int
+new_sse_columns(fz_context *ctx, sse_columns *cols, const fz_weights *weights, int src_w)
 {
 	const int *contrib = &weights->index[weights->index[0]];
-	int len, i;
-	const unsigned char *min;
+	int i, k, c, longest = 0, samples = SAMPLES(weights->n), at_once = 8 / samples;
+	size_t size;
 
-	assert(weights->n == 1);
-	if (weights->flip)
+	cols->start = NULL;
+	if (weights->n > 4)
+		return 0;
+	for (i = 0; i < weights->count; i++)
 	{
-		dst += weights->count;
-		for (i=weights->count; i > 0; i--)
-		{
-			int val = 128;
-			min = &src[*contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				val += *min++ * *contrib++;
-			}
-			*--dst = (unsigned char)(val>>8);
-		}
+		longest = fz_maxi(longest, contrib[1]);
+		contrib += 2 + contrib[1];
 	}
-	else
+	cols->len = (longest + at_once - 1) / at_once * at_once;
+	if (cols->len == 0 || cols->len > src_w)
+		return 0;
+
+	size = cols->len * (size_t)samples;
+	cols->start = fz_malloc_no_throw(ctx, weights->count * (sizeof(int) + size * sizeof(int16_t)));
+	if (!cols->start)
+		return 0;
+	cols->weight = (int16_t *)(cols->start + weights->count);
+	memset(cols->weight, 0, weights->count * size * sizeof(int16_t));
+
+	contrib = &weights->index[weights->index[0]];
+	for (i = 0; i < weights->count; i++)
 	{
-		for (i=weights->count; i > 0; i--)
+		int min = *contrib++;
+		int len = *contrib++;
+		int start = fz_mini(min, src_w - cols->len);
+		int16_t *weight = &cols->weight[i * size + (min - start) * samples];
+		cols->start[i] = start;
+		for (k = 0; k < len; k++, contrib++)
+			for (c = 0; c < samples; c++)
+				*weight++ = (int16_t)*contrib;
+	}
+	return 1;
+}
+
+static fz_forceinline void
+scale_columns(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const sse_columns *cols, int count, int n, int flip, int src_w)
+{
+	const __m128i three = _mm_setr_epi8(0, -1, 1, -1, 2, -1, -1, -1, 3, -1, 4, -1, 5, -1, -1, -1);
+	const __m128i *w = (const __m128i *)cols->weight;
+	int step = flip ? -n : n;
+	int i, k;
+
+	if (flip)
+		dst += (count - 1) * (size_t)n;
+	for (i = 0; i < count; i++, dst += step)
+	{
+		const unsigned char *s = src + cols->start[i] * (size_t)n;
+		int inside = cols->start[i] + cols->len < src_w;
+		__m128i sum = _mm_setzero_si128();
+		uint32_t four;
+
+		for (k = 0; k < cols->len; k += 8 / SAMPLES(n), s += 8 / SAMPLES(n) * n, w++)
 		{
-			int val = 128;
-			min = &src[*contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				val += *min++ * *contrib++;
-			}
-			*dst++ = (unsigned char)(val>>8);
+			__m128i some;
+			if (n == 3 && !inside) /* two pixels, and no byte after them */
+				some = _mm_insert_epi16(_mm_loadu_si32(s), s[4] | s[5] << 8, 2);
+			else
+				some = _mm_loadu_si64(s);
+			some = n == 3 ? _mm_shuffle_epi8(some, three) : _mm_cvtepu8_epi16(some);
+			if (n == 1)
+				sum = _mm_add_epi32(sum, _mm_madd_epi16(some, _mm_loadu_si128(w)));
+			else
+				sum = _mm_add_epi16(sum, _mm_mullo_epi16(some, _mm_loadu_si128(w)));
 		}
+		if (n == 1)
+		{
+			sum = _mm_add_epi32(sum, _mm_unpackhi_epi64(sum, sum));
+			sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, 1));
+			*dst = (128 + _mm_cvtsi128_si32(sum)) >> 8;
+			continue;
+		}
+		sum = _mm_add_epi16(sum, _mm_unpackhi_epi64(sum, sum));
+		if (n == 2)
+			sum = _mm_add_epi16(sum, _mm_shuffle_epi32(sum, 1));
+		sum = _mm_srli_epi16(_mm_add_epi16(sum, _mm_set1_epi16(128)), 8);
+		four = _mm_cvtsi128_si32(_mm_packus_epi16(sum, sum));
+		memcpy(dst, &four, n);
 	}
 }
 
 static void
-scale_row_to_temp2(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights)
+scale_row_to_temp_sse(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const sse_columns *cols, int count, int n, int flip, int src_w)
 {
-	const int *contrib = &weights->index[weights->index[0]];
-	int len, i;
-	const unsigned char *min;
-
-	assert(weights->n == 2);
-	if (weights->flip)
+	switch (n)
 	{
-		dst += 2*weights->count;
-		for (i=weights->count; i > 0; i--)
-		{
-			int c1 = 128;
-			int c2 = 128;
-			min = &src[2 * *contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				c1 += *min++ * *contrib;
-				c2 += *min++ * *contrib++;
-			}
-			*--dst = (unsigned char)(c2>>8);
-			*--dst = (unsigned char)(c1>>8);
-		}
-	}
-	else
-	{
-		for (i=weights->count; i > 0; i--)
-		{
-			int c1 = 128;
-			int c2 = 128;
-			min = &src[2 * *contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				c1 += *min++ * *contrib;
-				c2 += *min++ * *contrib++;
-			}
-			*dst++ = (unsigned char)(c1>>8);
-			*dst++ = (unsigned char)(c2>>8);
-		}
-	}
-}
-
-static void
-scale_row_to_temp3(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights)
-{
-	const int *contrib = &weights->index[weights->index[0]];
-	int len, i;
-	const unsigned char *min;
-
-	assert(weights->n == 3);
-	if (weights->flip)
-	{
-		dst += 3*weights->count;
-		for (i=weights->count; i > 0; i--)
-		{
-			int c1 = 128;
-			int c2 = 128;
-			int c3 = 128;
-			min = &src[3 * *contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				int c = *contrib++;
-				c1 += *min++ * c;
-				c2 += *min++ * c;
-				c3 += *min++ * c;
-			}
-			*--dst = (unsigned char)(c3>>8);
-			*--dst = (unsigned char)(c2>>8);
-			*--dst = (unsigned char)(c1>>8);
-		}
-	}
-	else
-	{
-		for (i=weights->count; i > 0; i--)
-		{
-			int c1 = 128;
-			int c2 = 128;
-			int c3 = 128;
-			min = &src[3 * *contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				int c = *contrib++;
-				c1 += *min++ * c;
-				c2 += *min++ * c;
-				c3 += *min++ * c;
-			}
-			*dst++ = (unsigned char)(c1>>8);
-			*dst++ = (unsigned char)(c2>>8);
-			*dst++ = (unsigned char)(c3>>8);
-		}
-	}
-}
-
-static void
-scale_row_to_temp4(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights)
-{
-	const int *contrib = &weights->index[weights->index[0]];
-	int len, i;
-	const unsigned char *min;
-
-	assert(weights->n == 4);
-	if (weights->flip)
-	{
-		dst += 4*weights->count;
-		for (i=weights->count; i > 0; i--)
-		{
-			int r = 128;
-			int g = 128;
-			int b = 128;
-			int a = 128;
-			min = &src[4 * *contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				r += *min++ * *contrib;
-				g += *min++ * *contrib;
-				b += *min++ * *contrib;
-				a += *min++ * *contrib++;
-			}
-			*--dst = (unsigned char)(a>>8);
-			*--dst = (unsigned char)(b>>8);
-			*--dst = (unsigned char)(g>>8);
-			*--dst = (unsigned char)(r>>8);
-		}
-	}
-	else
-	{
-		for (i=weights->count; i > 0; i--)
-		{
-			int r = 128;
-			int g = 128;
-			int b = 128;
-			int a = 128;
-			min = &src[4 * *contrib++];
-			len = *contrib++;
-			while (len-- > 0)
-			{
-				r += *min++ * *contrib;
-				g += *min++ * *contrib;
-				b += *min++ * *contrib;
-				a += *min++ * *contrib++;
-			}
-			*dst++ = (unsigned char)(r>>8);
-			*dst++ = (unsigned char)(g>>8);
-			*dst++ = (unsigned char)(b>>8);
-			*dst++ = (unsigned char)(a>>8);
-		}
+	case 1: scale_columns(dst, src, cols, count, 1, flip, src_w); break;
+	case 2: scale_columns(dst, src, cols, count, 2, flip, src_w); break;
+	case 3: scale_columns(dst, src, cols, count, 3, flip, src_w); break;
+	case 4: scale_columns(dst, src, cols, count, 4, flip, src_w); break;
 	}
 }
 
 static void
 scale_row_from_temp(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights, int w, int n, int row)
 {
-	const int *contrib = &weights->index[weights->index[row]];
-	int len, x;
-	int width = w * n;
+	const int *contrib = &weights->index[weights->index[row]] + 1; /* Skip min */
+	const __m128i zero = _mm_setzero_si128();
+	int len = *contrib++;
+	size_t x = 0, width = (size_t)w * n;
+	int k;
 
-	contrib++; /* Skip min */
-	len = *contrib++;
-	for (x=width; x > 0; x--)
+	for (; x + 32 <= width; x += 32)
 	{
-		const unsigned char *min = src;
-		int val = 128;
-		int len2 = len;
-		const int *contrib2 = contrib;
-
-		while (len2-- > 0)
+		const unsigned char *s = src + x;
+		__m128i a = _mm_set1_epi16(128), b = a, c = a, d = a;
+		for (k = 0; k < len; k++, s += width)
 		{
-			val += *min * *contrib2++;
-			min += width;
+			__m128i p, q, by = _mm_set1_epi16((int16_t)contrib[k]);
+			if (contrib[k] == 0)
+				continue;
+			p = _mm_loadu_si128((const __m128i *)s);
+			q = _mm_loadu_si128((const __m128i *)(s + 16));
+			a = _mm_add_epi16(a, _mm_mullo_epi16(_mm_unpacklo_epi8(p, zero), by));
+			b = _mm_add_epi16(b, _mm_mullo_epi16(_mm_unpackhi_epi8(p, zero), by));
+			c = _mm_add_epi16(c, _mm_mullo_epi16(_mm_unpacklo_epi8(q, zero), by));
+			d = _mm_add_epi16(d, _mm_mullo_epi16(_mm_unpackhi_epi8(q, zero), by));
 		}
-		*dst++ = (unsigned char)(val>>8);
-		src++;
+		_mm_storeu_si128((__m128i *)(dst + x), _mm_packus_epi16(_mm_srli_epi16(a, 8), _mm_srli_epi16(b, 8)));
+		_mm_storeu_si128((__m128i *)(dst + x + 16), _mm_packus_epi16(_mm_srli_epi16(c, 8), _mm_srli_epi16(d, 8)));
+	}
+	for (; x < width; x++)
+	{
+		int val = 128;
+		for (k = 0; k < len; k++)
+			val += src[x + k * width] * contrib[k];
+		dst[x] = (unsigned char)(val>>8);
 	}
 }
 
 static void
 scale_row_from_temp_alpha(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights, int w, int n, int row)
 {
-	const int *contrib = &weights->index[weights->index[row]];
-	int len, x;
-	int width = w * n;
+	/* Cove: the samples go to the end of the row, then forwards into place
+	 * with the alpha between them. */
+	const unsigned char *s = dst + w;
+	int x, k;
 
-	contrib++; /* Skip min */
-	len = *contrib++;
-	for (x=w; x > 0; x--)
+	scale_row_from_temp(dst + w, src, weights, w, n, row);
+	for (x = 0; x < w; x++)
 	{
-		int nn;
-		for (nn = n; nn > 0; nn--)
-		{
-			const unsigned char *min = src;
-			int val = 128;
-			int len2 = len;
-			const int *contrib2 = contrib;
-
-			while (len2-- > 0)
-			{
-				val += *min * *contrib2++;
-				min += width;
-			}
-			*dst++ = (unsigned char)(val>>8);
-			src++;
-		}
+		for (k = 0; k < n; k++)
+			*dst++ = *s++;
 		*dst++ = 255;
 	}
 }
@@ -1360,9 +1279,9 @@ scale_rows(fz_context *ctx, const fz_pixmap *src, float x, float y, float w, flo
 	}
 	else
 	{
-		void (*row_scale_in)(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights);
 		void (*row_scale_out)(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights, int w, int n, int row);
-
+		sse_columns cols;
+		int simd;
 
 		temp_span = contrib_cols->count * src->n;
 		temp_rows = contrib_rows->max_len;
@@ -1381,24 +1300,7 @@ scale_rows(fz_context *ctx, const fz_pixmap *src, float x, float y, float w, flo
 				fz_free(ctx, contrib_rows);
 			fz_rethrow(ctx);
 		}
-		switch (src->n)
-		{
-		default:
-			row_scale_in = scale_row_to_temp;
-			break;
-		case 1: /* Image mask case or Greyscale case */
-			row_scale_in = scale_row_to_temp1;
-			break;
-		case 2: /* Greyscale with alpha case */
-			row_scale_in = scale_row_to_temp2;
-			break;
-		case 3: /* RGB case */
-			row_scale_in = scale_row_to_temp3;
-			break;
-		case 4: /* RGBA or CMYK case */
-			row_scale_in = scale_row_to_temp4;
-			break;
-		}
+		simd = new_sse_columns(ctx, &cols, contrib_cols, src->w);
 		row_scale_out = forcealpha ? scale_row_from_temp_alpha : scale_row_from_temp;
 		row1 = fz_mini(row1, contrib_rows->count);
 		max_row = row0 < row1 ? contrib_rows->index[contrib_rows->index[row0]] : 0;
@@ -1418,13 +1320,17 @@ scale_rows(fz_context *ctx, const fz_pixmap *src, float x, float y, float w, flo
 				assert(max_row < src->h);
 				unsigned char *out = &temp[temp_span*(max_row % temp_rows)];
 				const unsigned char *in = &src->samples[(flip_y ? (src->h-1-max_row): max_row)*src->stride];
-				(*row_scale_in)(out, in, contrib_cols);
+				if (simd)
+					scale_row_to_temp_sse(out, in, &cols, contrib_cols->count, src->n, flip_x, src->w);
+				else
+					scale_row_to_temp(out, in, contrib_cols);
 				max_row++;
 			}
 
 			(*row_scale_out)(&output->samples[row*output->stride], temp, contrib_rows, contrib_cols->count, src->n, row);
 		}
 		fz_free(ctx, temp);
+		fz_free(ctx, cols.start);
 
 		if (forcealpha)
 			adjust_alpha_edges(output, contrib_rows, contrib_cols);

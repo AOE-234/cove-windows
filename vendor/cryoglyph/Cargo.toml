@@ -1,0 +1,15 @@
+# cryoglyph 0.1.0 with its letters sent together; see `vendor/PATCHES.md`.
+[package]
+edition = "2024"
+name = "cryoglyph"
+version = "0.1.0"
+authors = ["Héctor Ramón Jiménez <hector@hecrj.dev>"]
+license = "MIT OR Apache-2.0 OR Zlib"
+repository = "https://github.com/iced-rs/cryoglyph"
+
+[dependencies]
+cosmic-text = "0.15"
+etagere = "0.2"
+lru = { version = "0.16", default-features = false }
+rustc-hash = "2"
+wgpu = { version = "27", default-features = false, features = ["wgsl"] }

@@ -296,6 +296,17 @@ impl DropPlace {
     pub fn point(&self) -> (f32, f32) {
         (self.x, self.y)
     }
+
+    /// This place, moved down and right for the `nth` of several drops.
+    pub fn beside(&self, nth: usize) -> Self {
+        let by = 18. * nth as f32;
+        let mut place = self.clone();
+        (place.x, place.y) = (place.x + by, place.y + by);
+        if let Some(on) = &mut place.nearest {
+            (on.point.x, on.point.y) = (on.point.x + by, on.point.y + by);
+        }
+        place
+    }
 }
 
 /// A checked PDF written to a file that File Explorer can copy.
@@ -313,6 +324,7 @@ pub struct PagesDragFile {
 #[derive(Debug, Clone)]
 pub struct AreaPicture {
     pub(super) png: Vec<u8>,
+    pub(super) plain: Vec<u8>,
     pub(super) icon: Option<drag::Icon>,
 }
 
@@ -320,6 +332,7 @@ impl AreaPicture {
     pub(super) fn pack(area: &Bitmap) -> Option<Self> {
         Some(Self {
             png: drag::png(area)?,
+            plain: crate::paste::dib(area),
             icon: drag::icon(area.width, area.height, &area.pixels),
         })
     }

@@ -255,9 +255,11 @@ fn targets(apps: &[PathBuf], order: &[String], hidden: &[String]) -> Vec<Target>
 pub fn make_menu(title: &str) -> Submenu {
     let menu = Submenu::new(title, false);
     STATE.with_borrow_mut(|state| state.menu = Some(menu.clone()));
-    crate::bg::start(|| {
+    let started = std::time::SystemTime::now();
+    crate::bg::start(move || {
         copies::tidy();
         crate::drag::clean_up_after_crashes();
+        crate::print::clean_up_after_crashes(&std::env::temp_dir(), started);
     });
     menu
 }

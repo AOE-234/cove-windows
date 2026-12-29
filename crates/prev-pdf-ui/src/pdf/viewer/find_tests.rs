@@ -546,7 +546,8 @@ fn typing_on_in_find_keeps_the_page_already_being_read() {
     deliver_search(&mut v, task);
     let read = |v: &PdfViewer| {
         let last = v.last_read.lock().unwrap();
-        last.as_ref().map(|(_, text)| Arc::clone(text)).unwrap()
+        assert_eq!(last.len(), 1);
+        last[0].1.lock().unwrap().clone().unwrap()
     };
     let first = read(&v);
     // As when the next letter came before the reading did.

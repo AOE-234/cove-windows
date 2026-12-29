@@ -94,7 +94,7 @@ fn remove_ended_test_roots(temp: &Path) {
 
 /// Whether process `process` still runs. When that cannot be told, it is
 /// taken to be running, so its folder is kept.
-fn process_is_running(process: u32) -> bool {
+pub fn process_is_running(process: u32) -> bool {
     prev_windows::system::is_running(process)
 }
 

@@ -20,7 +20,11 @@
 // Artifex Software, Inc., 39 Mesa Street, Suite 108A, San Francisco,
 // CA 94129, USA, for further information.
 
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 #include "mupdf/fitz.h"
+#include "mupdf/fitz/share-jobs.h"
 
 #include "image-imp.h"
 #include "pixmap-imp.h"
@@ -102,15 +106,17 @@ typedef struct
 
 static fz_context *fz_opj_secret = NULL;
 
-/* Cove: everything OpenJPEG holds, and the most it may. Past that it gets
- * nothing more, however small, and the picture is left out. */
-static size_t opj_used;
-static int opj_over;
+static DWORD opj_thread;
+
+/* Cove: everything OpenJPEG holds, on every thread, and the most it may. Past
+ * that it gets nothing more, however small, and the picture is left out. */
+static volatile LONG64 opj_used;
+static volatile LONG opj_over;
 static size_t opj_budget;
 
-static size_t opj_size(void *ptr)
+static LONG64 opj_size(void *ptr)
 {
-	return ptr ? _msize(ptr) : 0;
+	return ptr ? (LONG64)_msize(ptr) : 0;
 }
 
 static void set_opj_context(fz_context *ctx)
@@ -128,7 +134,8 @@ void fz_opj_lock(fz_context *ctx)
 	fz_lock(ctx, FZ_LOCK_JPX);
 	opj_used = 0;
 	opj_over = 0;
-	opj_budget = SIZE_MAX;
+	opj_budget = INT64_MAX;
+	opj_thread = GetCurrentThreadId();
 
 	set_opj_context(ctx);
 }
@@ -138,6 +145,13 @@ void fz_opj_unlock(fz_context *ctx)
 	set_opj_context(NULL);
 
 	fz_unlock(ctx, FZ_LOCK_JPX);
+}
+
+/* Cove: OpenJPEG's helper threads allocate as well. Only the thread that owns
+ * the context may empty the store for memory; a helper just goes without. */
+static int is_opj_helper(void)
+{
+	return GetCurrentThreadId() != opj_thread;
 }
 
 /* OpenJPEG calls this for a picture past its limits on blocks and packets. */
@@ -152,14 +166,14 @@ void fz_opj_free(void *ptr)
 
 	assert(ctx != NULL);
 
-	opj_used -= opj_size(ptr);
+	InterlockedExchangeAdd64(&opj_used, -opj_size(ptr));
 	fz_free(ctx, ptr);
 }
 
 void *fz_opj_realloc(void *ptr, size_t size)
 {
 	fz_context *ctx = get_opj_context();
-	size_t had = opj_size(ptr);
+	LONG64 had = opj_size(ptr);
 
 	assert(ctx != NULL);
 
@@ -168,15 +182,17 @@ void *fz_opj_realloc(void *ptr, size_t size)
 		fz_opj_free(ptr);
 		return NULL;
 	}
-	if (opj_over || size > opj_budget || opj_used > opj_budget - size)
+	if (opj_over || size > opj_budget || (size_t)InterlockedExchangeAdd64(&opj_used, size) > opj_budget - size)
 	{
 		opj_over = 1;
 		return NULL;
 	}
-	ptr = Memento_label(fz_realloc_no_throw(ctx, ptr, size), "fz_opj_realloc");
+	if (is_opj_helper())
+		ptr = ctx->alloc.realloc(ctx->alloc.user, ptr, size);
+	else
+		ptr = Memento_label(fz_realloc_no_throw(ctx, ptr, size), "fz_opj_realloc");
 	/* The block may be larger than asked for. */
-	if (ptr)
-		opj_used += opj_size(ptr) - had;
+	InterlockedExchangeAdd64(&opj_used, (ptr ? opj_size(ptr) - had : 0) - (LONG64)size);
 	return ptr;
 }
 
@@ -479,6 +495,16 @@ copy_jpx_to_pixmap(fz_context *ctx, fz_pixmap *img, opj_image_t *jpx)
 	}
 }
 
+/* Cove: one helper thread for this much data, which takes about a millisecond
+ * to unpack. Waking one takes some hundredths. */
+#define JPX_BYTES_PER_THREAD 16384
+
+static int
+jpx_threads(size_t size)
+{
+	return (int)fz_minz(size / JPX_BYTES_PER_THREAD, fz_share_jobs_width());
+}
+
 static fz_pixmap *
 jpx_read_image(fz_context *ctx, fz_jpxd *state, const unsigned char *data, size_t size, size_t stored, fz_colorspace *defcs, int onlymeta)
 {
@@ -520,6 +546,8 @@ jpx_read_image(fz_context *ctx, fz_jpxd *state, const unsigned char *data, size_
 		opj_destroy_codec(codec);
 		fz_throw(ctx, FZ_ERROR_LIBRARY, "j2k decode failed");
 	}
+	if (!onlymeta && jpx_threads(size) > 1)
+		opj_codec_set_threads(codec, jpx_threads(size));
 
 	stream = opj_stream_default_create(OPJ_TRUE);
 	sb.data = data;

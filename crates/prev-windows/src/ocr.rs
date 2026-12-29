@@ -171,8 +171,13 @@ fn engine() -> Option<OcrEngine> {
 
 /// The lines of words in a picture of `width` by `height` pixels: red,
 /// green, blue and how solid, a byte each. Takes a moment, so not on the
-/// window's thread.
-pub fn read(width: u32, height: u32, rgba: &[u8]) -> Result<Lines, String> {
+/// window's thread. Once `ending`, it is not read another way round.
+pub fn read(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    ending: impl Fn() -> bool,
+) -> Result<Lines, String> {
     let engine = engine().ok_or("Windows has no language installed that it can read text in.")?;
     // Windows' own words are for the log.
     let said = |error: windows::core::Error| {
@@ -191,6 +196,9 @@ pub fn read(width: u32, height: u32, rgba: &[u8]) -> Result<Lines, String> {
     // A page scanned sideways or upside down. Windows reads only upright
     // text, so the picture is turned until it makes the most sense.
     for quarter in 1..=turns.last().copied().unwrap_or(0) {
+        if ending() {
+            break;
+        }
         picture = picture.turned();
         if !turns.contains(&quarter) {
             continue;

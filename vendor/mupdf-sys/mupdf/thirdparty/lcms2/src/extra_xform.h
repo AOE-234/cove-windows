@@ -257,7 +257,13 @@ void FUNCTION_NAME(cmsContext ContextID,
     if (PixelsPerLine == 0)
         return;
 
- #ifdef CACHED
+#ifdef ROWS_OF
+    /* Cove: whole rows at once when the pipeline is one grid (cmsintrp.c). */
+    if (_cmsTransformRows8(eval, data, NUMINCHANNELS, ROWS_OF, in, out, PixelsPerLine, LineCount, Stride))
+        return;
+#endif
+
+#ifdef CACHED
     // Empty buffers for quick memcmp
     memset(wIn1, 0, sizeof(XFORM_TYPE) * cmsMAXCHANNELS);
 
@@ -360,6 +366,7 @@ void FUNCTION_NAME(cmsContext ContextID,
 #undef PACKFN
 #undef GAMUTCHECK
 #undef CACHED
+#undef ROWS_OF
 #undef COPY_MATCHED
 #undef EXTRABYTES
 #undef COPY_EXTRAS

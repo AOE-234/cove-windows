@@ -85,7 +85,7 @@ impl Prev {
                 .style(style::on_surface_variant),
             switch_row(
                 "Recognize text in scanned pages".into(),
-                "Automatically make text in scanned PDFs selectable and searchable on this PC.".to_owned(),
+                prev::fl!("settings-recognize-text-note"),
                 self.settings.live_text_ocr,
                 Message::LiveTextOcrToggled,
             ),

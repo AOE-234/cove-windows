@@ -325,3 +325,22 @@ fn a_set_of_curves_has_no_more_channels_than_a_profile() {
         [(true, true), (true, true), (false, false)]
     );
 }
+
+/// Of every 8-bit color with its alpha, the nearest 16-bit one without.
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn premultiplied_ink_rounds_and_saturates_at_full_intensity() {
+    unsafe extern "C" {
+        fn fz_cove_unpremultiply(sample: u32, alpha: u32) -> u16;
+    }
+    for alpha in 1..=255 {
+        for sample in 0..=255 {
+            let expected = (65535.0 * f64::from(sample) / f64::from(alpha)).round() as u16;
+            assert_eq!(
+                unsafe { fz_cove_unpremultiply(sample, alpha) },
+                expected,
+                "{sample}/{alpha}"
+            );
+        }
+    }
+}

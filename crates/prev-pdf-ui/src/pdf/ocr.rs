@@ -8,8 +8,9 @@ use prev_pdf::engine::{Bitmap, PageDisplay, page_pixels};
 use prev_pdf::geometry::{PixelRect, Point, Quad, Size};
 use prev_pdf::text::{TextChar, TextLayout, TextLine};
 use prev_windows::ocr::Word;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{PoisonError, RwLock, RwLockReadGuard, TryLockError};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, PoisonError, RwLock, RwLockReadGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use crate::i18n::Describe;
@@ -145,10 +146,96 @@ fn is_effectively_blank(rgba: &[u8]) -> bool {
 /// The words on the page `display` draws, in page points; none on a blank
 /// page. Takes a moment, so not on the window's thread.
 pub fn recognize_page(display: &dyn PageDisplay) -> Result<TextLayout, String> {
+    draw(display).and_then(read)
+}
+
+/// The same for a page read without being asked: `None` if `wanted` was given
+/// up by the time it is this page's turn.
+pub fn recognize_wanted_page(
+    display: &dyn PageDisplay,
+    wanted: &prev_pdf::worker::Ticket,
+) -> Option<Result<TextLayout, String>> {
+    let drawn = (!wanted.is_cancelled()).then(|| draw(display))?;
+    let _turn = Turn::take();
+    (!wanted.is_cancelled()).then(|| drawn.and_then(read))
+}
+
+/// One of the few places for pages read without being asked. Windows reads a
+/// picture on one core, so a computer with many reads some side by side, and
+/// one with few keeps the rest for drawing.
+struct Turn;
+
+static TAKEN: Mutex<usize> = Mutex::new(0);
+static LEFT: Condvar = Condvar::new();
+
+impl Turn {
+    fn take() -> Self {
+        let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+        let places = (cores / 4).clamp(1, 3);
+        let taken = TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
+        *LEFT
+            .wait_while(taken, |taken| *taken >= places)
+            .unwrap_or_else(PoisonError::into_inner) += 1;
+        Self
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *TAKEN.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        LEFT.notify_one();
+    }
+}
+
+/// The most pages Find reads at once.
+pub const MOST_AT_ONCE: usize = 4;
+
+/// Works out `read` for each number below `count`, several side by side as
+/// each keeps one core busy, and hands what it gives to `send` in order.
+/// Ends early once `read` has nothing to give or `send` says no.
+pub fn side_by_side<T: Send>(
+    count: usize,
+    read: impl Fn(usize) -> Option<T> + Sync,
+    send: impl FnMut(T) -> bool + Send,
+) {
+    let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new((0, BTreeMap::new(), send));
+    let work = || {
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(result) = (at < count).then(|| read(at)).flatten() else {
+                return;
+            };
+            let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+            let (sent, waiting, send) = &mut *done;
+            waiting.insert(at, result);
+            while let Some(result) = waiting.remove(sent) {
+                *sent += 1;
+                if !send(result) {
+                    next.store(count, Ordering::Relaxed);
+                    return;
+                }
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..(cores / 2).clamp(1, MOST_AT_ONCE).min(count) {
+            scope.spawn(work);
+        }
+        work();
+    });
+}
+
+/// A page's picture, the page's size, and the picture's size in points.
+type Drawn = (Bitmap, Size, f32, f32);
+
+/// Draws the page for [`read`]; `None` for one without a size.
+fn draw(display: &dyn PageDisplay) -> Result<Option<Drawn>, String> {
     let size = display.size();
     if !(size.width.is_finite() && size.height.is_finite() && size.width > 1.0 && size.height > 1.0)
     {
-        return Ok(TextLayout::default());
+        return Ok(None);
     }
     let mut scale = TARGET_SCALE;
     let max_side = size.width.max(size.height);
@@ -178,7 +265,14 @@ pub fn recognize_page(display: &dyn PageDisplay) -> Result<TextLayout, String> {
         .map_err(|err| err.describe())?;
     let width = bitmap.width as f32 / scale;
     let height = bitmap.height as f32 / scale;
-    recognize(bitmap, size, width, height)
+    Ok(Some((bitmap, size, width, height)))
+}
+
+fn read(drawn: Option<Drawn>) -> Result<TextLayout, String> {
+    drawn.map_or_else(
+        || Ok(TextLayout::default()),
+        |(bitmap, size, width, height)| recognize(bitmap, size, width, height),
+    )
 }
 
 fn lerp(a: Point, b: Point, t: f32) -> Point {
@@ -215,7 +309,9 @@ fn recognize(bitmap: Bitmap, size: Size, width: f32, height: f32) -> Result<Text
         return Err("Rendered bitmap shorter than expected".to_owned());
     }
     let _reading = READINGS.begin()?;
-    let read = prev_windows::ocr::read(bitmap.width, bitmap.height, &bitmap.pixels)?;
+    let read = prev_windows::ocr::read(bitmap.width, bitmap.height, &bitmap.pixels, || {
+        READINGS.ending.load(Ordering::SeqCst)
+    })?;
     let point = |(x, y): (f32, f32)| {
         Point::new(
             (x * width).clamp(0., size.width),
@@ -266,6 +362,24 @@ fn line(words: &[Word], point: impl Fn((f32, f32)) -> Point) -> Option<TextLine>
 pub(super) mod tests {
     use super::*;
     use prev_pdf::engine::Engine;
+
+    #[test]
+    fn pages_read_side_by_side_are_handed_over_in_order() {
+        let mut given = Vec::new();
+        let slow_first = |at: usize| {
+            std::thread::sleep(Duration::from_millis(if at.is_multiple_of(3) {
+                20
+            } else {
+                1
+            }));
+            Some(at)
+        };
+        side_by_side(9, slow_first, |at| {
+            given.push(at);
+            at < 6
+        });
+        assert_eq!(given, [0, 1, 2, 3, 4, 5, 6]);
+    }
 
     pub(in crate::pdf) fn make_scanned_pdf(text: &str, rotate_deg: i32) -> Vec<u8> {
         // Render bold crisp text onto an opaque white raster image via resvg,

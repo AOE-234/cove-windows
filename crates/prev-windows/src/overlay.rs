@@ -138,9 +138,10 @@ impl Floating {
                 }
             } else {
                 let (wide, high) = (rect[2] as u32, rect[3] as u32);
-                let scaled = stretch(&self.pixels, self.size, (wide, high));
-                let (canvas, wide, high) = shaded(scaled, (wide, high), self.shadow);
-                let Ok(picture) = bitmap::from_premultiplied(wide, high, &canvas) else {
+                let (canvas, wide, high) =
+                    stretched(&self.pixels, self.size, (wide, high), self.shadow);
+                let Ok(picture) = bitmap::from_premultiplied(wide, high, canvas.as_flattened())
+                else {
                     return;
                 };
                 let context = CreateCompatibleDC(None);
@@ -189,11 +190,15 @@ impl Drop for Floating {
     }
 }
 
-/// `pixels` at another size, each new one blended from the four nearest.
-fn stretch(pixels: &[u8], (w, h): (u32, u32), (wide, high): (u32, u32)) -> Vec<u8> {
-    if (w, h) == (wide, high) {
-        return pixels.to_vec();
-    }
+/// `pixels` at another size, each new one blended from the four nearest, over a
+/// soft shadow that reaches `reach` past them. Several cores share the lines, as
+/// a picture as large as a window is drawn again at each step of its flight.
+fn stretched(
+    pixels: &[u8],
+    (from_wide, from_high): (u32, u32),
+    (w, h): (u32, u32),
+    reach: u32,
+) -> (Vec<[u8; 4]>, u32, u32) {
     // Where each new column or row reads from, in 256ths of a pixel.
     let steps = |from: u32, to: u32| -> Vec<(usize, usize, u32)> {
         let last = i64::from(from) - 1;
@@ -210,13 +215,11 @@ fn stretch(pixels: &[u8], (w, h): (u32, u32), (wide, high): (u32, u32)) -> Vec<u
             })
             .collect()
     };
-    let (columns, rows) = (steps(w, wide), steps(h, high));
+    let (columns, rows) = (steps(from_wide, w), steps(from_high, h));
     let source = pixels.as_chunks::<4>().0;
-    let mut out = vec![0; wide as usize * high as usize * 4];
-    let lines = out.as_chunks_mut::<4>().0.chunks_exact_mut(wide as usize);
-    for (line, &(top, bottom, down)) in lines.zip(&rows) {
-        let above = &source[top * w as usize..][..w as usize];
-        let below = &source[bottom * w as usize..][..w as usize];
+    let stretch = |line: &mut [[u8; 4]], (top, bottom, down): (usize, usize, u32)| {
+        let above = &source[top * from_wide as usize..][..from_wide as usize];
+        let below = &source[bottom * from_wide as usize..][..from_wide as usize];
         for (pixel, &(left, right, across)) in line.iter_mut().zip(&columns) {
             for (channel, out) in pixel.iter_mut().enumerate() {
                 let mix = |a: u8, b: u8| u32::from(a) * (256 - across) + u32::from(b) * across;
@@ -225,17 +228,7 @@ fn stretch(pixels: &[u8], (w, h): (u32, u32), (wide, high): (u32, u32)) -> Vec<u
                 *out = ((upper * (256 - down) + lower * down + (1 << 15)) >> 16) as u8;
             }
         }
-    }
-    out
-}
-
-/// `pixels` over a soft shadow that reaches `reach` past them.
-fn shaded(pixels: Vec<u8>, (w, h): (u32, u32), reach: u32) -> (Vec<u8>, u32, u32) {
-    if reach == 0 {
-        return (pixels, w, h);
-    }
-    let (wide, high) = (w + 2 * reach, h + 2 * reach);
-    let mut out = vec![0; (wide * high * 4) as usize];
+    };
     // How far a point is outside the picture's rounded corners.
     const CORNER: f32 = 10.;
     let outside = |x: f32, y: f32| {
@@ -243,15 +236,10 @@ fn shaded(pixels: Vec<u8>, (w, h): (u32, u32), reach: u32) -> (Vec<u8>, u32, u32
         let dy = (y - h as f32 / 2.).abs() - (h as f32 / 2. - CORNER);
         dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - CORNER
     };
-    let (across, edge) = (w as usize * 4, reach as usize * 4);
-    for (row, line) in out.chunks_exact_mut(across + 2 * edge).enumerate() {
-        let picture = row.checked_sub(reach as usize);
-        if let Some(picture) = picture.and_then(|row| pixels.chunks_exact(across).nth(row)) {
-            line[edge..][..across].copy_from_slice(picture);
-        }
+    let shade = |line: &mut [[u8; 4]], row: usize| {
         // The light comes from above, so the shadow lies a little lower.
         let y = row as f32 + 0.5 - reach as f32 - 4.;
-        for (column, [.., solid]) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        for (column, [.., solid]) in line.iter_mut().enumerate() {
             if *solid == 255 {
                 continue;
             }
@@ -261,7 +249,38 @@ fn shaded(pixels: Vec<u8>, (w, h): (u32, u32), reach: u32) -> (Vec<u8>, u32, u32
             let through = 1. - f32::from(*solid) / 255.;
             *solid = (f32::from(*solid) + shade * through).round() as u8;
         }
-    }
+    };
+    let (wide, high) = (w + 2 * reach, h + 2 * reach);
+    let mut out = vec![[0; 4]; wide as usize * high as usize];
+    let threads = if out.len() < 250_000 {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |cores| cores.get().min(8))
+    };
+    let share = (high as usize).div_ceil(threads);
+    let work = |first: usize, part: &mut [[u8; 4]]| {
+        for (row, line) in part.chunks_exact_mut(wide as usize).enumerate() {
+            let row = first + row;
+            let place = row.checked_sub(reach as usize);
+            if let Some(&place) = place.and_then(|row| rows.get(row)) {
+                stretch(&mut line[reach as usize..][..w as usize], place);
+            }
+            if reach > 0 {
+                shade(line, row);
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        let mut parts = out.chunks_mut(share * wide as usize).enumerate();
+        let first = parts.next();
+        for (index, part) in parts {
+            let work = &work;
+            scope.spawn(move || work(index * share, part));
+        }
+        if let Some((_, part)) = first {
+            work(0, part);
+        }
+    });
     (out, wide, high)
 }
 
@@ -271,6 +290,7 @@ mod tests {
 
     #[test]
     fn stretching_blends_and_keeps_the_edges() {
+        let stretch = |pixels: &[u8], size, new| stretched(pixels, size, new, 0).0.into_flattened();
         let two = [0, 0, 0, 255, 200, 100, 0, 255];
         assert_eq!(stretch(&two, (2, 1), (2, 1)), two);
         let four = stretch(&two, (2, 1), (4, 1));
@@ -283,13 +303,25 @@ mod tests {
     #[test]
     fn the_shadow_is_soft_and_leaves_the_picture_alone() {
         let solid = vec![255; 40 * 30 * 4];
-        let (out, wide, high) = shaded(solid, (40, 30), 22);
+        let (out, wide, high) = stretched(&solid, (40, 30), (40, 30), 22);
         assert_eq!((wide, high), (84, 74));
-        let at = |x: u32, y: u32| out[((y * wide + x) * 4 + 3) as usize];
+        let at = |x: u32, y: u32| out[(y * wide + x) as usize][3];
         assert_eq!(at(42, 37), 255);
         assert_eq!(at(0, 0), 0);
         assert!(at(42, 54) > at(42, 64) && at(42, 54) < 100);
-        assert_eq!(out[..3], [0, 0, 0]);
+        assert_eq!(out[0][..3], [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_large_picture_is_the_same_whoever_draws_its_lines() {
+        // Its rows are all alike, and so are those of the picture made of it.
+        let row: Vec<u8> = (0..90u32 * 4).map(|at| (at * 7 % 251) as u8 | 1).collect();
+        let (out, wide, high) = stretched(&row.repeat(60), (90, 60), (900, 600), 0);
+        assert_eq!((wide, high), (900, 600));
+        assert!(
+            out.chunks_exact(wide as usize)
+                .all(|line| line == &out[..900])
+        );
     }
 
     #[test]

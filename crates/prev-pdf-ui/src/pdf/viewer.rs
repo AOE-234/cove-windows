@@ -194,7 +194,12 @@ pub enum Zoom {
     To(f32),
 }
 
-type LastRead = Arc<std::sync::Mutex<Option<(Arc<dyn PageDisplay>, Arc<TextLayout>)>>>;
+/// A scanned page and its words, once its reader is done with it.
+type PageRead = (
+    Arc<dyn PageDisplay>,
+    std::sync::Mutex<Option<Arc<TextLayout>>>,
+);
+type LastRead = Arc<std::sync::Mutex<std::collections::VecDeque<Arc<PageRead>>>>;
 
 /// Page moves invalidate any reply about a numbered page. A change of
 /// paper invalidates only pictures, even if they finished before the
@@ -234,6 +239,7 @@ pub enum PdfMessage {
         read_from: SharedDisplay,
         result: Result<Arc<TextLayout>, String>,
         manual: bool,
+        ticket: Ticket,
     },
     /// Read `page` from its picture, in place of any bad text of its own.
     RecognizePageText(usize),
@@ -645,6 +651,7 @@ pub struct PdfViewer {
     pub(super) shared_changes: Vec<SharedChange>,
     pub(super) peer_changing_pages: bool,
     pub(super) peer_drafting: bool,
+    pub(super) peer_unsent: bool,
     figure_edits: u64,
     edits_shown: HashMap<usize, u64>,
     /// Edits or page edits sent to the document thread whose reply has not
@@ -663,9 +670,9 @@ pub struct PdfViewer {
     selection_cache: std::cell::RefCell<prev_pdf::text::SelectionCache>,
     texts_requested: HashMap<usize, Ticket>,
     pub live_text_enabled: bool,
-    /// The page Find read last, and its words. Its readers take turns here:
-    /// one stopped by the next letter typed finishes its page, and the next
-    /// picks that up instead of reading the same page again.
+    /// The pages Find read last, and their words. A reader stopped by the
+    /// next letter typed finishes its page, and the next one waits for that
+    /// instead of reading the same page again.
     last_read: LastRead,
     pub(super) native_texts: HashMap<usize, Arc<TextLayout>>,
     pub ocr_pages: HashSet<usize>,
@@ -674,7 +681,7 @@ pub struct PdfViewer {
     /// Pages read in full without finding a word, so Find need not read them
     /// again.
     ocr_wordless: HashSet<usize>,
-    pub(super) ocr_in_flight: HashSet<usize>,
+    pub(super) ocr_in_flight: HashMap<usize, ocr::Reading>,
     pub(super) ocr_forced_native: HashSet<usize>,
     /// Words read from the picture of a page where the file's own letters
     /// are unreadable, kept for Find.
@@ -780,6 +787,7 @@ impl Drop for PdfViewer {
     fn drop(&mut self) {
         self.alive.cancel();
         self.cancel_text_requests();
+        self.cancel_readings();
         self.pictures.cancel();
         if let Some(ticket) = &self.search.ticket {
             ticket.cancel();

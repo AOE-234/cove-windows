@@ -1,7 +1,6 @@
 use super::super::types::Copying;
 use super::{column, *};
 use crate::ui::reading::reading_scroll::{self, Kind};
-use std::sync::Arc;
 
 impl ImageWindow {
     pub(in super::super) fn filmstrip_over<'a>(
@@ -197,8 +196,12 @@ impl ImageWindow {
             turn: crate::paste::CopyTurn::begin(),
             _under_way: self.copies.begin(),
         };
-        let png = |frame: prev_image::decode::Frame| {
-            crate::paste::png_bytes(frame.width, frame.height, &frame.pixels).map(Arc::from)
+        let pack = |frame: prev_image::decode::Frame| {
+            crate::paste::FigureData::as_is(&prev_pdf::engine::Bitmap {
+                width: frame.width,
+                height: frame.height,
+                pixels: frame.pixels,
+            })
         };
         let stopped = || Err(crate::fl!("image-loading-stopped"));
         let drawn = if let Some(svg) = self
@@ -213,7 +216,7 @@ impl ImageWindow {
                     let scale = 2.0f32.min(4096.0 / max_side);
                     svg.render(scale)
                         .map_err(|error| crate::i18n::Describe::describe(&error))
-                        .and_then(png)
+                        .and_then(pack)
                 }),
                 move |result| Message::Copied(copying, result.unwrap_or_else(|_| stopped())),
             )
@@ -222,7 +225,7 @@ impl ImageWindow {
             Task::perform(
                 async move {
                     let frame = drawn.await?;
-                    spawn(move || png(frame))
+                    spawn(move || pack(frame))
                         .await
                         .unwrap_or_else(|_| stopped())
                 },

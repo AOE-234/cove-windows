@@ -383,7 +383,11 @@ impl PdfWindow {
                 return Task::none();
             }
         };
-        self.start_drag(vec![("image/png".to_owned(), area.png)], area.icon, false);
+        let data = vec![
+            ("image/png".to_owned(), area.png),
+            (crate::paste::PLAIN_PICTURE.to_owned(), area.plain),
+        ];
+        self.start_drag(data, area.icon, false);
         Task::none()
     }
 

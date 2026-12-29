@@ -22,7 +22,6 @@
 
 #include "mupdf/fitz.h"
 #include "pdf-annot-imp.h"
-#include "pdf-cove.h"
 #include "pdf-imp.h"
 
 #include <stdlib.h>
@@ -322,7 +321,6 @@ pdf_lookup_page_loc_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int *
 	pdf_mark_bits *marks = NULL;
 	pdf_obj *kids;
 	pdf_obj *hit = NULL;
-	int claimed = pdf_claimed_pages(ctx, doc);
 	int i, len;
 
 	fz_var(marks);
@@ -1004,7 +1002,7 @@ pdf_page_get_inheritable(fz_context *ctx, pdf_obj *node, pdf_obj * const *keys, 
 	int i, missing;
 
 	for (i = 0; i < n; i++)
-		values[i] = pdf_dict_get(ctx, node, keys[i]);
+		values[i] = NULL;
 	while (node)
 	{
 		missing = 0;

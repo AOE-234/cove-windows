@@ -22,7 +22,7 @@
 
 #include "mupdf/fitz.h"
 
-#include <zlib.h>
+#include "z-imp.h"
 
 #include <string.h>
 

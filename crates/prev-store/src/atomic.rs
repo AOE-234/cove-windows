@@ -156,10 +156,13 @@ impl FileIdentity {
     /// it whole, which is for whoever writes it, moves it or hands it on, and
     /// never for the window's thread.
     pub fn seems_at(&self, path: &Path) -> bool {
-        if prev_windows::files::doubtful(&self.facts()) {
-            return false;
-        }
-        Self::of_path(path).is_ok_and(|found| found == *self)
+        !prev_windows::files::doubtful(&self.facts())
+            && Self::of_path(path).is_ok_and(|found| found == *self)
+    }
+
+    /// The same for a file just looked at.
+    pub fn seems(&self, found: &Self) -> bool {
+        found == self && !prev_windows::files::doubtful(&self.facts())
     }
 
     fn require(&self, found: Self) -> io::Result<()> {
@@ -299,7 +302,7 @@ impl ExportTarget {
     }
 
     pub fn write(&self, contents: &[u8]) -> io::Result<()> {
-        write_if_unchanged(&self.path, contents, self.expected()?).map(|_| ())
+        write_if_unchanged(&self.path, contents, self.expected()?).map(drop)
     }
 }
 

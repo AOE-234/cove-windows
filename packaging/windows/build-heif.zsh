@@ -9,6 +9,7 @@
 # Leaves OUT/lib/*.a and the licences.
 set -eu -o pipefail
 
+here="${0:A:h}"
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 host=x86_64-w64-mingw32
 
@@ -20,8 +21,6 @@ aom=3.15.1
 aom_sha=8ca0c52746174603500f0adb6f2a215d69c9ca2aab2acb3caa06fb791d8d01bf
 kvazaar=2.3.2
 kvazaar_sha=b95d2e20f2b0d8d7ed320055740be2e7a730abe28b153b5a788cfca371cc38b2
-nasm=2.16.03
-nasm_sha=1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148
 
 versions="$libheif $libde265 $aom $kvazaar"
 if [[ "$(cat "$out/versions" 2>/dev/null)" == "$versions" ]]; then
@@ -49,9 +48,8 @@ wait
 
 # aom and kvazaar have parts written in x86 assembly.
 if ! command -v nasm >/dev/null; then
-  fetch https://www.nasm.us/pub/nasm/releasebuilds/$nasm/nasm-$nasm.tar.xz $nasm_sha
-  (cd "$work/nasm-$nasm" && CC=/usr/bin/clang ./configure -q && make -s -j8 nasm)
-  export PATH="$work/nasm-$nasm:$PATH"
+  "$here/nasm.zsh" "$work/nasm"
+  export PATH="$work/nasm:$PATH"
 fi
 
 common=(

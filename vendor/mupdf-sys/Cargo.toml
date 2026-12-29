@@ -7,6 +7,9 @@ description = "MuPDF, built for Cove, and its C functions"
 license = "AGPL-3.0"
 repository = "https://github.com/messense/mupdf-rs"
 
+[dependencies]
+libz-rs-sys = { version = "0.6.8", default-features = false, features = ["std", "rust-allocator"] }
+
 [build-dependencies]
 bindgen = { version = "0.72", default-features = false, features = ["runtime"] }
 cc = { version = "1", features = ["parallel"] }

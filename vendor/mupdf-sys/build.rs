@@ -2,6 +2,7 @@
 //! writes the Rust side of their headers.
 
 use std::path::PathBuf;
+use std::process::Command;
 use std::{env, fs};
 
 /// What MuPDF can do and Cove never asks of it: 1 keeps it, 0 leaves it out.
@@ -50,6 +51,34 @@ const FREETYPE: [&str; 18] = [
     "type1/type1",
 ];
 
+/// The files of libjpeg-turbo that do not depend on how many bits a sample has.
+/// The rest are included by those in `wrapper`. MuPDF brings `jmemnobs`.
+const JPEG: [&str; 23] = [
+    "jaricom",
+    "jcapimin",
+    "jcarith",
+    "jchuff",
+    "jcinit",
+    "jclhuff",
+    "jcmarker",
+    "jcmaster",
+    "jcomapi",
+    "jcparam",
+    "jcphuff",
+    "jdapimin",
+    "jdarith",
+    "jdhuff",
+    "jdinput",
+    "jdlhuff",
+    "jdmarker",
+    "jdmaster",
+    "jdphuff",
+    "jerror",
+    "jfdctflt",
+    "jmemmgr",
+    "jpeg_nbits",
+];
+
 /// Every C or C++ file directly in these folders, always in the same order.
 fn sources(folders: &[&str]) -> Vec<PathBuf> {
     let mut files = Vec::new();
@@ -70,6 +99,9 @@ fn main() {
     // Whole folders: a change to a header rebuilds what includes it too.
     println!("cargo:rerun-if-changed=mupdf");
     println!("cargo:rerun-if-changed=wrapper");
+    // Another working copy built into the same folder: its files may be older
+    // than the last build and still be different (.cargo/config.toml).
+    println!("cargo:rerun-if-env-changed=COVE_WORKING_COPY");
 
     let mut base = cc::Build::new();
     base.warnings(false)
@@ -101,8 +133,8 @@ fn main() {
                 .include("mupdf/scripts/freetype")
                 .include("mupdf/thirdparty/gumbo-parser/src")
                 .include("mupdf/thirdparty/harfbuzz/src")
-                .include("mupdf/thirdparty/libjpeg")
-                .include("mupdf/scripts/libjpeg")
+                .include("mupdf/thirdparty/libjpeg-turbo/src")
+                .include("mupdf/scripts/libjpeg-turbo")
                 .include("mupdf/thirdparty/lcms2/include")
                 .include("mupdf/thirdparty/zlib")
                 .include("mupdf/thirdparty/jbig2dec")
@@ -158,8 +190,14 @@ fn main() {
             // Its templates make more sections than an object usually holds.
             .flag("-Wa,-mbig-obj");
     });
-    compile(sources(&["mupdf/thirdparty/libjpeg"]), &|build| {
-        build.include("mupdf/scripts/libjpeg");
+    let mut jpeg = sources(&["mupdf/thirdparty/libjpeg-turbo/src/wrapper"]);
+    jpeg.extend(JPEG.map(|name| format!("mupdf/thirdparty/libjpeg-turbo/src/{name}.c").into()));
+    jpeg.push("mupdf/thirdparty/libjpeg-turbo/simd/jsimd.c".into());
+    compile(jpeg, &|build| {
+        build
+            .include("mupdf/scripts/libjpeg-turbo")
+            .include("mupdf/thirdparty/libjpeg-turbo/src")
+            .define("NO_GETENV", None);
     });
     compile(sources(&["mupdf/thirdparty/lcms2/src"]), &|build| {
         build
@@ -185,9 +223,44 @@ fn main() {
                 .define("MUTEX_pthread", "0");
         },
     );
+    objects.extend(jpeg_vector_code());
     cc::Build::new().objects(objects).compile("mupdf");
 
     bindings();
+}
+
+/// The parts of libjpeg-turbo written for the vector units of Intel and AMD
+/// processors, which NASM reads.
+fn jpeg_vector_code() -> Vec<PathBuf> {
+    const FOLDER: &str = "mupdf/thirdparty/libjpeg-turbo/simd";
+    println!("cargo:rerun-if-env-changed=NASM");
+    let nasm = env::var_os("NASM").unwrap_or_else(|| "nasm".into());
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let mut files: Vec<_> = fs::read_dir(format!("{FOLDER}/x86_64"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        // The others include these.
+        .filter(|path| !path.to_str().unwrap().contains("ext-"))
+        .collect();
+    files.sort();
+    let mut objects = Vec::new();
+    for file in files {
+        let object = out.join(file.file_name().unwrap()).with_extension("o");
+        let done = Command::new(&nasm)
+            .args(["-f", "win64", "-DWIN64", "-D__x86_64__"])
+            .args([format!("-I{FOLDER}/nasm/"), format!("-I{FOLDER}/x86_64/")])
+            .arg(&file)
+            .arg("-o")
+            .arg(&object)
+            .status();
+        assert!(
+            done.is_ok_and(|status| status.success()),
+            "NASM could not assemble {}. packaging/windows/nasm.zsh builds it.",
+            file.display()
+        );
+        objects.push(object);
+    }
+    objects
 }
 
 fn bindings() {

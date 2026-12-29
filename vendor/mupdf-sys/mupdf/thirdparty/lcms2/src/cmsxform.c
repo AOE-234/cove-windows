@@ -721,6 +721,7 @@ do {                                            \
 #include "extra_xform.h"
 
 #define FUNCTION_NAME CachedXFORM3to3
+#define ROWS_OF FALSE
 #define CACHED
 #define INPACKEDSAMPLESIZE 1
 #define OUTPACKEDSAMPLESIZE 1
@@ -847,6 +848,7 @@ do {                                            \
 #include "extra_xform.h"
 
 #define FUNCTION_NAME CachedXFORM4to3
+#define ROWS_OF FALSE
 #define CACHED
 #define INPACKEDSAMPLESIZE 1
 #define OUTPACKEDSAMPLESIZE 1
@@ -1507,6 +1509,7 @@ do {                                            \
 #include "extra_xform.h"
 
 #define FUNCTION_NAME CachedXFORM3to3_P1
+#define ROWS_OF TRUE
 #define CACHED
 #define INPACKEDSAMPLESIZE 1
 #define OUTPACKEDSAMPLESIZE 1
@@ -1657,6 +1660,7 @@ do {                                            \
 #include "extra_xform.h"
 
 #define FUNCTION_NAME CachedXFORM4to3_P1
+#define ROWS_OF TRUE
 #define CACHED
 #define INPACKEDSAMPLESIZE 1
 #define OUTPACKEDSAMPLESIZE 1

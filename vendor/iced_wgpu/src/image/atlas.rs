@@ -12,7 +12,9 @@ use allocator::Allocator;
 
 /// The width and height of a layer of the atlas a window's small pictures
 /// share, and of one for a picture larger than the graphics card takes whole.
-const SIZE: u32 = 2048;
+/// Four tiles of a page fit side by side, each 512 dots with a border of one. In
+/// 2048 only three did, and every layer more is a copy of all those before it.
+const SIZE: u32 = 2056;
 
 use crate::core::Size;
 

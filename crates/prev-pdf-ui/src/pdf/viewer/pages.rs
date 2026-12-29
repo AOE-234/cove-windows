@@ -11,6 +11,7 @@ use prev_pdf::geometry::{Rect, Size};
 use prev_pdf::pages;
 use prev_pdf::worker::{PageEdit, PageOutcome, Restructured, flatten};
 
+use super::editing::EditMessage;
 use super::turning::{rotate_preview_handle, turned};
 use super::{PdfMessage, PdfViewer, Redaction, Request, TileKey};
 use crate::i18n::Describe;
@@ -157,7 +158,7 @@ impl PdfViewer {
 
     /// A mark still under the pointer names its page by number, so the
     /// pages must hold still until it is let go.
-    pub(in crate::pdf) fn dragging_mark(&self) -> bool {
+    pub fn dragging_mark(&self) -> bool {
         use super::editing::Drag;
         !matches!(self.edit.drag, None | Some(Drag::Out { .. }))
     }
@@ -405,6 +406,11 @@ impl PdfViewer {
     ) -> Task<PdfMessage> {
         self.page_changes_in_flight = self.page_changes_in_flight.saturating_sub(1);
         self.edits_in_flight = self.edits_in_flight.saturating_sub(1);
+        let pressed = if self.page_changes_in_flight == 0 || result.is_err() {
+            self.edit.pressed_early.take()
+        } else {
+            None
+        };
         let restructured = match result {
             Ok(restructured) => restructured,
             Err(error) => {
@@ -450,7 +456,16 @@ impl PdfViewer {
                 restructured.clone(),
             ));
         }
-        self.show_pages(sent, restructured, false)
+        let shown = self.show_pages(sent, restructured, false);
+        let Some(redo) = pressed else {
+            return shown;
+        };
+        let press = if redo {
+            EditMessage::Redo
+        } else {
+            EditMessage::Undo
+        };
+        Task::batch([shown, self.editing(press)])
     }
 
     pub(super) fn show_sibling_pages(
@@ -839,6 +854,7 @@ impl PdfViewer {
         moved(&mut self.native_texts, keep);
         moved(&mut self.ocr_patches, keep);
         moved(&mut self.links, keep);
+        self.cancel_readings();
         moved_set(&mut self.ocr_pages, keep);
         moved_set(&mut self.ocr_attempted, keep);
         moved_set(&mut self.ocr_wordless, keep);
@@ -878,7 +894,6 @@ impl PdfViewer {
         self.previews_stale.clear();
         self.thumbnails_waiting.clear();
         self.cancel_text_requests();
-        self.ocr_in_flight.clear();
         self.ocr_manual_waiting.clear();
         self.links_requested.clear();
         self.markup_requested.clear();

@@ -10,6 +10,8 @@ pub struct Probed {
     pub(super) path: PathBuf,
     pub(super) kind: Result<Option<FileKind>, String>,
     pub(super) metadata: Option<std::fs::Metadata>,
+    /// Which file it is, as far as one look tells.
+    pub(super) identity: Option<prev_store::atomic::FileIdentity>,
 }
 
 #[derive(Default)]
@@ -42,7 +44,7 @@ pub struct Batch {
     /// Files no longer where Start last saw them, by name: skipped.
     missing: Vec<String>,
     /// What the first file opened has to say.
-    notice: Option<String>,
+    pub(super) notice: Option<String>,
     first_doc: Option<DocId>,
 }
 
@@ -96,11 +98,14 @@ pub(super) fn probe_paths(
                         Ok(Some(_)) => canonical.metadata().ok(),
                         _ => None,
                     };
+                    let identity = (metadata.as_ref())
+                        .map(|info| prev_store::atomic::FileIdentity::of_listed(&canonical, info));
                     let _ = sender.send(Probed {
                         order: index,
                         path: canonical,
                         kind,
                         metadata,
+                        identity,
                     });
                 });
             async move {
@@ -109,6 +114,7 @@ pub(super) fn probe_paths(
                     path,
                     kind: Err("File probe stopped before identifying the file.".into()),
                     metadata: None,
+                    identity: None,
                 })
             }
         })
@@ -428,6 +434,7 @@ impl Prev {
             path,
             kind,
             metadata,
+            identity,
         } in ready
         {
             if !batch.seen.insert(path.clone()) {
@@ -512,11 +519,8 @@ impl Prev {
                 _ => None,
             };
             if let Some(source) = photo {
-                if let Some(info) = &metadata {
-                    photo_revisions.insert(
-                        path.clone(),
-                        prev_store::atomic::FileIdentity::of_listed(&path, info),
-                    );
+                if let Some(identity) = identity {
+                    photo_revisions.insert(path.clone(), identity);
                 }
                 if batch.separate_photos() {
                     entries.push((order, Incoming::Photos(vec![(order, path, source)])));

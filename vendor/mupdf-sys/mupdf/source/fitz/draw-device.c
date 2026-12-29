@@ -1930,7 +1930,7 @@ fz_transform_pixmap(fz_context *ctx, fz_draw_device *dev, const fz_pixmap *image
 	/* Downscale, non rectilinear case */
 	if (dx > 0 && dy > 0)
 	{
-		/* Cove: one tile or strip shows only some rows, and reads no others. */
+		/* Cove: one tile shows only some rows, and reads no others. */
 		fz_irect area = clip ? find_src_area_required(*ctm, dx, dy, *clip) : fz_empty_irect;
 		if (fz_is_empty_irect(area))
 			area.y0 = 0, area.y1 = dy;
@@ -1960,7 +1960,7 @@ convert_pixmap_for_painting(fz_context *ctx, fz_pixmap *pixmap, fz_matrix ctm, f
 	}
 	else
 	{
-		/* Cove: of a tall picture one tile or strip shows only some rows. */
+		/* Cove: of a tall picture one tile shows only some rows. */
 		fz_irect area = find_src_area_required(ctm, pixmap->w, pixmap->h, clip);
 		if (fz_is_empty_irect(area))
 			area.y0 = 0, area.y1 = pixmap->h;

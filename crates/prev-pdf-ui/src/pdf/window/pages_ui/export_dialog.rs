@@ -200,6 +200,7 @@ impl PdfWindow {
             .iter()
             .map(|page| {
                 (
+                    *page + 1,
                     viewer.handle.display(*page),
                     viewer.image_edits(*page).to_vec(),
                 )
@@ -210,20 +211,20 @@ impl PdfWindow {
         let exported = Task::perform(
             async move {
                 let mut rendered: Vec<Arc<dyn PageDisplay>> = Vec::new();
-                for (display, edits) in displays {
+                for (number, display, edits) in displays {
                     let page = flatten(display.await).map_err(|error| error.describe())?;
+                    if export::too_large(&page, format, dpi) {
+                        return Err(crate::fl!(
+                            "pages-export-page-too-large",
+                            page = number,
+                            dpi = (dpi.round() as i64)
+                        ));
+                    }
                     rendered.push(if edits.is_empty() {
                         page
                     } else {
                         page.sharpened(&edits).map_err(|error| error.describe())?
                     });
-                }
-                if let Some(at) = export::too_large(&rendered, dpi) {
-                    return Err(crate::fl!(
-                        "pages-export-too-large",
-                        page = (pages[at] + 1),
-                        dpi = (dpi.round() as i64)
-                    ));
                 }
                 spawn(move || {
                     if crate::saving::same_file(&target, &original) {

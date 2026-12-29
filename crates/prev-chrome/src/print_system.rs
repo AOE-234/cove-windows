@@ -59,11 +59,12 @@ fn run(document: &dyn Document, on: Printer, title: &str, pages: &[usize]) -> Re
             .map_err(|error| error.describe())?;
         Ok((drawn.width, drawn.height, drawn.pixels))
     };
-    on.print(title, pages, open, draw).map_err(|trouble| {
-        failed(match trouble {
-            Trouble::NotStarted => crate::fl!("print-job-not-started"),
-            Trouble::Stopped => crate::fl!("print-printer-stopped"),
-            Trouble::Page(error) => error,
+    on.print(title, pages, prev_pdf::worker::WORKER_STACK, open, draw)
+        .map_err(|trouble| {
+            failed(match trouble {
+                Trouble::NotStarted => crate::fl!("print-job-not-started"),
+                Trouble::Stopped => crate::fl!("print-printer-stopped"),
+                Trouble::Page(error) => error,
+            })
         })
-    })
 }

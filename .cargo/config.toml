@@ -4,3 +4,7 @@
 # stack where a Mac gives 8; a deeply nested document gets as much here.
 [target.x86_64-pc-windows-gnullvm]
 rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=x86-64-v2", "-C", "link-arg=-Wl,--stack,8388608"]
+# Which working copy a build is of. Two copies can share a build folder, and
+# Cargo tells their C files apart by date only: see vendor/mupdf-sys/build.rs.
+[env]
+COVE_WORKING_COPY = { value = ".", relative = true }

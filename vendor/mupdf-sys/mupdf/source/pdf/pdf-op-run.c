@@ -2012,7 +2012,9 @@ pdf_set_pattern(fz_context *ctx, pdf_run_processor *pr, int what, pdf_pattern *p
 static void
 begin_metatext(fz_context *ctx, pdf_run_processor *proc, pdf_obj *val, pdf_obj *mcid, fz_metatext meta, pdf_obj *name)
 {
-	pdf_obj *text = pdf_dict_get(ctx, val, name);
+	pdf_obj *text;
+
+	text = pdf_dict_get(ctx, val, name);
 	if (!text)
 		text = pdf_dict_get(ctx, mcid, name);
 	if (!text)
@@ -2026,7 +2028,9 @@ begin_metatext(fz_context *ctx, pdf_run_processor *proc, pdf_obj *val, pdf_obj *
 static void
 end_metatext(fz_context *ctx, pdf_run_processor *proc, pdf_obj *val, pdf_obj *mcid, pdf_obj *name)
 {
-	pdf_obj *text = pdf_dict_get(ctx, val, name);
+	pdf_obj *text;
+
+	text = pdf_dict_get(ctx, val, name);
 	if (!text)
 		text = pdf_dict_get(ctx, mcid, name);
 	if (!text)
@@ -2691,7 +2695,6 @@ pdf_run_xobject(fz_context *ctx, pdf_run_processor *pr, pdf_obj *xobj, pdf_obj *
 		oldbot = pr->gbot;
 		pr->gbot = pr->gtop;
 
-		gstate = pr->gstate + pr->gtop;
 		pr->doc->cove_forms++;
 		pdf_process_contents(ctx, (pdf_processor*)pr, doc, resources, xobj, pr->cookie, NULL);
 

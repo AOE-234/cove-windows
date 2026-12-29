@@ -328,6 +328,10 @@ fn a_picture_and_a_box_in_html_are_shown() {
             "a <img data-src=b title=\"src=c\" src = d></img>",
             "a [picture ]",
         ),
+        (
+            "a <img alt=\"b > c < d\" title='e > f' src=g.png> h",
+            "a [picture b > c < d] h",
+        ),
         ("the <img> tag", "the <img> tag"),
         ("a <img src=b.png alt=\"c > d\"> e", "a [picture c > d] e"),
         ("<input type=\"checkbox\" checked>Sent", "☑\u{2009}Sent"),

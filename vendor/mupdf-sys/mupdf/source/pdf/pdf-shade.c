@@ -23,7 +23,6 @@
 #include "mupdf/fitz.h"
 #include "mupdf/pdf.h"
 
-
 /* Sample various functions into lookup tables */
 
 static void

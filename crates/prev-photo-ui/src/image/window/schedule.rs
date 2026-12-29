@@ -13,10 +13,7 @@ impl ImageWindow {
         let target = if view_max >= 200.0 {
             view_max
         } else {
-            // Not laid out yet: as if it filled the main screen.
-            prev_image::system::main_display_pixels()
-                .map_or(0.0, |(w, h)| (w.max(h) as f32).min(3840.0))
-                .max(1600.0)
+            cache::screen_target_px() as f32
         };
         target.round().clamp(512.0, 3840.0) as u32
     }

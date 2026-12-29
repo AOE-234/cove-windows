@@ -27,6 +27,10 @@ pub(crate) const IMAGE_TYPES: [(&str, ImageFormat); 3] = [
     ("image/bmp", ImageFormat::Bmp),
 ];
 
+/// A dragged picture in the plain kind every Windows program takes, as [`dib`]
+/// makes it.
+pub const PLAIN_PICTURE: &str = "application/x-prev-picture";
+
 pub(crate) const TEXT_TYPE: &str = "text/plain;charset=utf-8";
 
 pub fn decode(bytes: &[u8], format: ImageFormat) -> Option<Bitmap> {
@@ -59,6 +63,8 @@ pub fn png_bytes(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, Stri
     Ok(png)
 }
 
+/// A picture packed for the clipboard, so that the window has nothing left to
+/// work out when it goes there.
 #[derive(Clone, Debug)]
 pub struct FigureData {
     png: std::sync::Arc<[u8]>,
@@ -83,6 +89,11 @@ impl FigureData {
                 pixel[3] = 255;
             }
         }
+        Self::as_is(&bitmap)
+    }
+
+    /// With what is clear left clear.
+    pub fn as_is(bitmap: &Bitmap) -> Result<Self, String> {
         let png = png_bytes(bitmap.width, bitmap.height, &bitmap.pixels)?.into();
         let expected = usize::try_from(bitmap.width)
             .ok()
@@ -97,18 +108,19 @@ impl FigureData {
         }
         Ok(Self {
             png,
-            dib: dib(&bitmap).into(),
+            dib: dib(bitmap).into(),
         })
     }
 }
 
 mod system;
 
+pub(crate) use system::bmp_file;
+pub use system::dib;
 pub use system::{
     CopiedFiles, CopyTurn, can_paste_markup, copied_files, copy_ask, copy_figure, copy_image,
-    copy_png, mark_pages, read,
+    copy_photo, mark_pages, read,
 };
-pub(crate) use system::{bmp_file, dib};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use system::{copy_test_files, test_board, test_copies};

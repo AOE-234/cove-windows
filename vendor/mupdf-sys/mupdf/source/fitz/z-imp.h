@@ -28,4 +28,19 @@
 void *fz_zlib_alloc(void *ctx, unsigned int items, unsigned int size);
 void fz_zlib_free(void *ctx, void *ptr);
 
+/* Cove: the zlib written in Rust unpacks (src/flate.rs), the one here only
+ * packs. */
+int fz_inflate_init(z_streamp stream, int window_bits, const char *version, int size);
+int fz_inflate_validate(z_streamp stream, int check);
+int fz_inflate(z_streamp stream, int flush);
+int fz_inflate_end(z_streamp stream);
+
+#undef inflateInit
+#undef inflateInit2
+#define inflateInit(stream) inflateInit2(stream, MAX_WBITS)
+#define inflateInit2(stream, bits) fz_inflate_init(stream, bits, ZLIB_VERSION, (int)sizeof(z_stream))
+#define inflateValidate fz_inflate_validate
+#define inflate fz_inflate
+#define inflateEnd fz_inflate_end
+
 #endif
