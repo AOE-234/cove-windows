@@ -8,7 +8,7 @@ How fast it is on Windows is not proven: there are only single measurements, fro
 
 ### Used an earlier version?
 
-If you used **Remove Location Info** in any earlier version, beta 6 (0.14.34) included, run it again in this version on those photos before sharing them again, and replace any shared copies if the place matters—in rare photo files, earlier versions could leave a place in the file.
+In rare photos, earlier versions—beta 6 (0.14.34) included—could leave a place behind. Open photos you cleared before in this version; if **Remove Location Info** is still offered, use it before sharing again and replace shared copies if the place matters.
 
 If you used beta 5 (0.14.33) or older, install this version soon—beta 6 closed security faults when opening damaged or purposely harmful PDFs, drawings, and photos (no one has reported this happening)—and also check these files:
 
