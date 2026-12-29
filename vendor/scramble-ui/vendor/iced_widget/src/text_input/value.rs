@@ -52,9 +52,15 @@ impl Value {
         self.place(start + text.len())
     }
 
+    /// Where `place` is in the text. A press can be held while a key makes the
+    /// text shorter, so a place past the end is the end.
+    fn byte(&self, place: usize) -> usize {
+        self.starts[place.min(self.len())]
+    }
+
     /// Where the word starts that ends at `place` or is the last before it.
     pub fn word_before(&self, place: usize) -> usize {
-        self.text[..self.starts[place]]
+        self.text[..self.byte(place)]
             .split_word_bound_indices()
             .rfind(|(_, word)| !word.trim().is_empty())
             .map_or(0, |(start, _)| self.place(start))
@@ -62,7 +68,7 @@ impl Value {
 
     /// Where the word ends that starts at `place` or is the first after it.
     pub fn word_after(&self, place: usize) -> usize {
-        let from = self.starts[place];
+        let from = self.byte(place);
 
         self.text[from..]
             .split_word_bound_indices()
@@ -75,7 +81,7 @@ impl Value {
     /// The word a press at `place` is on. Between two, that is the one of
     /// letters rather than a mark or a space.
     pub fn word_at(&self, place: usize) -> Range<usize> {
-        let byte = self.starts[place];
+        let byte = self.byte(place);
         let rank = |word: &str| {
             if word.contains(char::is_alphanumeric) {
                 2
@@ -90,7 +96,7 @@ impl Value {
                 *start <= byte && byte <= start + word.len()
             })
             .max_by_key(|(_, word)| rank(word))
-            .map_or(place..place, |(start, word)| {
+            .map_or(0..0, |(start, word)| {
                 self.place(start)..self.place(start + word.len())
             })
     }

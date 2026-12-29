@@ -50,6 +50,7 @@ impl PdfWindow {
             markup_option_in_more: false,
             markup_extras: Default::default(),
             sharpen: None,
+            next_sharpening: None,
             scans: None,
             escape_handled: false,
             note_return_pointer: None,
@@ -95,6 +96,7 @@ impl PdfWindow {
             last_known_stamp: None,
             saves_running: 0,
             exports_running: 0,
+            printing: Default::default(),
             save_failed: false,
             held: None,
             insert_failed: false,
@@ -117,8 +119,9 @@ impl PdfWindow {
             note_color_ticket: 0,
             latest_note_color: std::collections::HashMap::new(),
             pending_save_after_note_colors: false,
-            pending_print_after_note_colors: false,
-            pending_exports_after_note_colors: Vec::new(),
+            leaving: Vec::new(),
+            late: None,
+            closes_without: false,
             text_editor_id: Id::unique(),
             note_title_id: Id::unique(),
             field_input_id: Id::unique(),
@@ -145,7 +148,7 @@ impl PdfWindow {
             outgoing_pages: Default::default(),
             pages_leaving: 0,
             drag_started: false,
-            insert_at: None,
+            drag_ticket: 0,
             next_insert_id: 1,
             pending_inserts: Vec::new(),
             active_insert: None,
@@ -166,7 +169,7 @@ impl PdfWindow {
             drop_fade_in: None,
             drop_leaving: None,
             drop_cards_aside: std::cell::Cell::new(false),
-            live_text_enabled: true,
+            live_text_enabled: crate::pdf::ocr::BY_ITSELF,
             selection_pill_enabled: true,
             pill_dismissed: false,
             menu_request: 0,
@@ -176,6 +179,7 @@ impl PdfWindow {
             live_reload_generation: 0,
             live_reload_pending: None,
             live_reload_refused: None,
+            live_reload_told: None,
             peer_blocks_reload: false,
             peer_saving: false,
             reloaded_from: None,
@@ -218,7 +222,7 @@ impl PdfWindow {
         if self.has_pending_edits_for_live_reload()
             || self.peer_blocks_reload && self.has_sibling_tabs()
         {
-            self.notice = Some(crate::fl!("pdf-live-reload-dirty"));
+            self.tell_changed_on_disk(disk_stamp);
             return Task::none();
         }
         let State::Ready(viewer) = &self.state else {
@@ -244,6 +248,16 @@ impl PdfWindow {
         })
     }
 
+    /// Says once for each change of the file that it waits for the edits here.
+    /// The file is looked at twice a second, and what the notice covers may
+    /// say that nothing can be saved.
+    fn tell_changed_on_disk(&mut self, file: Option<FileStamp>) {
+        if self.live_reload_told != file {
+            self.live_reload_told = file;
+            self.notice = Some(crate::fl!("pdf-live-reload-dirty"));
+        }
+    }
+
     pub(super) fn finish_live_reload(
         &mut self,
         generation: u64,
@@ -264,7 +278,7 @@ impl PdfWindow {
         if self.has_pending_edits_for_live_reload()
             || self.peer_blocks_reload && self.has_sibling_tabs()
         {
-            self.notice = Some(crate::fl!("pdf-live-reload-dirty"));
+            self.tell_changed_on_disk(place.file);
             return Task::none();
         }
         if place.reverted && matches!(result, Ok(Opened::NeedsPassword)) {
@@ -281,6 +295,7 @@ impl PdfWindow {
             }
         };
         self.live_reload_refused = None;
+        self.live_reload_told = None;
         if self.has_sibling_tabs() {
             self.reloaded_from = self.document().cloned();
         }
@@ -300,6 +315,10 @@ impl PdfWindow {
         let pool = render_pool();
         let paper = self.viewer().map(PdfViewer::paper_mode).unwrap_or_default();
         let mut viewer = PdfViewer::new(handle.clone(), info.clone(), Arc::clone(&pool));
+        if let Some(shown) = self.viewer() {
+            viewer.edit.tool = shown.edit.tool;
+            viewer.reading_pointer.set(shown.reading_pointer.get());
+        }
         viewer.edit.history.number_edits_after(sent_before);
         viewer.init_paper_mode(paper);
         viewer.placement = Placement::reading(self.width_margins);
@@ -356,6 +375,7 @@ impl PdfWindow {
                 outline,
                 self.thumbnails_for(offset, height),
                 self.load_notes(),
+                self.reload_inspector(),
             ]
             .into_iter()
             .chain(primary_scrolls),
@@ -386,12 +406,15 @@ impl PdfWindow {
         if owner.is_none() {
             self.bookmarks = Default::default();
             if let Some(store) = bookmarks::default_path() {
-                self.bookmarks.borrow_mut().rows = BookmarkStore::load_from(&store)
-                    .get(&self.path)
-                    .iter()
-                    .filter(|b| b.page < info.page_sizes.len())
-                    .cloned()
-                    .collect();
+                match BookmarkStore::read_for_update(&store) {
+                    Ok(store) => self.show_bookmarks(&store, info.page_sizes.len()),
+                    Err(error) => {
+                        self.bookmarks.borrow_mut().unread = true;
+                        self.notice.get_or_insert_with(|| {
+                            crate::fl!("pdf-bookmarks-read-failed", error = error.to_string())
+                        });
+                    }
+                }
             }
         }
         if let Some(store) = prev_store::versions::VersionStore::default_location()

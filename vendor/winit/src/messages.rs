@@ -39,6 +39,7 @@ use crate::event::{Event, Ime, MouseScrollDelta, Touch, TouchPhase, WindowEvent}
 use crate::ime::ImeContext;
 use crate::keyboard::Keys;
 use crate::layout;
+use crate::platform::buttons::set_press_raised_window;
 use crate::platform::pinch;
 use crate::runner::Runner;
 use crate::state::{ImeState, WindowState, frame_around, lock, outer_size, reshape};
@@ -337,6 +338,20 @@ unsafe fn answer(
                 turned(message == WM_MOUSEHWHEEL, wparam, lparam, data, &send);
                 Some(0)
             }
+            // Windows asks this just before the press that brings a window forward.
+            WM_MOUSEACTIVATE => {
+                let (on, press) = (low(lparam as usize), high(lparam as usize));
+                let mut state = data.lock();
+                state.raising = !state.has_focus()
+                    && u32::from(on) == HTCLIENT
+                    && u32::from(press) == WM_LBUTTONDOWN;
+                None
+            }
+            WM_POINTERACTIVATE => {
+                let mut state = data.lock();
+                state.raising = !state.has_focus() && u32::from(high(wparam)) == HTCLIENT;
+                None
+            }
             WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
             | WM_MBUTTONUP | WM_XBUTTONDOWN | WM_XBUTTONUP => {
                 let button = match message {
@@ -351,6 +366,9 @@ unsafe fn answer(
                     WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
                 );
                 hold_mouse(window, pressed, data);
+                if pressed {
+                    set_press_raised_window(mem::take(&mut data.lock().raising));
+                }
                 update_modifiers(data, &send);
                 send(WindowEvent::MouseInput { pressed, button });
                 Some(0)
@@ -371,6 +389,9 @@ unsafe fn answer(
                 let mut kind = 0;
                 if GetPointerType(id, &mut kind) == 0 || !matches!(kind, PT_TOUCH | PT_PEN) {
                     return None;
+                }
+                if message == WM_POINTERDOWN {
+                    set_press_raised_window(mem::take(&mut data.lock().raising));
                 }
                 match message {
                     // One that is down goes on past the window's edge.
@@ -576,15 +597,25 @@ fn onto_screen(screen: HMONITOR, area: &mut RECT) {
     let moved = |step: i32| {
         let sx = x * step.min(dx);
         let sy = y * step.min(dy);
-        RECT { left: area.left.saturating_add(sx), right: area.right.saturating_add(sx),
-               top: area.top.saturating_add(sy), bottom: area.bottom.saturating_add(sy) }
+        RECT {
+            left: area.left.saturating_add(sx),
+            right: area.right.saturating_add(sx),
+            top: area.top.saturating_add(sy),
+            bottom: area.bottom.saturating_add(sy),
+        }
     };
     let mut low = 0;
     let mut high = (x.abs() * dx).max(y.abs() * dy);
-    if on(&moved(high)) != screen { return; }
+    if on(&moved(high)) != screen {
+        return;
+    }
     while high - low > 1 {
         let mid = low + (high - low) / 2;
-        if on(&moved(mid)) == screen { high = mid; } else { low = mid; }
+        if on(&moved(mid)) == screen {
+            high = mid;
+        } else {
+            low = mid;
+        }
     }
     *area = moved(high);
 }
@@ -729,14 +760,21 @@ fn touched(window: HWND, id: u32, pen: bool, send: &impl Fn(WindowEvent)) {
         if GetPointerFrameInfoHistory(id, &mut times, &mut fingers, ptr::null_mut()) == 0 {
             return;
         }
-        let length = |rows: u32, columns: u32| (rows as usize).checked_mul(columns as usize)
-            .filter(|n| (1..=65536).contains(n));
-        let Some(capacity) = length(times, fingers) else { return; };
+        let length = |rows: u32, columns: u32| {
+            (rows as usize)
+                .checked_mul(columns as usize)
+                .filter(|n| (1..=65536).contains(n))
+        };
+        let Some(capacity) = length(times, fingers) else {
+            return;
+        };
         let mut list = vec![mem::zeroed::<POINTER_INFO>(); capacity];
         if GetPointerFrameInfoHistory(id, &mut times, &mut fingers, list.as_mut_ptr()) == 0 {
             return;
         }
-        let Some(used) = length(times, fingers).filter(|&n| n <= capacity) else { return; };
+        let Some(used) = length(times, fingers).filter(|&n| n <= capacity) else {
+            return;
+        };
         list.truncate(used);
         static FREQUENCY: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
         let second = *FREQUENCY.get_or_init(|| {

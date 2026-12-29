@@ -1,13 +1,16 @@
 use crate::common::{assemble_pdf, stream_object};
 use crate::harness::{
-    edit_doc, export_handle, note, open_doc, open_handle, page_text, qpdf_check, render_pixel,
-    save_handle,
+    display_of, edit_doc, export_handle, markup_of, note, open_doc, open_handle, page_text,
+    qpdf_check, qpdf_whole_file, render_pixel, save_handle,
 };
+use futures::executor::block_on;
 use mupdf::pdf::{PdfDocument, PdfObject};
+use prev_pdf::annotation::Annotation;
 use prev_pdf::engine::{Document, Engine, ExportOptions, Marks};
 use prev_pdf::mupdf_engine::MupdfEngine;
-use prev_pdf::worker::{DocumentHandle, Edit};
-use std::path::PathBuf;
+use prev_pdf::worker::{DocumentHandle, Edit, PageEdit, flatten};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const LOOK: &str = "/Type /XObject /Subtype /Form /BBox [0 0 50 50]";
 const FONT: &str = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
@@ -217,6 +220,92 @@ fn an_unused_object_that_cannot_be_read_does_not_stop_a_save() {
 }
 
 #[test]
+fn a_wrong_place_in_the_table_never_costs_an_unsaved_mark() {
+    let words = |marks: Vec<Annotation>| -> Vec<String> {
+        marks.into_iter().map(|mark| mark.contents).collect()
+    };
+    let edits: [(Edit, &[&str]); 2] = [
+        (Edit::Remove("old".into()), &[]),
+        (Edit::Add(note("A grade", 100.), None), &["Old", "A grade"]),
+    ];
+    for (pictures, needed) in [("", false), ("/XObject << /X 6 0 R >>", true)] {
+        let whole = two_pages(
+            &format!("/Resources << {pictures} >>"),
+            "/Resources << >> /Annots [7 0 R]",
+            &[
+                b"<< /Unused true >>".to_vec(),
+                stream_object(LOOK, b"1 0 0 rg 0 0 50 50 re f"),
+                b"<< /Type /Annot /Subtype /Text /Rect [9 9 29 29] /NM (old) /Contents (Old) >>"
+                    .to_vec(),
+            ],
+        );
+        let mut lines: Vec<&[u8]> = whole.split_inclusive(|byte| *byte == b'\n').collect();
+        let table = lines.iter().position(|line| *line == b"xref\n").unwrap();
+        let entry = |object: usize| table + 2 + object;
+        lines[entry(6)] = lines[entry(5)];
+        let bytes = lines.concat();
+        for (edit, expected) in &edits {
+            let dir = tempfile::tempdir().unwrap();
+            let (handle, info, path) = open_handle(&dir, "marks.pdf", &bytes);
+            assert!(!info.repaired);
+            edit_doc(&handle, 1, edit.clone());
+            drop(display_of(&handle, 0));
+            let target = path.clone();
+            let saved = flatten(block_on(handle.save(Box::new(move |bytes| {
+                std::fs::write(&target, bytes).map_err(|error| error.to_string())
+            }))));
+            let file = std::fs::read(&path).unwrap();
+            if needed {
+                assert!(saved.is_err(), "says saved");
+                assert_eq!(file, bytes);
+            } else {
+                saved.unwrap();
+                let again = MupdfEngine.open_bytes(&file).unwrap();
+                assert_eq!(words(again.annotations(1).unwrap()), **expected);
+            }
+            assert_eq!(words(markup_of(&handle, 1).annotations), **expected);
+        }
+    }
+}
+
+#[test]
+fn a_wrong_place_in_the_table_never_brings_back_what_was_redacted() {
+    let redact = b"<< /Type /Annot /Subtype /Redact /Rect [10 90 190 120] >>";
+    let shown = "BT /F1 12 Tf 20 100 Td (SECRETword) Tj ET";
+    for listed in ["", "/XObject << /X 6 0 R >>"] {
+        let whole = two_pages(
+            "/Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R /Annots [8 0 R]",
+            &format!("/Resources << {listed} >>"),
+            &[
+                FONT.into(),
+                stream_object(LOOK, b"1 0 0 rg 0 0 50 50 re f"),
+                stream_object("", shown.as_bytes()),
+                redact.to_vec(),
+            ],
+        );
+        let mut lines: Vec<&[u8]> = whole.split_inclusive(|byte| *byte == b'\n').collect();
+        let table = lines.iter().position(|line| *line == b"xref\n").unwrap();
+        let entry = |object: usize| table + 2 + object;
+        lines[entry(6)] = lines[entry(5)];
+        let bytes = lines.concat();
+        let dir = tempfile::tempdir().unwrap();
+        let (handle, info, path) = open_handle(&dir, "marked.pdf", &bytes);
+        assert!(!info.repaired);
+        let applied = flatten(block_on(handle.pages(PageEdit::ApplyRedactions)));
+        let target = path.clone();
+        let saved = flatten(block_on(handle.save(Box::new(move |bytes| {
+            std::fs::write(&target, bytes).map_err(|error| error.to_string())
+        }))));
+        applied.unwrap();
+        saved.unwrap();
+        // The drawing of the other page is found in its right place.
+        let written = qpdf_whole_file(&path);
+        assert!(!written.contains("SECRETword"));
+        assert_eq!(written.contains("0 0 50 50 re"), !listed.is_empty());
+    }
+}
+
+#[test]
 fn a_signed_pdf_with_bytes_before_it_is_saved() {
     let mut signed = b"mail-head\n".to_vec();
     signed.extend(assemble_pdf(&[
@@ -235,4 +324,79 @@ fn a_signed_pdf_with_bytes_before_it_is_saved() {
     assert!(!info.repaired);
     let marks = crate::harness::markup_of(&again, 0).annotations;
     assert_eq!(marks[0].contents, "A grade");
+}
+
+/// The first part of page 2 is empty and not packed.
+#[test]
+fn a_protected_page_with_an_empty_part_keeps_its_text() {
+    let words = |n: usize| {
+        // Long, or nothing of it gets into the empty part.
+        let lines = format!("(Words of page {n}) Tj ").repeat(40);
+        stream_object("", format!("BT /F 12 Tf 20 100 Td {lines} ET").as_bytes())
+    };
+    let page = "/Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] \
+/Resources << /Font << /F 5 0 R >> >> /Contents";
+    let dir = tempfile::tempdir().unwrap();
+    let (plain, locked) = (dir.path().join("plain.pdf"), dir.path().join("locked.pdf"));
+    let file = assemble_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".to_vec(),
+        format!("<< {page} 6 0 R >>").into_bytes(),
+        format!("<< {page} [7 0 R 8 0 R] >>").into_bytes(),
+        FONT.into(),
+        words(1),
+        stream_object("", b""),
+        words(2),
+    ]);
+    std::fs::write(&plain, file).unwrap();
+    let check = |what: &str, path: &Path, pages: &[usize]| {
+        let saved = MupdfEngine.open(path).unwrap();
+        for (at, page) in pages.iter().enumerate() {
+            let text = page_text(&*saved.display(at).unwrap());
+            assert!(
+                text.contains(&format!("Words of page {page}")),
+                "{what}: {text}"
+            );
+        }
+        // What was read into the empty part does not always hide the text.
+        let file = qpdf_whole_file(path);
+        let mut parts = file.split("%% Contents for page ").skip(1);
+        assert!(
+            parts.all(|part| {
+                let content = part.split("stream\n").nth(1).unwrap();
+                content.trim_end_matches("end").trim().is_empty() || content.contains("Words of")
+            }),
+            "{what}"
+        );
+    };
+    for lock in [
+        &["128", "--use-aes=y"][..],
+        &["256"],
+        &["128", "--use-aes=n"],
+    ] {
+        let made = Command::new("qpdf")
+            .args(["--allow-weak-crypto", "--compress-streams=n"])
+            .args(["--stream-data=preserve", "--object-streams=disable"])
+            .args(["--encrypt", "", "owner"])
+            .args(lock)
+            .arg("--")
+            .args([&plain, &locked])
+            .status();
+        assert!(made.unwrap().success());
+        let (handle, _, path) = open_handle(&dir, "saved.pdf", &std::fs::read(&locked).unwrap());
+        for save in ["first save", "second save"] {
+            edit_doc(&handle, 1, Edit::Add(note("Good", 40.), None));
+            save_handle(&handle, &path);
+            check(&format!("{lock:?}, {save}"), &path, &[1, 2]);
+        }
+        let target = dir.path().join("out.pdf");
+        for (pages, shown) in [(None, &[1, 2][..]), (Some(vec![1]), &[2])] {
+            let options = ExportOptions {
+                pages,
+                ..Default::default()
+            };
+            export_handle(&handle, options, &target);
+            check(&format!("{lock:?}, export"), &target, shown);
+        }
+    }
 }

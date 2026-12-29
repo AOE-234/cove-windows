@@ -205,7 +205,6 @@ pages-paste = { $count ->
     [two] הדבקת שני עמודים
    *[other] הדבקת { $count } עמודים
 }
-pages-crop = חיתוך לפי הבחירה
 pages-select-all = בחירת כל העמודים
 pages-delete = { $count ->
     [one] מחיקת העמוד

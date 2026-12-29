@@ -25,6 +25,9 @@ pub struct SaveDriver {
     pub prev: Prev,
     pub drop_ticks: usize,
     autosave: Option<Duration>,
+    /// How long it waits before it looks for answers again. More than a
+    /// moment is a busy PC: several answers are there at once.
+    pub pause: Duration,
     streams: Vec<BoxStream<'static, Run<Message>>>,
     pub closed: Vec<window::Id>,
     pub focused: Vec<window::Id>,
@@ -43,19 +46,14 @@ impl Default for SaveDriver {
 impl SaveDriver {
     pub fn new() -> Self {
         isolate_stores();
-        // Blank test pages look scanned. Turn recognition on where a test
-        // reads words from a picture.
-        let settings = Settings {
-            live_text_ocr: false,
-            ..Settings::default()
-        };
-        let mut prev = Prev::with_settings(settings, None, None);
+        let mut prev = Prev::with_settings(crate::settings(), None, None);
         prev.without_a_screen();
         Self {
             prev,
             streams: Vec::new(),
             drop_ticks: 0,
             autosave: None,
+            pause: Duration::from_millis(2),
             closed: Vec::new(),
             focused: Vec::new(),
             exited: false,
@@ -176,11 +174,11 @@ impl SaveDriver {
                 self.send(Message::WindowClosed(id));
             }
             if outputs.is_empty() {
-                std::thread::sleep(Duration::from_millis(2));
+                std::thread::sleep(self.pause);
                 continue;
             }
             for message in outputs {
-                if let Message::Pdf(id, pdf_window::Message::PrintReady(Ok(file))) = &message {
+                if let Message::Pdf(id, pdf_window::Message::PrintReady(Ok(file), _)) = &message {
                     self.printed.push(std::fs::read(file.as_ref()).unwrap());
                     let id = *id;
                     drop(message);
@@ -366,7 +364,7 @@ impl SaveDriver {
 }
 
 mod worker;
-pub use worker::hold_worker;
+pub use worker::{hold_document, hold_worker};
 
 /// Marks a file Read-only, as its Properties do, until dropped, even on panic.
 pub struct ReadOnlyLock(PathBuf);

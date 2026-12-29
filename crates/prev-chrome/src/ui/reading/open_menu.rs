@@ -237,17 +237,6 @@ pub fn recent_row<'a, M: Clone + 'a>(
     recents: &[(String, PathBuf)],
     open: M,
 ) -> Element<'a, M> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let sf = match ext.as_str() {
-        "pdf" => "doc.richtext",
-        "md" | "markdown" | "txt" => "doc.text",
-        "svg" | "png" | "jpg" | "jpeg" | "webp" | "heic" | "gif" | "tiff" => "photo",
-        _ => "doc",
-    };
     let (size, side, gap, height, room) = match menu {
         RecentMenu::Tab => (12.5, 16, 8., 28, 198.),
         // 248 pt wide, less 12 panel padding, two end insets, icon and gap.
@@ -256,7 +245,7 @@ pub fn recent_row<'a, M: Clone + 'a>(
     let folder = distinguishing_folder(path, recents.iter().take(7).map(|(_, p)| p.as_path()));
     let (display, _) = bar::file_label(name, folder.as_deref(), size, room);
     let icon = container(bar::symbol(
-        sf,
+        crate::filetype::symbol(path),
         Icon::Draft,
         f64::from(size) + 0.5,
         side,

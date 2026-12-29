@@ -6,13 +6,16 @@ impl Prev {
         if state.dialog_open {
             return state;
         }
-        state.reopen_closed = self.can_reopen_closed();
-        state.merge_windows = !state.settings_open && self.can_merge_windows();
-        state.trash = self
+        let front = self
             .focused
             .and_then(|id| self.windows.get(&id))
-            .or_else(|| self.windows.values().next())
-            .is_some_and(|window| self.can_trash_front(window));
+            .or_else(|| self.windows.values().next());
+        if front.is_some_and(|window| window.active_tab().typing_in_own_field()) {
+            state.edits = Default::default();
+        }
+        state.reopen_closed = self.can_reopen_closed();
+        state.merge_windows = !state.settings_open && self.can_merge_windows();
+        state.trash = front.is_some_and(|window| self.can_trash_front(window));
         state
     }
 

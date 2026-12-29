@@ -157,6 +157,12 @@ impl PdfObject {
         Ok(unsafe { Buffer::from_raw(inner) }.as_bytes().to_vec())
     }
 
+    /// As [`Self::read_stream`], but data that breaks off is an error.
+    pub fn read_sound_stream(&self) -> Result<Vec<u8>, Error> {
+        let inner = unsafe { ffi_try!(mupdf_pdf_read_sound_stream(context(), self.inner)) }?;
+        Ok(unsafe { Buffer::from_raw(inner) }.as_bytes().to_vec())
+    }
+
     pub fn read_raw_stream(&self) -> Result<Vec<u8>, Error> {
         let inner = unsafe { ffi_try!(mupdf_pdf_read_raw_stream(context(), self.inner)) }?;
         Ok(unsafe { Buffer::from_raw(inner) }.as_bytes().to_vec())

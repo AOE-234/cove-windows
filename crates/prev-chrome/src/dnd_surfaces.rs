@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::dnd::{DragEvent, DragPayloadInfo};
 
@@ -12,7 +12,6 @@ pub(crate) type Handler = Box<dyn Fn(DragEvent) + Send + Sync>;
 
 pub(crate) static HANDLER: RwLock<Option<Handler>> = RwLock::new(None);
 pub(crate) static ACCEPTED: RwLock<Vec<String>> = RwLock::new(Vec::new());
-pub(crate) static PREFER_MOVE: AtomicBool = AtomicBool::new(false);
 pub(crate) static DRAGGING_FILE_COUNT: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static SURFACE_DRAGS: RwLock<Option<HashMap<usize, DragPayloadInfo>>> =
     RwLock::new(None);
@@ -26,10 +25,6 @@ pub fn set_accepted_mimes(mimes: Vec<String>) {
     *ACCEPTED
         .write()
         .unwrap_or_else(|poison| poison.into_inner()) = mimes;
-}
-
-pub fn set_prefer_move(prefer: bool) {
-    PREFER_MOVE.store(prefer, Ordering::Relaxed);
 }
 
 /// How many files the drag under way carries.
@@ -185,11 +180,8 @@ pub(crate) fn is_raster_image_uri(uri: &str) -> bool {
     let Some(path) = crate::dialog::file_uri_to_path(uri) else {
         return false;
     };
-    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-        return false;
-    };
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "png" | "jpg" | "jpeg" | "webp" | "avif" | "tif" | "tiff" | "bmp" | "gif" | "heic" | "heif"
-    )
+    let ext = path.extension().and_then(|ext| ext.to_str());
+    ext.is_some_and(|ext| {
+        (crate::dialog::photos().iter()).any(|photo| ext.eq_ignore_ascii_case(photo))
+    })
 }

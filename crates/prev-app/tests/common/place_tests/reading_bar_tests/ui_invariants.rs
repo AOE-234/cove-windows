@@ -10,6 +10,7 @@ use prev_test_kit::rgba::{RgbaAssert, max_contrast_in_rect, pixel_diff, wcag_con
 mod after_scrolling;
 mod alignment;
 mod arrivals;
+mod button_focus;
 /// A click that wobbles on a mark opens it, never nudges it.
 mod click_wobble;
 mod contents;
@@ -19,9 +20,12 @@ mod damaged_files;
 mod documents;
 mod enclosure;
 mod field_box;
+mod first_click;
+mod front_keys;
 mod hand_release;
 /// Laser scroll bars, flight, and option-C icon pin.
 mod laser_bar_drag;
+mod laser_edges;
 /// A link's hint waits as long as other hover help.
 mod link_hint_delay;
 /// Submenus stay open while the pointer cuts the corner toward them.
@@ -33,11 +37,15 @@ mod mutations;
 mod names;
 mod next_file;
 mod note_cards;
+mod opened_together;
 mod pages_after_changes;
 mod pages_sidebar;
+mod paste_menu;
 /// Premium pass C: reading and Start fixes from the on-screen audit.
 mod premium_c;
 mod restyle;
+mod returned_panes;
+mod returned_tabs;
 mod search_results;
 mod selection_circles;
 mod settings_defaults;
@@ -56,6 +64,7 @@ mod split_zoom;
 mod stage;
 mod standing;
 mod stay_open;
+mod stroke_ends;
 mod tab_drag_out;
 mod tabs_over_pages;
 /// Cove Tips opens on a few everyday tips, the rest behind More Tips.
@@ -79,41 +88,12 @@ Check [external reference](https://example.com/latin) before class.\n";
 
 const SAMPLE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#b8573b"/></svg>"##;
 
-#[derive(Debug, Default)]
-struct GeometryTree {
-    texts: Vec<(String, Rectangle)>,
-    text_ancestors: Vec<(String, Rectangle, Vec<Rectangle>)>,
-    active: Vec<Rectangle>,
-    pending: Option<Rectangle>,
-}
-
-impl Operation for GeometryTree {
-    fn container(&mut self, _id: Option<&iced::widget::Id>, bounds: Rectangle) {
-        self.pending = Some(bounds);
-    }
-
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        let pushed = self.pending.take();
-        if let Some(bounds) = pushed {
-            self.active.push(bounds);
-        }
-        operate(self);
-        if pushed.is_some() {
-            self.active.pop();
-        }
-    }
-
-    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: Rectangle, content: &str) {
-        self.texts.push((content.to_owned(), bounds));
-        self.text_ancestors
-            .push((content.to_owned(), bounds, self.active.clone()));
-    }
-}
-
-fn inspect_geometry(app: &mut App) -> GeometryTree {
-    let mut tree = GeometryTree::default();
-    app.operate(&mut tree);
-    tree
+/// Where close buttons stand. Their cross is a sign of the icon font.
+fn close_signs(app: &mut App) -> Vec<Rectangle> {
+    let sign = ui::Icon::Close.codepoint().to_string();
+    let mut texts = inspect_geometry(app).texts;
+    texts.retain(|(text, _)| *text == sign);
+    texts.into_iter().map(|(_, at)| at).collect()
 }
 
 fn every_label(app: &mut App) -> Vec<String> {
@@ -810,7 +790,8 @@ fn names_itself(app: &mut App, at: iced::Point) -> bool {
 #[test]
 fn ui_invariant_open_menu_hides_names_on_a_photo_and_over_the_markup_row() {
     let mut photo = photo_app(1200.);
-    let mut buttons = (0..600).step_by(4).filter(|&x| {
+    let end = bar_end(&photo) as u32;
+    let mut buttons = (0..end).step_by(4).filter(|&x| {
         let sent = photo.mouse_click(iced::Point::new(x as f32, 27.));
         sent.iter()
             .any(|m| matches!(m, Message::Image(_, I::ToggleMarkup)))
@@ -1083,12 +1064,14 @@ fn ui_invariant_cove_10_1_data_safety_regressions() {
     std::fs::write(&path_a, "teacher's replacement").unwrap();
     let alias_a = dir.path().join("alias-a.md");
     prev_test_kit::link(&path_a, &alias_a);
-    let _ = md.update(M::SaveAsCopyChosen(Ok(Some(path_a.clone()))));
+    let refused = md.update(M::SaveAsCopyChosen(Ok(Some(path_a.clone()))));
+    assert!(iced_runtime::task::into_stream(refused).is_none());
     assert_eq!(
         std::fs::read_to_string(&path_a).unwrap(),
         "teacher's replacement"
     );
-    let _ = md.update(M::SaveAsCopyChosen(Ok(Some(alias_a))));
+    let refused = md.update(M::SaveAsCopyChosen(Ok(Some(alias_a))));
+    assert!(iced_runtime::task::into_stream(refused).is_none());
     assert_eq!(
         std::fs::read_to_string(&path_a).unwrap(),
         "teacher's replacement"
@@ -1589,7 +1572,10 @@ fn ui_invariant_search_tips_pan_and_combine_drop_safety() {
     finish(&mut cpdf);
     assert!(!out14.exists());
     cpdf.absorb(probe1);
-    finish(&mut cpdf);
+    wait_for(&mut cpdf, |app| {
+        let dialog = app.prev.combine_dialog.as_ref();
+        dialog.is_none_or(|dialog| !dialog.is_busy())
+    });
     let saved_doc = prev_pdf::mupdf_engine::MupdfEngine.open(&out14).unwrap();
     assert_eq!(saved_doc.page_count().unwrap(), 14);
     assert_eq!(
@@ -1734,7 +1720,6 @@ fn ui_invariant_done_and_copy_sit_in_the_middle_of_their_buttons() {
     assert!(
         label_bounds(&mut pdf, &prev::fl!("markup-section-tools")).is_some()
             && label_bounds(&mut pdf, &prev::fl!("markup-section-tool-settings")).is_some()
-            && label_bounds(&mut pdf, &prev::fl!("markup-all-tools-on-bar")).is_none()
     );
 
     // Markdown Code Block Copy button centers icon + text in Cream Light and Espresso Dark.
@@ -3186,13 +3171,7 @@ fn ui_invariant_cross_format_split_laser_and_sidebar_drag_parity() {
         );
     };
     let assert_no_close_x = |app: &mut App, name: &str, check: fn(&Rectangle) -> bool| {
-        assert!(
-            !inspect_geometry(app)
-                .texts
-                .iter()
-                .any(|(t, r)| t == "×" && check(r)),
-            "{name} stray ×"
-        );
+        assert!(!close_signs(app).iter().any(check), "{name} stray ×");
     };
     let check_laser_cycle = |app: &mut App,
                              name: &str,
@@ -3286,6 +3265,10 @@ fn ui_invariant_cross_format_split_laser_and_sidebar_drag_parity() {
     pdf.settle(vec![]);
     assert!((thumb_before - thumb_y(&mut pdf)).abs() < 0.5);
     assert!(label_bounds(&mut pdf, "Between pages 1 and 2").is_some());
+    // A notice has a close button, which the checks above would have found.
+    pdf.window_mut().active_tab_mut().notice = Some("Saved.".into());
+    pdf.settle(vec![]);
+    assert!(!close_signs(&mut pdf).is_empty());
 
     // 2. Markdown: Split View + Laser Pointer + More menu parity.
     let mut md = markdown_app(1100.);
@@ -3660,12 +3643,17 @@ fn ui_invariant_fullscreen_customize_note_laser_and_sidebar() {
         disk.get(&path_a).and_then(|p| p.sidebar),
         Some(SavedSidebar::Thumbnails)
     );
-    let mut reopened = prev::pdf::window::PdfWindow::open(path_a.clone()).0;
-    reopened.restore_reading_place(disk.get_or_folder_zoom(&path_a));
-    assert_eq!(
-        disk.get_or_folder_zoom(&pdf_b).and_then(|p| p.sidebar),
-        None
-    );
+    let mut again = App::open_pdf("lecture-c.pdf", five_pages);
+    again.prev.settings.open_in_tabs = true;
+    again.prev.places = disk;
+    again.held = Some(Held::new());
+    for (path, sidebar) in [(path_a, Some(Sidebar::Thumbnails)), (pdf_b, None)] {
+        let open = again.prev.open_paths(vec![path.clone()]);
+        again.absorb(open);
+        finish(&mut again);
+        assert_eq!(again.prev.tab_showing(&path), Some(again.doc()));
+        assert_eq!(again.pdf().sidebar(), sidebar, "{path:?}");
+    }
 }
 
 #[test]

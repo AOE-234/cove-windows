@@ -8,9 +8,7 @@ impl DocumentThread {
         expected_stamp: Option<FileStamp>,
         shared_stamp: Arc<Mutex<Option<FileStamp>>>,
     ) -> Self {
-        *shared_stamp
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner()) = expected_stamp;
+        *shared_stamp.lock().unwrap_or_else(|e| e.into_inner()) = expected_stamp;
         Self {
             stopped: document.was_repaired().then_some(WriteStop::Repaired),
             document,
@@ -25,8 +23,9 @@ impl DocumentThread {
             searches: VecDeque::new(),
             words: ReadWords::default(),
             next: None,
-            edited: false,
+            revision: 0,
             typing_on_disk: false,
+            redacted: None,
             page_order_lost: false,
         }
     }
@@ -152,7 +151,6 @@ impl DocumentThread {
                 other_pages = self.document.set_field(page, *id, value)?
             }
         }
-        self.edited = true;
         other_pages.retain(|&p| p != page);
         self.displays
             .retain(|p, _| *p != page && !other_pages.contains(p));
@@ -164,6 +162,7 @@ impl DocumentThread {
             page,
             snapshot: None,
             removed,
+            revision: self.changed(),
         })
     }
 
@@ -297,11 +296,10 @@ impl DocumentThread {
                 )?;
                 PageOutcome::Cropped(before)
             }
-            PageEdit::ApplyRedactions => PageOutcome::Redacted(self.document.apply_redactions()?),
+            PageEdit::ApplyRedactions => PageOutcome::Redacted(self.redact()?),
         };
         // The edit succeeded. If the window cannot learn the new order,
         // even a matching page count no longer makes a save safe.
-        self.edited = true;
         self.figures
             .remap(self.document.as_ref(), mapping, &outcome);
         let info = self.info().map_err(|_| self.lose_page_order())?;
@@ -309,6 +307,7 @@ impl DocumentThread {
             figures: self.figures.active.clone(),
             info,
             outcome,
+            revision: self.changed(),
         })
     }
 

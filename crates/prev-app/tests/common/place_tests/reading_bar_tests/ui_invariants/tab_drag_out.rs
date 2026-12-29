@@ -20,16 +20,20 @@ fn open_tabs(width: f32, names: &[&str]) -> App {
         .collect();
     let open = app.prev.open_paths(paths);
     app.absorb(open);
+    finish_opening(&mut app);
+    app
+}
+
+pub(super) fn finish_opening(app: &mut App) {
     let began = std::time::Instant::now();
     loop {
-        finish(&mut app);
+        finish(app);
         if app.prev.open_batches.is_empty() {
             break;
         }
         // Looking at each file takes longer on a slow machine.
         assert!(began.elapsed().as_secs() < 20, "the tabs never opened");
     }
-    app
 }
 
 pub(super) fn two_tabs(width: f32) -> App {

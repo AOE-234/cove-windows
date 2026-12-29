@@ -22,6 +22,8 @@
 
 #include "mupdf/fitz.h"
 #include "pdf-annot-imp.h"
+#include "pdf-cove.h"
+#include "pdf-imp.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +45,46 @@ pdf_set_page_tree_cache(fz_context *ctx, pdf_document *doc, int enabled)
 	}
 }
 
+/* Cove: some programs put the only page where the tree of pages should start. */
+static int
+is_only_page(fz_context *ctx, pdf_obj *root)
+{
+	return pdf_is_dict(ctx, root) && !pdf_dict_get(ctx, root, PDF_NAME(Kids)) &&
+		(pdf_name_eq(ctx, pdf_dict_get(ctx, root, PDF_NAME(Type)), PDF_NAME(Page)) ||
+		pdf_dict_get(ctx, root, PDF_NAME(MediaBox)) || pdf_dict_get(ctx, root, PDF_NAME(Contents)));
+}
+
+enum { NOT_A_PAGE, ONE_PAGE, PAGE_GROUP };
+
+/* Cove: what stands at a place in a group of pages. Showing, finding, counting
+ * and changing pages all ask this, so that they mean the same page. */
+static int
+kind_of_kid(fz_context *ctx, pdf_obj *kid)
+{
+	pdf_obj *type;
+
+	if (!pdf_is_dict(ctx, kid))
+	{
+		fz_warn(ctx, "non-page object in page tree");
+		return NOT_A_PAGE;
+	}
+	type = pdf_dict_get(ctx, kid, PDF_NAME(Type));
+	if (pdf_name_eq(ctx, type, PDF_NAME(Pages)))
+		return PAGE_GROUP;
+	if (pdf_name_eq(ctx, type, PDF_NAME(Page)))
+		return ONE_PAGE;
+	return pdf_dict_get(ctx, kid, PDF_NAME(Kids)) ? PAGE_GROUP : ONE_PAGE;
+}
+
+/* The number of pages the document says it has. */
+static int
+pdf_claimed_pages(fz_context *ctx, pdf_document *doc)
+{
+	return pdf_dict_get_int(ctx, pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages"), PDF_NAME(Count));
+}
+
+static int pdf_has_page_map(fz_context *ctx, pdf_document *doc);
+
 int
 pdf_count_pages(fz_context *ctx, pdf_document *doc)
 {
@@ -53,10 +95,15 @@ pdf_count_pages(fz_context *ctx, pdf_document *doc)
 	 * (or when linear loading ends) */
 	if (doc->linear_page_count != 0)
 		pages = doc->linear_page_count;
+	/* Cove: the pages that are there. The document can say another number. */
+	else if (pdf_has_page_map(ctx, doc))
+		return doc->map_page_count;
 	else
-		pages = pdf_to_int(ctx, pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages/Count"));
+		pages = pdf_claimed_pages(ctx, doc);
 	if (pages < 0)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "Invalid number of pages");
+	if (pages == 0 && is_only_page(ctx, pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages")))
+		pages = 1;
 	/* set an upper bound to cope with malicious /Count entries; as there
 	 * can't possibly be more pages than objects in the file! */
 	if (pages >= pdf_xref_len(ctx, doc))
@@ -77,41 +124,79 @@ clear_mark(fz_context *ctx, pdf_mark_bits *marks, pdf_obj *obj)
 		marks->bits[num >> 3] &= ~(1 << (num & 7));
 }
 
+/* Cove: a node so far from the root that the way to many pages is long. */
 static int
-pdf_load_page_tree_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int idx, pdf_mark_bits *empty, pdf_cycle_list *cycle_up)
+is_very_deep(int pages, int depth)
+{
+	return depth >= (pages > 100000 ? 8 : 32);
+}
+
+/* Cove: a walk through all groups. It changes nothing in the document. */
+typedef struct
+{
+	pdf_mark_bits *empty;
+	pdf_mark_bits *groups;
+	pdf_rev_page_map *rev;
+	pdf_obj **fwd;
+	int len;
+	int max;
+	int claimed;
+	int counts_wrong;
+	int group_twice;
+} page_walk;
+
+static void
+pdf_walk_page(fz_context *ctx, pdf_document *doc, pdf_obj *page, page_walk *walk)
+{
+	if (walk->len >= pdf_xref_len(ctx, doc))
+		fz_throw(ctx, FZ_ERROR_FORMAT, "too many kids in page tree");
+	if (walk->len == walk->max)
+	{
+		int max = walk->max * 2;
+		walk->rev = Memento_label(fz_realloc_array(ctx, walk->rev, max, pdf_rev_page_map), "pdf_rev_page_map");
+		walk->fwd = Memento_label(fz_realloc_array(ctx, walk->fwd, max, pdf_obj *), "pdf_fwd_page_map");
+		walk->max = max;
+	}
+	walk->rev[walk->len].page = walk->len;
+	walk->rev[walk->len].object = pdf_to_num(ctx, page);
+	walk->fwd[walk->len] = pdf_keep_obj(ctx, page);
+	walk->len++;
+}
+
+static void
+pdf_walk_page_group(fz_context *ctx, pdf_document *doc, pdf_obj *node, page_walk *walk, pdf_cycle_list *cycle_up)
 {
 	pdf_cycle_list cycle;
-	int first = idx;
-	pdf_obj *type = pdf_dict_get(ctx, node, PDF_NAME(Type));
-	if (pdf_name_eq(ctx, type, PDF_NAME(Pages)))
+	int first = walk->len;
+	pdf_obj *kids = pdf_dict_get(ctx, node, PDF_NAME(Kids));
+	int i, n = pdf_array_len(ctx, kids);
+
+	if (pdf_cycle(ctx, &cycle, cycle_up, node))
+		fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in page tree");
+	/* Cove: pdf_cycle gives up much later, after loading much more. */
+	if (is_very_deep(walk->claimed, cycle.depth))
+		fz_throw(ctx, FZ_ERROR_FORMAT, "page tree too deep for a map");
+	/* Cove: a group without pages is read once. Listed twice on every
+	 * level, such groups doubled the work each time. */
+	if (pdf_mark_bits_set(ctx, walk->empty, node))
+		return;
+	for (i = 0; i < n; ++i)
 	{
-		pdf_obj *kids = pdf_dict_get(ctx, node, PDF_NAME(Kids));
-		int i, n = pdf_array_len(ctx, kids);
-		if (pdf_cycle(ctx, &cycle, cycle_up, node))
-			fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in page tree");
-		/* Cove: a group without pages is read once. Listed twice on every
-		 * level, such groups doubled the work each time. */
-		if (pdf_mark_bits_set(ctx, empty, node))
-			return idx;
-		for (i = 0; i < n; ++i)
-			idx = pdf_load_page_tree_imp(ctx, doc, pdf_array_get(ctx, kids, i), idx, empty, &cycle);
-		if (idx != first)
-			clear_mark(ctx, empty, node);
+		pdf_obj *kid = pdf_array_get(ctx, kids, i);
+		int kind = kind_of_kid(ctx, kid);
+		if (kind == PAGE_GROUP)
+			pdf_walk_page_group(ctx, doc, kid, walk, &cycle);
+		else if (kind == ONE_PAGE)
+			pdf_walk_page(ctx, doc, kid, walk);
 	}
-	else if (pdf_name_eq(ctx, type, PDF_NAME(Page)))
+	if (walk->len != first)
 	{
-		if (idx >= doc->map_page_count)
-			fz_throw(ctx, FZ_ERROR_FORMAT, "too many kids in page tree");
-		doc->rev_page_map[idx].page = idx;
-		doc->rev_page_map[idx].object = pdf_to_num(ctx, node);
-		doc->fwd_page_map[idx] = pdf_keep_obj(ctx, node);
-		++idx;
+		clear_mark(ctx, walk->empty, node);
+		if (pdf_mark_bits_set(ctx, walk->groups, node))
+			walk->group_twice = 1;
 	}
-	else
-	{
-		fz_throw(ctx, FZ_ERROR_FORMAT, "non-page object in page tree");
-	}
-	return idx;
+	if (pdf_dict_get_int(ctx, node, PDF_NAME(Count)) != walk->len - first)
+		walk->counts_wrong = 1;
 }
 
 static int
@@ -145,48 +230,68 @@ pdf_drop_page_tree_internal(fz_context *ctx, pdf_document *doc)
 static void
 pdf_load_page_tree_internal(fz_context *ctx, pdf_document *doc)
 {
-	pdf_mark_bits *empty = NULL;
-
-	/* Check we're not already loaded. */
-	if (doc->fwd_page_map != NULL)
-		return;
+	page_walk walk = { 0 };
 
 	/* At this point we're trusting that only 1 thread should be doing
 	 * stuff that hits the document at a time. */
-	fz_var(empty);
+	fz_var(walk);
 	fz_try(ctx)
 	{
-		int idx;
+		pdf_obj *root = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages");
 
-		empty = pdf_new_mark_bits(ctx, doc);
-
-		doc->map_page_count = pdf_count_pages(ctx, doc);
-		while (1)
-		{
-			doc->rev_page_map = Memento_label(fz_calloc(ctx, doc->map_page_count, sizeof(pdf_rev_page_map)), "pdf_rev_page_map");
-			doc->fwd_page_map = Memento_label(fz_calloc(ctx, doc->map_page_count, sizeof(pdf_obj *)), "pdf_fwd_page_map");
-			idx = pdf_load_page_tree_imp(ctx, doc, pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages"), 0, empty, NULL);
-			if (idx < doc->map_page_count)
-			{
-				/* The document claims more pages that it has. Fix that. */
-				fz_warn(ctx, "Document claims to have %d pages, but only has %d.", doc->map_page_count, idx);
-				/* This put drops the page tree! */
-				pdf_dict_putp_drop(ctx, pdf_trailer(ctx, doc), "Root/Pages/Count", pdf_new_int(ctx, idx));
-				doc->map_page_count = idx;
-				pdf_mark_bits_reset(ctx, empty);
-				continue;
-			}
-			break;
-		}
-		qsort(doc->rev_page_map, doc->map_page_count, sizeof *doc->rev_page_map, cmp_rev_page_map);
+		walk.empty = pdf_new_mark_bits(ctx, doc);
+		walk.groups = pdf_new_mark_bits(ctx, doc);
+		walk.claimed = pdf_claimed_pages(ctx, doc);
+		/* Room for the pages the document says it has, if it can have them. */
+		walk.max = fz_clampi(walk.claimed, 16, fz_maxi(16, pdf_xref_len(ctx, doc)));
+		walk.rev = Memento_label(fz_calloc(ctx, walk.max, sizeof(pdf_rev_page_map)), "pdf_rev_page_map");
+		walk.fwd = Memento_label(fz_calloc(ctx, walk.max, sizeof(pdf_obj *)), "pdf_fwd_page_map");
+		if (is_only_page(ctx, root))
+			pdf_walk_page(ctx, doc, root, &walk);
+		else
+			pdf_walk_page_group(ctx, doc, root, &walk, NULL);
+		if (walk.counts_wrong)
+			fz_warn(ctx, "wrong page counts in page tree of %d pages", walk.len);
+		qsort(walk.rev, walk.len, sizeof *walk.rev, cmp_rev_page_map);
 	}
 	fz_always(ctx)
-		pdf_drop_mark_bits(ctx, empty);
+	{
+		pdf_drop_mark_bits(ctx, walk.empty);
+		pdf_drop_mark_bits(ctx, walk.groups);
+	}
 	fz_catch(ctx)
 	{
-		pdf_drop_page_tree_internal(ctx, doc);
+		while (walk.len > 0)
+			pdf_drop_obj(ctx, walk.fwd[--walk.len]);
+		fz_free(ctx, walk.rev);
+		fz_free(ctx, walk.fwd);
 		fz_rethrow(ctx);
 	}
+	doc->rev_page_map = walk.rev;
+	doc->fwd_page_map = walk.fwd;
+	doc->map_page_count = walk.len;
+	doc->page_counts_wrong = walk.counts_wrong;
+	doc->page_group_twice = walk.group_twice;
+}
+
+/* Cove: whether the pages could be listed one by one. Where they can not, the
+ * counts lead to every page instead. */
+static int
+pdf_has_page_map(fz_context *ctx, pdf_document *doc)
+{
+	if (doc->fwd_page_map == NULL && doc->use_page_tree_map)
+	{
+		fz_try(ctx)
+			pdf_load_page_tree_internal(ctx, doc);
+		fz_catch(ctx)
+		{
+			doc->use_page_tree_map = 0;
+			fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
+			fz_report_error(ctx);
+			fz_warn(ctx, "Page tree load failed. Falling back to slow lookup");
+		}
+	}
+	return doc->fwd_page_map != NULL;
 }
 
 void
@@ -195,15 +300,32 @@ pdf_drop_page_tree(fz_context *ctx, pdf_document *doc)
 	/* Historical entry point. Now does nothing. We drop 'just in time'. */
 }
 
-static pdf_obj *
-pdf_lookup_page_loc_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int *skip, pdf_obj **parentp, int *indexp)
+/* Cove: marks an object on a walk through the page tree, and says whether it
+ * was marked before. One bit for each object in the file: a list of the path
+ * would be searched again at every level. */
+int
+pdf_walked_before(fz_context *ctx, pdf_document *doc, pdf_mark_bits **marks, pdf_obj *obj)
 {
-	pdf_mark_bits *marks;
+	/* A repair on the way can add objects. */
+	if (*marks == NULL || (*marks)->len < pdf_xref_len(ctx, doc))
+	{
+		pdf_drop_mark_bits(ctx, *marks);
+		*marks = NULL;
+		*marks = pdf_new_mark_bits(ctx, doc);
+	}
+	return pdf_mark_bits_set(ctx, *marks, obj);
+}
+
+static pdf_obj *
+pdf_lookup_page_loc_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int *skip, pdf_obj **parentp, int *indexp, pdf_obj *way)
+{
+	pdf_mark_bits *marks = NULL;
 	pdf_obj *kids;
 	pdf_obj *hit = NULL;
+	int claimed = pdf_claimed_pages(ctx, doc);
 	int i, len;
 
-	marks = pdf_new_mark_bits(ctx, doc);
+	fz_var(marks);
 
 	fz_try(ctx)
 	{
@@ -215,14 +337,16 @@ pdf_lookup_page_loc_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int *
 			if (len == 0)
 				fz_throw(ctx, FZ_ERROR_FORMAT, "malformed page tree");
 
-			if (pdf_mark_bits_set(ctx, marks, node))
+			if (pdf_walked_before(ctx, doc, &marks, node))
 				fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in page tree");
+			if (way)
+				pdf_array_push(ctx, way, node);
 
 			for (i = 0; i < len; i++)
 			{
 				pdf_obj *kid = pdf_array_get(ctx, kids, i);
-				pdf_obj *type = pdf_dict_get(ctx, kid, PDF_NAME(Type));
-				if (type ? pdf_name_eq(ctx, type, PDF_NAME(Pages)) : pdf_dict_get(ctx, kid, PDF_NAME(Kids)) && !pdf_dict_get(ctx, kid, PDF_NAME(MediaBox)))
+				int kind = kind_of_kid(ctx, kid);
+				if (kind == PAGE_GROUP)
 				{
 					int count = pdf_dict_get_int(ctx, kid, PDF_NAME(Count));
 					if (*skip < count)
@@ -235,10 +359,8 @@ pdf_lookup_page_loc_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int *
 						*skip -= count;
 					}
 				}
-				else
+				else if (kind == ONE_PAGE)
 				{
-					if (type ? !pdf_name_eq(ctx, type, PDF_NAME(Page)) : !pdf_dict_get(ctx, kid, PDF_NAME(MediaBox)))
-						fz_warn(ctx, "non-page object in page tree (%s)", pdf_to_name(ctx, type));
 					if (*skip == 0)
 					{
 						if (parentp) *parentp = node;
@@ -273,8 +395,8 @@ pdf_lookup_page_loc_imp(fz_context *ctx, pdf_document *doc, pdf_obj *node, int *
 	return hit;
 }
 
-pdf_obj *
-pdf_lookup_page_loc(fz_context *ctx, pdf_document *doc, int needle, pdf_obj **parentp, int *indexp)
+static pdf_obj *
+pdf_lookup_page_way(fz_context *ctx, pdf_document *doc, int needle, pdf_obj **parentp, int *indexp, pdf_obj *way)
 {
 	pdf_obj *root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
 	pdf_obj *node = pdf_dict_get(ctx, root, PDF_NAME(Pages));
@@ -284,50 +406,48 @@ pdf_lookup_page_loc(fz_context *ctx, pdf_document *doc, int needle, pdf_obj **pa
 	if (!node)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "cannot find page tree");
 
-	hit = pdf_lookup_page_loc_imp(ctx, doc, node, &skip, parentp, indexp);
+	if (is_only_page(ctx, node))
+	{
+		/* There is no list of pages to add one to or take one from. */
+		if (needle != 0 || parentp)
+			fz_throw(ctx, FZ_ERROR_FORMAT, "the only page is not in a page tree");
+		return node;
+	}
+
+	hit = pdf_lookup_page_loc_imp(ctx, doc, node, &skip, parentp, indexp, way);
 	if (!hit)
 		fz_throw(ctx, FZ_ERROR_FORMAT, "cannot find page %d in page tree", needle+1);
 	return hit;
 }
 
 pdf_obj *
+pdf_lookup_page_loc(fz_context *ctx, pdf_document *doc, int needle, pdf_obj **parentp, int *indexp)
+{
+	return pdf_lookup_page_way(ctx, doc, needle, parentp, indexp, NULL);
+}
+
+pdf_obj *
 pdf_lookup_page_obj(fz_context *ctx, pdf_document *doc, int needle)
 {
-	if (doc->fwd_page_map == NULL && doc->use_page_tree_map)
-	{
-		fz_try(ctx)
-			pdf_load_page_tree_internal(ctx, doc);
-		fz_catch(ctx)
-		{
-			doc->use_page_tree_map = 0;
-			fz_rethrow_if(ctx, FZ_ERROR_SYSTEM);
-			fz_report_error(ctx);
-			fz_warn(ctx, "Page tree load failed. Falling back to slow lookup");
-		}
-	}
-
-	if (doc->fwd_page_map)
-	{
-		if (needle < 0 || needle >= doc->map_page_count)
-			fz_throw(ctx, FZ_ERROR_FORMAT, "cannot find page %d in page tree", needle+1);
-		if (doc->fwd_page_map[needle] != NULL)
-			return doc->fwd_page_map[needle];
-	}
-
-	return pdf_lookup_page_loc(ctx, doc, needle, NULL, NULL);
+	if (!pdf_has_page_map(ctx, doc))
+		return pdf_lookup_page_loc(ctx, doc, needle, NULL, NULL);
+	if (needle < 0 || needle >= doc->map_page_count)
+		fz_throw(ctx, FZ_ERROR_FORMAT, "cannot find page %d in page tree", needle+1);
+	return doc->fwd_page_map[needle];
 }
 
 static int
 pdf_count_pages_before_kid(fz_context *ctx, pdf_document *doc, pdf_obj *parent, int kid_num)
 {
 	pdf_obj *kids = pdf_dict_get(ctx, parent, PDF_NAME(Kids));
-	int i, total = 0, len = pdf_array_len(ctx, kids);
+	int i, kind, total = 0, len = pdf_array_len(ctx, kids);
 	for (i = 0; i < len; i++)
 	{
 		pdf_obj *kid = pdf_array_get(ctx, kids, i);
 		if (pdf_to_num(ctx, kid) == kid_num)
 			return total;
-		if (pdf_name_eq(ctx, pdf_dict_get(ctx, kid, PDF_NAME(Type)), PDF_NAME(Pages)))
+		kind = kind_of_kid(ctx, kid);
+		if (kind == PAGE_GROUP)
 		{
 			pdf_obj *count = pdf_dict_get(ctx, kid, PDF_NAME(Count));
 			int n = pdf_to_int(ctx, count);
@@ -335,7 +455,7 @@ pdf_count_pages_before_kid(fz_context *ctx, pdf_document *doc, pdf_obj *parent, 
 				fz_throw(ctx, FZ_ERROR_FORMAT, "illegal or missing count in pages tree");
 			total += n;
 		}
-		else
+		else if (kind == ONE_PAGE)
 			total++;
 	}
 	return -1; // the page we're looking for is not in the page tree (it has been deleted)
@@ -344,7 +464,7 @@ pdf_count_pages_before_kid(fz_context *ctx, pdf_document *doc, pdf_obj *parent, 
 static int
 pdf_lookup_page_number_slow(fz_context *ctx, pdf_document *doc, pdf_obj *node)
 {
-	pdf_mark_bits *marks;
+	pdf_mark_bits *marks = NULL;
 	int needle = pdf_to_num(ctx, node);
 	int total = 0;
 	int n;
@@ -356,13 +476,13 @@ pdf_lookup_page_number_slow(fz_context *ctx, pdf_document *doc, pdf_obj *node)
 		return -1;
 	}
 
-	marks = pdf_new_mark_bits(ctx, doc);
+	fz_var(marks);
 	parent = pdf_dict_get(ctx, node, PDF_NAME(Parent));
 	fz_try(ctx)
 	{
 		while (pdf_is_dict(ctx, parent))
 		{
-			if (pdf_mark_bits_set(ctx, marks, parent))
+			if (pdf_walked_before(ctx, doc, &marks, parent))
 				fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in page tree (parents)");
 			n = pdf_count_pages_before_kid(ctx, doc, parent, needle);
 
@@ -410,19 +530,7 @@ pdf_lookup_page_number_fast(fz_context *ctx, pdf_document *doc, int needle)
 int
 pdf_lookup_page_number(fz_context *ctx, pdf_document *doc, pdf_obj *page)
 {
-	if (doc->rev_page_map == NULL && doc->use_page_tree_map)
-	{
-		fz_try(ctx)
-			pdf_load_page_tree_internal(ctx, doc);
-		fz_catch(ctx)
-		{
-			doc->use_page_tree_map = 0;
-			fz_report_error(ctx);
-			fz_warn(ctx, "Page tree load failed. Falling back to slow lookup.");
-		}
-	}
-
-	if (doc->rev_page_map)
+	if (pdf_has_page_map(ctx, doc))
 		return pdf_lookup_page_number_fast(ctx, doc, pdf_to_num(ctx, page));
 	else
 		return pdf_lookup_page_number_slow(ctx, doc, page);
@@ -470,20 +578,92 @@ pdf_disinherit_page_items(fz_context *ctx, pdf_obj *page, pdf_obj *group)
 		pdf_dict_put_dict(ctx, page, PDF_NAME(Resources), 1);
 }
 
-/* Cove: counts a page in every group above it. A damaged group can be its own
- * parent, which loses that parent here. added is the page, unless it is going. */
-static void
-pdf_adjust_page_counts(fz_context *ctx, pdf_mark_bits *seen, pdf_obj *group, int adjust, pdf_obj *added)
+/* Cove: gives every group the number of pages it has, before a change that
+ * finds its place by these numbers. No group with pages is listed twice. */
+static int
+pdf_set_page_counts(fz_context *ctx, pdf_obj *node, pdf_mark_bits *empty)
 {
+	pdf_obj *kids = pdf_dict_get(ctx, node, PDF_NAME(Kids));
+	int i, pages = 0, n = pdf_array_len(ctx, kids);
+
+	if (pdf_mark_bits_set(ctx, empty, node))
+		return 0;
+	for (i = 0; i < n; i++)
+	{
+		pdf_obj *kid = pdf_array_get(ctx, kids, i);
+		int kind = kind_of_kid(ctx, kid);
+		if (kind == PAGE_GROUP)
+			pages += pdf_set_page_counts(ctx, kid, empty);
+		else if (kind == ONE_PAGE)
+			pages++;
+	}
+	if (pages)
+		clear_mark(ctx, empty, node);
+	if (pdf_dict_get_int(ctx, node, PDF_NAME(Count)) != pages)
+		pdf_dict_put_int(ctx, node, PDF_NAME(Count), pages);
+	return pages;
+}
+
+/* Cove: before a page is put in or taken out. */
+static void
+pdf_settle_page_counts(fz_context *ctx, pdf_document *doc)
+{
+	pdf_obj *root = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Pages");
+	pdf_mark_bits *empty;
+
+	if (!pdf_has_page_map(ctx, doc) || is_only_page(ctx, root))
+		return;
+	/* A page taken out of such a group would go in two places. */
+	if (doc->page_group_twice)
+		fz_throw(ctx, FZ_ERROR_FORMAT, "This PDF lists the same pages twice, so its pages can’t be added, moved or deleted.");
+	if (!doc->page_counts_wrong)
+		return;
+	empty = pdf_new_mark_bits(ctx, doc);
+	fz_try(ctx)
+		pdf_set_page_counts(ctx, root, empty);
+	fz_always(ctx)
+		pdf_drop_mark_bits(ctx, empty);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+}
+
+/* Cove: where the page shown as number at stands, and the groups on the way to
+ * it. Any other page found there is left alone. */
+static pdf_obj *
+pdf_find_page_place(fz_context *ctx, pdf_document *doc, int at, pdf_obj **parentp, int *indexp, pdf_obj *way)
+{
+	int shown = pdf_to_num(ctx, pdf_lookup_page_obj(ctx, doc, at));
+	pdf_obj *found = pdf_lookup_page_way(ctx, doc, at, parentp, indexp, way);
+
+	if (pdf_to_num(ctx, found) != shown)
+		fz_throw(ctx, FZ_ERROR_FORMAT, "Cove can’t tell where page %d is in this PDF, so its pages stay as they are.", at + 1);
+	return found;
+}
+
+/* Cove: counts a page in every group on the way to it. added is the page,
+ * unless it is going. */
+static void
+pdf_adjust_page_counts(fz_context *ctx, pdf_mark_bits *seen, pdf_obj *way, int adjust, pdf_obj *added)
+{
+	int i, n = pdf_array_len(ctx, way);
+	pdf_obj *group = NULL;
+
+	for (i = 0; i < n; i++)
+	{
+		group = pdf_array_get(ctx, way, i);
+		pdf_dict_put_int(ctx, group, PDF_NAME(Count), pdf_dict_get_int(ctx, group, PDF_NAME(Count)) + adjust);
+		if (added)
+			pdf_disinherit_page_items(ctx, added, group);
+	}
+	/* A damaged group can name another one above it, or be its own parent,
+	 * which loses that parent here. */
 	pdf_mark_bits_set(ctx, seen, group);
 	while (pdf_is_dict(ctx, group))
 	{
-		int count = pdf_dict_get_int(ctx, group, PDF_NAME(Count));
-		if (pdf_mark_bits_set(ctx, seen, pdf_dict_get(ctx, group, PDF_NAME(Parent))))
-			pdf_dict_del(ctx, group, PDF_NAME(Parent));
-		pdf_dict_put_int(ctx, group, PDF_NAME(Count), count + adjust);
 		if (added)
 			pdf_disinherit_page_items(ctx, added, group);
+		if (pdf_mark_bits_set(ctx, seen, pdf_dict_get(ctx, group, PDF_NAME(Parent))))
+			pdf_dict_del(ctx, group, PDF_NAME(Parent));
 		group = pdf_dict_get(ctx, group, PDF_NAME(Parent));
 	}
 }
@@ -497,7 +677,8 @@ pdf_adjust_page_counts(fz_context *ctx, pdf_mark_bits *seen, pdf_obj *group, int
 enum
 {
 	PDF_FLAGS_MEMO_BM = 0,
-	PDF_FLAGS_MEMO_OP = 1
+	PDF_FLAGS_MEMO_OP = 1,
+	PDF_FLAGS_MEMO_BLENDS = 2
 };
 
 static int pdf_resources_use_blending(fz_context *ctx, pdf_obj *rdb, pdf_cycle_list *cycle_up);
@@ -583,6 +764,43 @@ found:
 
 	pdf_set_obj_memo(ctx, rdb, PDF_FLAGS_MEMO_BM, useBM);
 	return useBM;
+}
+
+/* Cove: whether anything in here is painted with a blend mode. The function
+ * above also counts every form with a group and every picture with a mask. */
+int
+pdf_resources_blend(fz_context *ctx, pdf_obj *rdb, pdf_cycle_list *cycle_up)
+{
+	pdf_obj *kinds[] = { PDF_NAME(XObject), PDF_NAME(Pattern), PDF_NAME(Font) };
+	pdf_cycle_list cycle;
+	pdf_obj *dict;
+	int i, k, n, blends = 0;
+
+	if (!rdb)
+		return 0;
+	if (pdf_obj_memo(ctx, rdb, PDF_FLAGS_MEMO_BLENDS, &blends))
+		return blends;
+	if (pdf_cycle(ctx, &cycle, cycle_up, rdb))
+		return 0;
+
+	dict = pdf_dict_get(ctx, rdb, PDF_NAME(ExtGState));
+	n = pdf_dict_len(ctx, dict);
+	for (i = 0; i < n && !blends; i++)
+		blends = pdf_extgstate_uses_blending(ctx, pdf_dict_get_val(ctx, dict, i));
+	for (k = 0; k < (int)nelem(kinds); k++)
+	{
+		dict = pdf_dict_get(ctx, rdb, kinds[k]);
+		n = pdf_dict_len(ctx, dict);
+		for (i = 0; i < n && !blends; i++)
+		{
+			pdf_obj *item = pdf_dict_get_val(ctx, dict, i);
+			blends = pdf_extgstate_uses_blending(ctx, pdf_dict_get(ctx, item, PDF_NAME(ExtGState))) ||
+				pdf_resources_blend(ctx, pdf_dict_get(ctx, item, PDF_NAME(Resources)), &cycle);
+		}
+	}
+
+	pdf_set_obj_memo(ctx, rdb, PDF_FLAGS_MEMO_BLENDS, blends);
+	return blends;
 }
 
 static int pdf_resources_use_overprint(fz_context *ctx, pdf_obj *rdb, pdf_cycle_list *cycle_up);
@@ -766,6 +984,7 @@ pdf_set_page_box(fz_context *ctx, pdf_page *page, fz_box_type box, fz_rect rect)
 fz_link *
 pdf_load_links(fz_context *ctx, pdf_page *page)
 {
+	pdf_read_pending_links(ctx, page);
 	return fz_keep_link(ctx, page->links);
 }
 
@@ -775,10 +994,51 @@ pdf_load_links_imp(fz_context *ctx, fz_page *page)
 	return pdf_load_links(ctx, (pdf_page*)page);
 }
 
+/* Cove: what a page takes from the nodes above it, in one walk up instead of
+ * one walk for each key. As pdf_dict_get_inheritable. */
+static void
+pdf_page_get_inheritable(fz_context *ctx, pdf_obj *node, pdf_obj * const *keys, pdf_obj **values, int n)
+{
+	pdf_obj *slow = node;
+	int halfbeat = 11; /* Don't start moving slow pointer for a while. */
+	int i, missing;
+
+	for (i = 0; i < n; i++)
+		values[i] = pdf_dict_get(ctx, node, keys[i]);
+	while (node)
+	{
+		missing = 0;
+		for (i = 0; i < n; i++)
+		{
+			if (!values[i])
+				values[i] = pdf_dict_get(ctx, node, keys[i]);
+			missing |= !values[i];
+		}
+		if (!missing)
+			return;
+		node = pdf_dict_get(ctx, node, PDF_NAME(Parent));
+		if (node == slow)
+			fz_throw(ctx, FZ_ERROR_FORMAT, "cycle in resources");
+		if (--halfbeat == 0)
+		{
+			slow = pdf_dict_get(ctx, slow, PDF_NAME(Parent));
+			halfbeat = 2;
+		}
+	}
+}
+
+pdf_obj *
+pdf_cove_page_get_inheritable(fz_context *ctx, pdf_page *page, pdf_obj *key)
+{
+	pdf_obj *value;
+	pdf_page_get_inheritable(ctx, page->obj, &key, &value, 1);
+	return value;
+}
+
 pdf_obj *
 pdf_page_resources(fz_context *ctx, pdf_page *page)
 {
-	return pdf_dict_get_inheritable(ctx, page->obj, PDF_NAME(Resources));
+	return pdf_cove_page_get_inheritable(ctx, page, PDF_NAME(Resources));
 }
 
 pdf_obj *
@@ -796,6 +1056,8 @@ pdf_page_group(fz_context *ctx, pdf_page *page)
 void
 pdf_page_obj_transform_box(fz_context *ctx, pdf_obj *pageobj, fz_rect *outbox, fz_matrix *page_ctm, fz_box_type box)
 {
+	pdf_obj * const inheritable[] = { PDF_NAME(MediaBox), PDF_NAME(CropBox), PDF_NAME(Rotate) };
+	pdf_obj *inherited[nelem(inheritable)];
 	pdf_obj *obj;
 	fz_rect usedbox, tempbox, cropbox, mediabox;
 	float userunit = 1;
@@ -806,8 +1068,8 @@ pdf_page_obj_transform_box(fz_context *ctx, pdf_obj *pageobj, fz_rect *outbox, f
 
 	userunit = pdf_dict_get_real_default(ctx, pageobj, PDF_NAME(UserUnit), 1);
 
-	obj = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(MediaBox));
-	mediabox = pdf_to_rect(ctx, obj);
+	pdf_page_get_inheritable(ctx, pageobj, inheritable, inherited, nelem(inherited));
+	mediabox = pdf_to_rect(ctx, inherited[0]);
 
 	obj = NULL;
 	if (box == FZ_ART_BOX)
@@ -817,7 +1079,7 @@ pdf_page_obj_transform_box(fz_context *ctx, pdf_obj *pageobj, fz_rect *outbox, f
 	if (box == FZ_BLEED_BOX)
 		obj = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(BleedBox));
 	if (box == FZ_CROP_BOX || !obj)
-		obj = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(CropBox));
+		obj = inherited[1];
 	if (box == FZ_MEDIA_BOX || !obj)
 		usedbox = mediabox;
 	else
@@ -838,7 +1100,7 @@ pdf_page_obj_transform_box(fz_context *ctx, pdf_obj *pageobj, fz_rect *outbox, f
 	*outbox = usedbox;
 
 	/* Snap page rotation to 0, 90, 180 or 270 */
-	rotate = pdf_dict_get_inheritable_int(ctx, pageobj, PDF_NAME(Rotate));
+	rotate = pdf_to_int(ctx, inherited[2]);
 	if (rotate < 0)
 		rotate = 360 - ((-rotate) % 360);
 	if (rotate >= 360)
@@ -857,9 +1119,9 @@ pdf_page_obj_transform_box(fz_context *ctx, pdf_obj *pageobj, fz_rect *outbox, f
 	*page_ctm = fz_pre_rotate(*page_ctm, -rotate);
 
 	/* Always use CropBox to set origin to top left */
-	obj = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(CropBox));
+	obj = inherited[1];
 	if (!pdf_is_array(ctx, obj))
-		obj = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(MediaBox));
+		obj = inherited[0];
 	cropbox = pdf_to_rect(ctx, obj);
 	cropbox = fz_intersect_rect(cropbox, mediabox);
 	if (fz_is_empty_rect(cropbox))
@@ -1129,10 +1391,38 @@ pdf_page_separations(fz_context *ctx, pdf_page *page)
 	return seps;
 }
 
+static int
+annots_use_overprint(fz_context *ctx, pdf_annot *annot)
+{
+	int found = 0;
+
+	for (; annot && !found; annot = annot->next)
+	{
+		pdf_annot_push_local_xref(ctx, annot);
+		fz_try(ctx)
+			found = pdf_resources_use_overprint(ctx, pdf_xobject_resources(ctx, pdf_annot_ap(ctx, annot)), NULL);
+		fz_always(ctx)
+			pdf_annot_pop_local_xref(ctx, annot);
+		fz_catch(ctx)
+			fz_rethrow(ctx);
+	}
+	return found;
+}
+
+/* Cove: the search takes as long as some pages take to draw, and nothing that
+ * draws one asks for it. */
 int
 pdf_page_uses_overprint(fz_context *ctx, pdf_page *page)
 {
-	return page ? page->overprint : 0;
+	if (!page)
+		return 0;
+	if (page->overprint < 0)
+	{
+		int found = pdf_resources_use_overprint(ctx, pdf_page_resources(ctx, page), NULL);
+		found = found || annots_use_overprint(ctx, page->annots) || annots_use_overprint(ctx, page->widgets);
+		page->overprint = found;
+	}
+	return page->overprint;
 }
 
 static void
@@ -1236,6 +1526,7 @@ pdf_new_page(fz_context *ctx, pdf_document *doc)
 	page->obj = NULL;
 
 	page->transparency = 0;
+	page->overprint = -1;
 	page->links = NULL;
 	page->annots = NULL;
 	page->annot_tailp = &page->annots;
@@ -1446,18 +1737,14 @@ pdf_load_page_imp(fz_context *ctx, fz_document *doc_, int chapter, int number)
 	page = pdf_new_page(ctx, doc);
 	page->obj = pdf_keep_obj(ctx, pageobj);
 
-	/* Pre-load annotations and links */
+	page->links_pending = 1;
+
+	/* Pre-load annotations */
 	fz_try(ctx)
 	{
 		obj = pdf_dict_get(ctx, pageobj, PDF_NAME(Annots));
 		if (obj)
-		{
-			fz_rect page_cropbox;
-			fz_matrix page_ctm;
-			pdf_page_transform(ctx, page, &page_cropbox, &page_ctm);
-			page->links = pdf_load_link_annots(ctx, doc, page, obj, number, page_ctm);
 			pdf_load_annots(ctx, page);
-		}
 	}
 	fz_catch(ctx)
 	{
@@ -1468,11 +1755,9 @@ pdf_load_page_imp(fz_context *ctx, fz_document *doc_, int chapter, int number)
 		}
 		fz_ignore_error(ctx);
 		page->super.incomplete = 1;
-		fz_drop_link(ctx, page->links);
-		page->links = NULL;
 	}
 
-	/* Scan for transparency and overprint */
+	/* Scan for transparency */
 	fz_try(ctx)
 	{
 		pdf_obj *resources = pdf_page_resources(ctx, page);
@@ -1480,8 +1765,6 @@ pdf_load_page_imp(fz_context *ctx, fz_document *doc_, int chapter, int number)
 			page->transparency = 1;
 		else if (pdf_resources_use_blending(ctx, resources, NULL))
 			page->transparency = 1;
-		if (pdf_resources_use_overprint(ctx, resources, NULL))
-			page->overprint = 1;
 		for (annot = page->annots; annot && !page->transparency; annot = annot->next)
 		{
 			fz_try(ctx)
@@ -1495,8 +1778,6 @@ pdf_load_page_imp(fz_context *ctx, fz_document *doc_, int chapter, int number)
 				res = pdf_xobject_resources(ctx, ap);
 				if (pdf_resources_use_blending(ctx, res, NULL))
 					page->transparency = 1;
-				if (pdf_resources_use_overprint(ctx, pdf_xobject_resources(ctx, res), NULL))
-					page->overprint = 1;
 			}
 			fz_always(ctx)
 				pdf_annot_pop_local_xref(ctx, annot);
@@ -1516,8 +1797,6 @@ pdf_load_page_imp(fz_context *ctx, fz_document *doc_, int chapter, int number)
 				res = pdf_xobject_resources(ctx, ap);
 				if (pdf_resources_use_blending(ctx, res, NULL))
 					page->transparency = 1;
-				if (pdf_resources_use_overprint(ctx, pdf_xobject_resources(ctx, res), NULL))
-					page->overprint = 1;
 			}
 			fz_always(ctx)
 				pdf_annot_pop_local_xref(ctx, annot);
@@ -1542,29 +1821,35 @@ pdf_load_page_imp(fz_context *ctx, fz_document *doc_, int chapter, int number)
 void
 pdf_delete_page(fz_context *ctx, pdf_document *doc, int at)
 {
-	pdf_obj *parent, *kids;
+	pdf_obj *parent, *kids, *way = NULL;
 	pdf_mark_bits *seen = NULL;
 	int i;
 
 	fz_var(seen);
+	fz_var(way);
 
 	pdf_begin_operation(ctx, doc, "Delete page");
 	fz_try(ctx)
 	{
 		seen = pdf_new_mark_bits(ctx, doc);
+		way = pdf_new_array(ctx, doc, 8);
+		pdf_settle_page_counts(ctx, doc);
 		/* Cove: the page may come back in another group. */
-		pdf_flatten_inheritable_page_items(ctx, pdf_lookup_page_loc(ctx, doc, at, &parent, &i));
+		pdf_flatten_inheritable_page_items(ctx, pdf_find_page_place(ctx, doc, at, &parent, &i, way));
 		kids = pdf_dict_get(ctx, parent, PDF_NAME(Kids));
 		pdf_array_delete(ctx, kids, i);
 
-		pdf_adjust_page_counts(ctx, seen, parent, -1, NULL);
+		pdf_adjust_page_counts(ctx, seen, way, -1, NULL);
 
 		/* Adjust page labels */
 		pdf_adjust_page_labels(ctx, doc, at, -1);
 		pdf_end_operation(ctx, doc);
 	}
 	fz_always(ctx)
+	{
 		pdf_drop_mark_bits(ctx, seen);
+		pdf_drop_obj(ctx, way);
+	}
 	fz_catch(ctx)
 	{
 		pdf_abandon_operation(ctx, doc);
@@ -1636,11 +1921,12 @@ void
 pdf_insert_page(fz_context *ctx, pdf_document *doc, int at, pdf_obj *page_ref)
 {
 	int count = pdf_count_pages(ctx, doc);
-	pdf_obj *parent, *kids;
+	pdf_obj *parent, *kids, *way = NULL;
 	pdf_mark_bits *seen = NULL;
 	int i;
 
 	fz_var(seen);
+	fz_var(way);
 
 	if (at < 0)
 		at = count;
@@ -1654,6 +1940,8 @@ pdf_insert_page(fz_context *ctx, pdf_document *doc, int at, pdf_obj *page_ref)
 	fz_try(ctx)
 	{
 		seen = pdf_new_mark_bits(ctx, doc);
+		way = pdf_new_array(ctx, doc, 8);
+		pdf_settle_page_counts(ctx, doc);
 		if (count == 0)
 		{
 			pdf_obj *root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
@@ -1664,23 +1952,24 @@ pdf_insert_page(fz_context *ctx, pdf_document *doc, int at, pdf_obj *page_ref)
 			if (!kids)
 				fz_throw(ctx, FZ_ERROR_FORMAT, "malformed page tree");
 			pdf_array_insert(ctx, kids, page_ref, 0);
+			pdf_array_push(ctx, way, parent);
 		}
 		else if (at == count)
 		{
 			/* append after last page */
-			pdf_lookup_page_loc(ctx, doc, count - 1, &parent, &i);
+			pdf_find_page_place(ctx, doc, count - 1, &parent, &i, way);
 			kids = pdf_dict_get(ctx, parent, PDF_NAME(Kids));
 			pdf_array_insert(ctx, kids, page_ref, i + 1);
 		}
 		else
 		{
 			/* insert before found page */
-			pdf_lookup_page_loc(ctx, doc, at, &parent, &i);
+			pdf_find_page_place(ctx, doc, at, &parent, &i, way);
 			kids = pdf_dict_get(ctx, parent, PDF_NAME(Kids));
 			pdf_array_insert(ctx, kids, page_ref, i);
 		}
 
-		pdf_adjust_page_counts(ctx, seen, parent, 1, page_ref);
+		pdf_adjust_page_counts(ctx, seen, way, 1, page_ref);
 		pdf_dict_put(ctx, page_ref, PDF_NAME(Parent), parent);
 
 		/* Adjust page labels */
@@ -1688,7 +1977,10 @@ pdf_insert_page(fz_context *ctx, pdf_document *doc, int at, pdf_obj *page_ref)
 		pdf_end_operation(ctx, doc);
 	}
 	fz_always(ctx)
+	{
 		pdf_drop_mark_bits(ctx, seen);
+		pdf_drop_obj(ctx, way);
+	}
 	fz_catch(ctx)
 	{
 		pdf_abandon_operation(ctx, doc);
@@ -2033,11 +2325,7 @@ static void pdf_format_roman_page_label(char *buf, int size, int n, const char *
 
 static void pdf_format_alpha_page_label(char *buf, int size, int n, int alpha)
 {
-	int reps = (n - 1) / 26 + 1;
-	if (reps > size - 1)
-		reps = size - 1;
-	if (reps < 0)
-		reps = 0;
+	int reps = fz_clampi((n - 1) / 26 + 1, 0, size - 1);
 	memset(buf, (n - 1) % 26 + alpha, reps);
 	buf[reps] = '\0';
 }

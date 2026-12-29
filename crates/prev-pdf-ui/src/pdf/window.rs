@@ -52,15 +52,17 @@ mod paired;
 pub use paired::{Comparison, PaneAction};
 mod drag_ui;
 pub use drag_ui::{
-    CardLook, DropTarget, Fade, JOIN_HINT, JOIN_LINE, JOIN_LINES, JOIN_TITLE, JOIN_TITLES,
-    NEW_WINDOW_HINT, NEW_WINDOW_LINE, NEW_WINDOW_TITLE, OutgoingPages, PAGES_REVEAL_WIDTH,
-    SidebarStamp, WindowCards, drop_card_bounds, join_card, join_card_bounds, join_overlay,
-    new_window_overlay,
+    ADD_TITLE, CardLook, DropPlace, DropTarget, Fade, JOIN_HINT, JOIN_LINE, JOIN_LINES, JOIN_TITLE,
+    JOIN_TITLES, MenuPlace, NEW_WINDOW_HINT, NEW_WINDOW_LINE, NEW_WINDOW_TITLE, OutgoingPages,
+    PAGES_REVEAL_WIDTH, PastePlace, SidebarStamp, WindowCards, drop_card_bounds, join_card,
+    join_card_bounds, join_overlay, new_window_overlay,
 };
 mod laser_ui;
+mod leaving;
 use crate::ui::reading::frame::SIDEBAR_DIVIDER;
 pub use crate::ui::reading::laser;
 use crate::ui::reading::reading_scroll;
+pub use leaving::DocumentCopy;
 pub(super) mod markup_ui;
 pub use markup_ui::{ColorPalette, ColorPrefs, IMAGE_MARKUP_BAR_HEIGHT};
 pub mod ask;
@@ -306,12 +308,7 @@ pub enum Message {
     /// File ▸ Revert To.
     Revert(RevertMessage),
     ShowShareMenu,
-    PastedOnPage(
-        usize,
-        prev_pdf::geometry::Point,
-        u64,
-        Result<crate::paste::Clip, String>,
-    ),
+    PastedOnPage(drag_ui::ImageDrop, u64, Result<crate::paste::Clip, String>),
     OpenReadingAssistant,
     ReadingBarPressed,
     /// A right-click on a sidebar row, a bookmark, a folder or a toolbar,
@@ -398,7 +395,10 @@ pub enum Message {
     Print,
     /// A copy of the document as shown, edits included, written to a
     /// private file for printing; the file goes when the message does.
-    PrintReady(Result<Arc<tempfile::TempPath>, String>),
+    PrintReady(
+        Result<Arc<tempfile::TempPath>, String>,
+        super::arrivals::Arrival,
+    ),
     PrintFinished(Result<(), String>),
     OpenUriFinished(Result<(), String>),
     DismissNotice,
@@ -440,7 +440,11 @@ pub enum Message {
     NoteCustomColorAction(crate::ui::color_picker::Action),
     DeleteNote(usize, String),
     ClearNotes,
-    ConfirmClearNotes(u64, Result<prev_pdf::worker::DocumentAnnotations, String>),
+    ConfirmClearNotes(
+        u64,
+        u64,
+        Result<prev_pdf::worker::DocumentAnnotations, String>,
+    ),
     NewNoteFolder,
     ToggleNoteFolder(u64),
     RenameNoteFolder(u64),
@@ -484,6 +488,11 @@ pub enum Message {
     PagesCopied(usize, Result<Arc<Vec<u8>>, String>),
     InsertChosen(Result<Vec<PathBuf>, String>),
     InsertRead(u64, Result<Vec<Vec<u8>>, String>),
+    /// None of the files dropped at the gap kept under this number has pages,
+    /// or no gap could be kept for those that do.
+    NothingToInsert(Option<u64>),
+    /// Dropped files that do not go in here, for the app to open.
+    OpenDropped(Vec<PathBuf>, crate::pdf::arrivals::Arrival),
     ThumbnailPressed(usize),
     ThumbnailsMoved(iced::Point),
     ThumbnailsViewportMoved(iced::Point),
@@ -505,6 +514,7 @@ pub enum Message {
         usize,
         Box<SidebarStamp>,
         bool,
+        super::arrivals::Arrival,
     ),
     /// The picture of a stamp that moves has joined the photos.
     SidebarSaved(Box<SidebarStamp>),
@@ -516,16 +526,27 @@ pub enum Message {
     StartScreen,
     /// Closing after a save; the app handles it.
     CloseWindow,
+    /// What waits for something on its way has waited long enough to ask.
+    ArrivalLate,
+    /// Go on without it, or stop what waits.
+    AnswerLate(bool),
     /// A message from the app's panel in this window's side, which the
     /// app takes back.
     Side(crate::ui::Outside),
     ToggleInspector,
-    MetadataLoaded(prev_pdf::engine::Metadata),
-    /// What the clipboard held when Paste was pressed.
-    Pasted(Result<crate::paste::Clip, String>),
-    ImageStamp(usize, u64, Result<crate::paste::Clip, String>),
-    /// An area dragged out of the document, rendered.
-    AreaDragReady(Result<prev_pdf::engine::Bitmap, String>),
+    MetadataLoaded(u64, prev_pdf::engine::Metadata),
+    /// What the clipboard held, and where Paste was pressed.
+    Pasted(drag_ui::PastePlace, Result<crate::paste::Clip, String>),
+    /// Paste with files copied in File Explorer: where a picture would go, and
+    /// where a right-click was. The app offers what to do with them.
+    PasteFiles(
+        crate::paste::CopiedFiles,
+        drag_ui::MenuPlace,
+        Option<iced::Point>,
+    ),
+    ImageStamp(drag_ui::ImageDrop, u64, Result<crate::paste::Clip, String>),
+    /// An area dragged out of the document, rendered and packed.
+    AreaDragReady(u64, Result<drag_ui::AreaPicture, String>),
     /// Pages dragged out of the window, as a PDF.
     PagesDragReady(Vec<usize>, Result<drag_ui::PagesDragFile, String>),
     /// An image file dropped on a page, decoded, and where it goes.
@@ -712,6 +733,14 @@ pub struct PdfWindow {
     markup_extras: crate::ui::reading::cascade::Cascade<Menu>,
     /// The Sharpen panel takes the place of the open ⋯ menu.
     sharpen: Option<sharpen::Open>,
+    /// The page, pictures, pane and strength chosen while the last choice was
+    /// still being checked.
+    next_sharpening: Option<(
+        usize,
+        Vec<prev_pdf::sharpen::ImageId>,
+        bool,
+        prev_pdf::sharpen::Settings,
+    )>,
     /// Sharpening every scanned page, one after another.
     scans: Option<sharpen::Scans>,
     /// Set when an Escape keypress is handled directly by a widget binding
@@ -780,6 +809,8 @@ pub struct PdfWindow {
     saves_running: usize,
     /// Exports whose result the window has yet to receive.
     exports_running: usize,
+    /// Print copies being made, until the print panel has them.
+    printing: super::arrivals::Arrivals,
     /// The last save failed and none has written the file since, so the
     /// document may hold edits the file lacks even when the engine finds
     /// nothing more to write.
@@ -824,11 +855,12 @@ pub struct PdfWindow {
     latest_note_color: std::collections::HashMap<(usize, String), (u64, bool)>,
     /// Flush save requested while unloaded-page note color changes were pending.
     pending_save_after_note_colors: bool,
-    /// Print requested while unloaded-page note color changes were pending.
-    pending_print_after_note_colors: bool,
-    /// Exports requested while unloaded-page note color changes were pending.
-    pending_exports_after_note_colors:
-        Vec<(pages_ui::ExportDialog, prev_store::atomic::ExportTarget)>,
+    /// Prints, exports and copies waiting for something on its way.
+    leaving: Vec<leaving::Leaving>,
+    /// The question whether to go on without it, and since when it stands.
+    late: Option<(leaving::Late, std::time::Instant)>,
+    /// The answer for closing. Everything else is still written first.
+    closes_without: bool,
     text_editor_id: Id,
     note_title_id: Id,
     field_input_id: Id,
@@ -870,8 +902,8 @@ pub struct PdfWindow {
     pages_leaving: usize,
     /// A drag started since the app last asked.
     drag_started: bool,
-    /// Where the next inserted pages go, instead of after the selection.
-    insert_at: Option<usize>,
+    /// The drag out being prepared. A release makes it out of date.
+    drag_ticket: u64,
     /// Monotonic id for accepted file/image page-insertion requests.
     next_insert_id: u64,
     /// Accepted file/image drops waiting to finish reading or waiting their turn.
@@ -937,6 +969,8 @@ pub struct PdfWindow {
     /// A changed file that could not be shown. It is not opened again until
     /// it changes once more.
     live_reload_refused: Option<FileStamp>,
+    /// The change of the file a notice was last shown for.
+    live_reload_told: Option<FileStamp>,
     /// Another tab is editing, saving, reloading, or waiting on an operation
     /// that must still refer to this version of the file.
     peer_blocks_reload: bool,
@@ -972,9 +1006,6 @@ pub struct MarkupParts<'a> {
     /// Dialogs and notices, over the whole window.
     pub overlay: Element<'a, Message>,
 }
-
-type CombineSnapshot =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<u8>, String>> + Send>>;
 
 #[cfg(test)]
 pub(super) mod tests;

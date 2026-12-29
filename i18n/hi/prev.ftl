@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] पृष्ठ पेस्ट करें
    *[other] { $count } पृष्ठ पेस्ट करें
 }
-pages-crop = चयन के अनुसार क्रॉप करें
 pages-select-all = सभी पृष्ठ चुनें
 pages-delete = { $count ->
     [one] पृष्ठ हटाएँ

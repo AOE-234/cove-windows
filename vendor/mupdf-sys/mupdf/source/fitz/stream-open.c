@@ -98,7 +98,6 @@ fz_drop_stream(fz_context *ctx, fz_stream *stm)
 
 /* File stream */
 
-// TODO: WIN32: HANDLE CreateFileW(), etc.
 // TODO: POSIX: int creat(), read(), write(), lseeko, etc.
 
 typedef struct
@@ -295,7 +294,7 @@ static void seek_buffer(fz_context *ctx, fz_stream *stm, int64_t offset, int whe
 		offset = 0;
 	if (offset > stm->pos)
 		offset = stm->pos;
-	stm->rp += (ptrdiff_t)(offset - pos);
+	stm->rp += offset - pos; /* Cove: was cut to 32 bits, wrong from 2 GB on */
 }
 
 static void drop_buffer(fz_context *ctx, void *state_)

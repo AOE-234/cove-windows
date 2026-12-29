@@ -56,10 +56,10 @@ fn ui_invariant_shortcut_settings_layout_filter_and_recording() {
     toolbar_click(&mut app, filter.center());
     type_text_in_app(&mut app, "split view");
     assert!(label_bounds(&mut app, "Zoom In").is_some());
-    assert!(label_bounds(&mut app, "Pen (Freehand)").is_none());
+    assert!(label_bounds(&mut app, "Pen").is_none());
     edit(&mut app, Edit::Filter("Ctrl+F".to_owned()));
     assert!(label_bounds(&mut app, "Find").is_some());
-    edit(&mut app, Edit::Filter("freehand".into()));
+    edit(&mut app, Edit::Filter("pen".into()));
     toolbar_click_label(&mut app, "P");
     assert!(label_bounds(&mut app, "Press shortcut…").is_some());
     assert_scene_text_enclosure(&mut app, "Recording");
@@ -72,8 +72,7 @@ fn ui_invariant_shortcut_settings_layout_filter_and_recording() {
     letter(&mut app, "e");
     assert!(app.prev.settings.keys.is_empty());
     assert!(
-        label_bounds(&mut app, "Shift+E").unwrap().y
-            > label_bounds(&mut app, "Pen (Freehand)").unwrap().y
+        label_bounds(&mut app, "Shift+E").unwrap().y > label_bounds(&mut app, "Pen").unwrap().y
     );
     assert!(
         label_bounds(&mut app, "Custom…").is_some()

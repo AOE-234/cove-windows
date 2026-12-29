@@ -80,6 +80,8 @@ fn quit_waits_for_markdown_pictures_and_copies() {
         } else {
             drop(d.prev.view(w));
             d.send_markdown(doc, M::Export);
+            // The window opens once the note's pictures are read.
+            assert!(d.run_until(LIMIT, |d| super::closing::markdown(d, doc).export_open()));
             d.send_markdown(doc, M::ExportTarget(Ok(Some(out.clone()))));
         }
         assert_eq!(d.prev.save_state(doc), SaveState::Saving);
@@ -135,7 +137,8 @@ fn a_failed_markdown_copy_keeps_the_note_open() {
     let target = dir.path().join("gone/Copy.md");
     d.send_markdown(doc, M::SaveAsCopyChosen(Ok(Some(target.clone()))));
     failed_export(&mut d, w, "quit");
-    assert!(d.prev.markdown_mut(doc).unwrap().notice().is_some());
+    let notice = d.prev.markdown_mut(doc).unwrap().notice();
+    assert!(notice.is_some_and(|notice| notice.starts_with("No such file")));
     assert!(!target.exists());
     d.quit_and_wait(w, LIMIT);
     assert_eq!(fs::read_to_string(note).unwrap(), "Grade 91");

@@ -2,6 +2,7 @@
 #![allow(missing_docs)]
 pub mod layer;
 pub mod primitive;
+pub mod wait;
 pub mod window;
 
 pub mod geometry;
@@ -202,10 +203,7 @@ impl Renderer {
         let slice = output.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
 
-        let _ = self.engine.device.poll(wgpu::PollType::Wait {
-            submission_index: Some(submission),
-            timeout: None,
-        });
+        wait::for_chip(&self.engine.device, Some(submission));
 
         let mapped = slice.get_mapped_range();
         let mut pixels = Vec::with_capacity(row * height as usize);

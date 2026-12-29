@@ -2,17 +2,27 @@ use super::*;
 #[cfg(not(headless))]
 use prev_windows::session as termination;
 
+mod discards;
 mod share;
 
 fn exit() -> Task<Message> {
     prev::instance::leave();
+    #[cfg(not(headless))]
+    prev::pdf::ocr::finish_before_exit();
     iced::exit()
 }
 
 impl Prev {
     pub fn tab_badge(&self, id: DocId, active: DocId) -> tabs::Badge {
+        let photo_failed = || {
+            let content = self.tab(id).map(|tab| &tab.content);
+            matches!(content, Some(Content::Document(Document { images: Some(images), .. }))
+                if images.save_failed())
+        };
         match self.save_state(id) {
             SaveState::Failed => tabs::Badge::Failed,
+            // Others of its photos may still be written.
+            SaveState::Owed if photo_failed() => tabs::Badge::Failed,
             SaveState::Owed | SaveState::Saving if id != active => tabs::Badge::Dirty,
             SaveState::Saved
                 if id != active
@@ -37,11 +47,23 @@ impl Prev {
 
     /// Asks window `id` to write every edit it holds now.
     pub fn start_saving(&mut self, id: DocId) -> Task<Message> {
+        self.save_edits(id, ImageWindow::flush)
+    }
+
+    /// Goes on saving for something that waits. A photo whose save failed
+    /// meanwhile is not tried again each time.
+    pub(super) fn keep_saving(&mut self, id: DocId) -> Task<Message> {
+        self.save_edits(id, ImageWindow::flush_rest)
+    }
+
+    fn save_edits(
+        &mut self,
+        id: DocId,
+        photos: fn(&mut ImageWindow) -> Task<image_window::Message>,
+    ) -> Task<Message> {
         let pdf = self.with_pdf(id, PdfWindow::save_everything);
         let images = match self.images_mut(id) {
-            Some(images) => images
-                .flush()
-                .map(move |message| Message::Image(id, message)),
+            Some(images) => photos(images).map(move |message| Message::Image(id, message)),
             None => Task::none(),
         };
         let markdown = match self.markdown_mut(id) {
@@ -64,15 +86,14 @@ impl Prev {
         if let Some(doc) = confirmed {
             window.confirmed_photo_closes.push(doc);
         } else {
-            window.forget_discards();
+            window.forget_discards(&self.closing);
         }
         let docs: Vec<_> = window.tabs.iter().map(|tab| tab.id).collect();
         let discarded = window.confirmed_photo_closes.clone();
         self.close_prompts.retain(|_, pending| *pending != scope);
-        if let Some(doc) = docs
+        if let Some(&doc) = docs
             .iter()
-            .copied()
-            .find(|doc| !discarded.contains(doc) && self.photo_close_prompt(*doc))
+            .find(|doc| !discarded.contains(doc) && self.photo_close_prompt(**doc))
         {
             self.closing.retain(|_, wait| wait.scope != scope);
             self.close_prompts.insert(doc, scope);
@@ -95,7 +116,7 @@ impl Prev {
     }
 
     fn ask_again(&mut self, docs: &[DocId], scope: Scope) -> Option<Task<Message>> {
-        let doc = docs.iter().copied().find(|doc| self.quit_prompt(*doc))?;
+        let doc = *docs.iter().find(|doc| self.quit_prompt(**doc))?;
         self.closing
             .retain(|kept, wait| wait.scope != scope || (scope == Scope::Tab && *kept != doc));
         self.close_prompts.insert(doc, scope);
@@ -176,7 +197,7 @@ impl Prev {
         match self.close_prompts.remove(&doc) {
             Some(Scope::Window(id)) => {
                 if let Some(window) = self.windows.get_mut(&id) {
-                    window.forget_discards();
+                    window.forget_discards(&self.closing);
                 }
             }
             Some(Scope::Quit) => self.cancel_quit(),
@@ -242,7 +263,7 @@ impl Prev {
                     }
                     Scope::Tab => ready_tabs.push(doc),
                 },
-                SaveState::Owed => tasks.push(self.start_saving(doc)),
+                SaveState::Owed => tasks.push(self.keep_saving(doc)),
                 SaveState::Saving => {}
                 SaveState::Failed => {
                     let was_quitting = self.quit_in_progress();
@@ -323,9 +344,10 @@ impl Prev {
                         self.finish_quit();
                         tasks.push(self.trash_before_quit());
                         prev::recents::drain();
-                        self.reply_to_system_quit(true);
                         // Windows goes on once Cove has closed.
-                        tasks.push(exit());
+                        let leave = exit();
+                        self.reply_to_system_quit(true);
+                        tasks.push(leave);
                     } else {
                         self.queue_quit_check(&mut tasks);
                     }
@@ -360,18 +382,18 @@ impl Prev {
     /// Window `id` stays open: it stops waiting to close, and a quit
     /// under way stops, leaving every window open.
     pub fn stop_closing(&mut self, doc: DocId) {
-        if self.closing.contains_key(&doc)
+        let stopped = self.closing.remove(&doc).map(|wait| wait.scope);
+        if let Some(pdf) = self.pdf_mut(doc) {
+            pdf.reset_late_close();
+        }
+        if let Some(scope @ Scope::Window(_)) = stopped {
+            self.closing.retain(|_, wait| wait.scope != scope);
+        }
+        if stopped.is_some()
             && let Some((id, _)) = self.locate(doc)
         {
-            self.windows.get_mut(&id).unwrap().forget_discards();
-        }
-        if let Some(CloseWait {
-            scope: Scope::Window(id),
-            ..
-        }) = self.closing.remove(&doc)
-        {
-            self.closing
-                .retain(|_, wait| wait.scope != Scope::Window(id));
+            let window = self.windows.get_mut(&id).unwrap();
+            window.forget_discards(&self.closing);
         }
         if self.quit_in_progress() {
             self.cancel_quit();
@@ -421,6 +443,9 @@ impl Prev {
             }
             eprintln!("Cove could not save the window layout or prepare the update.");
         }
+        // Nothing asked for while leaving may open once Cove has left.
+        self.open_batches.clear();
+        self.held_probes.clear();
         true
     }
 
@@ -429,6 +454,9 @@ impl Prev {
         self.forget_paused_restart();
         for doc in self.all_docs() {
             let prompting = self.close_prompts.get(&doc) == Some(&Scope::Quit);
+            if let Some(pdf) = self.pdf_mut(doc) {
+                pdf.reset_late_close();
+            }
             if let Some(images) = self.images_mut(doc) {
                 images.reset_quit_discard();
                 if prompting {
@@ -510,8 +538,42 @@ impl Prev {
         self.begin_quit()
     }
 
+    /// Something an answer brought, or its refusal, may release a print, an
+    /// export or a copy.
+    pub(super) fn leave_once_arrived(&mut self) -> Task<Message> {
+        let mut tasks = Vec::new();
+        self.for_each_pdf_mut(|id, pdf| {
+            if let Some(left) = pdf.leave_once_arrived() {
+                tasks.push(left.map(move |message| Message::Pdf(id, message)));
+            }
+        });
+        Task::batch(tasks)
+    }
+
+    /// The document in front of window `id`, if it asks whether to go on
+    /// without what has not arrived and the question has stood a moment.
+    pub(super) fn late_question(&mut self, id: window::Id) -> Option<DocId> {
+        let doc = self.active(id)?;
+        let stands = self.keyboard_layer(id, self.windows.get(&id)?) == KeyboardLayer::Reader
+            && (self.pdf_mut(doc).is_some_and(|pdf| pdf.late_stands())
+                || self
+                    .images_mut(doc)
+                    .is_some_and(|images| images.late_stands()));
+        stands.then_some(doc)
+    }
+
     pub(super) fn close_wait_over(&mut self, id: DocId) -> Task<Message> {
+        let scope = self.closing.get(&id).map(|wait| wait.scope);
         self.stop_closing(id);
+        // What it waits for may never come, so closing without it is offered.
+        if self.pdf_mut(id).is_some_and(PdfWindow::ask_late_close) {
+            return self.focus_doc(id);
+        }
+        if self.images_mut(id).is_some_and(ImageWindow::ask_late_close) {
+            let scope = scope.filter(|scope| *scope != Scope::Quit);
+            self.close_prompts.insert(id, scope.unwrap_or(Scope::Tab));
+            return self.focus_doc(id);
+        }
         if let Some(tab) = self.tab_mut(id) {
             tab.notice = Some(prev::fl!("app-still-saving"));
         }
@@ -577,19 +639,6 @@ impl Prev {
             }
         } else {
             Task::none()
-        }
-    }
-}
-
-impl Window {
-    pub(super) fn forget_discards(&mut self) {
-        self.confirmed_photo_closes.clear();
-        for tab in &mut self.tabs {
-            if let Content::Document(document) = &mut tab.content
-                && let Some(images) = document.images.as_deref_mut()
-            {
-                images.reset_quit_discard();
-            }
         }
     }
 }

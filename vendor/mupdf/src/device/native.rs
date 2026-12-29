@@ -7,8 +7,8 @@ use std::{
 use mupdf_sys::*;
 
 use crate::{
-    context, ColorParams, Colorspace, Device, DisplayList, Error, Function, Image, Matrix, Path,
-    Rect, Shade, StrokeState, Text,
+    context, ColorParams, Colorspace, Device, DisplayList, Error, Function, Image, Matrix, Page,
+    Path, Rect, Shade, StrokeState, Text,
 };
 
 use super::{BlendMode, DefaultColorspaces, DeviceFlags, Metatext, Structure};
@@ -142,7 +142,17 @@ pub trait NativeDevice {
 
     fn end_group(&mut self) {}
 
-    fn begin_tile(&mut self, area: Rect, view: Rect, x_step: f32, y_step: f32, ctm: Matrix) {}
+    /// `pattern` is the number of its object, or 0.
+    fn begin_tile(
+        &mut self,
+        area: Rect,
+        view: Rect,
+        x_step: f32,
+        y_step: f32,
+        ctm: Matrix,
+        pattern: i32,
+    ) {
+    }
 
     fn end_tile(&mut self) {}
 
@@ -165,18 +175,39 @@ pub trait NativeDevice {
 
 impl DisplayList {
     /// Sends every drawing command of the list to `device`, then hands it back.
-    pub fn replay<D: NativeDevice>(&self, mut device: D, ctm: &Matrix) -> Result<D, Error> {
-        let target = create(&raw mut device)?;
-        self.run(&target, ctm, Rect::INF)?;
-        // SAFETY: `create` made it a `CDevice<D>`.
-        let missed = unsafe { (*target.dev.cast::<CDevice<D>>()).missed };
-        // It points at `device`.
-        drop(target);
-        if missed {
-            return Err(Error::InvalidArgument("a drawing command was missed".into()));
-        }
-        Ok(device)
+    pub fn replay<D: NativeDevice>(&self, device: D, ctm: &Matrix) -> Result<D, Error> {
+        lend(device, |target| self.run(target, ctm, Rect::INF))
     }
+}
+
+impl Page {
+    /// Sends what the page draws to `device`, then hands it back. Unlike a
+    /// [`DisplayList`], this leaves out no text that is off the page, empty,
+    /// without a letter in its font or on a layer that is switched off. Every
+    /// pattern comes as a tile.
+    pub fn show_contents<D: NativeDevice>(&self, device: D) -> Result<D, Error> {
+        lend(device, |target| unsafe {
+            ffi_try!(mupdf_show_page_contents(context(), self.inner.as_ptr(), target.dev))
+        })
+    }
+}
+
+fn lend<D: NativeDevice>(
+    mut device: D,
+    run: impl FnOnce(&Device) -> Result<(), Error>,
+) -> Result<D, Error> {
+    let target = create(&raw mut device)?;
+    run(&target)?;
+    // SAFETY: `create` made it a `CDevice<D>`.
+    let missed = unsafe { (*target.dev.cast::<CDevice<D>>()).missed };
+    // It points at `device`.
+    drop(target);
+    if missed {
+        return Err(Error::InvalidArgument(
+            "a drawing command was missed".into(),
+        ));
+    }
+    Ok(device)
 }
 
 /// `device` must outlive the answer, and only the answer may use it until then.
@@ -501,7 +532,12 @@ unsafe extern "C" fn fill_shade<D: NativeDevice>(
 ) {
     unsafe {
         with_rust_device::<D>(dev, |dev| {
-            dev.fill_shade(&Shade { inner: shd }, ctm.into(), alpha, color_params.into());
+            dev.fill_shade(
+                &Shade { inner: shd },
+                ctm.into(),
+                alpha,
+                color_params.into(),
+            );
         });
     }
 }
@@ -653,18 +689,12 @@ unsafe extern "C" fn begin_tile<D: NativeDevice>(
     xstep: f32,
     ystep: f32,
     ctm: fz_matrix,
-    _id: c_int,
+    id: c_int,
     _doc_id: c_int,
 ) -> c_int {
     unsafe {
         with_rust_device::<D>(dev, |dev| {
-            dev.begin_tile(
-                area.into(),
-                view.into(),
-                xstep,
-                ystep,
-                ctm.into(),
-            );
+            dev.begin_tile(area.into(), view.into(), xstep, ystep, ctm.into(), id);
         });
     }
     // No copy of the tile is kept: MuPDF sends its contents every time.

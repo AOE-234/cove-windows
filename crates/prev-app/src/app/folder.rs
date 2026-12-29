@@ -355,7 +355,7 @@ impl Prev {
                         Some("Couldn’t save edits. Save a copy before moving on.".into());
                     continue;
                 }
-                SaveState::Owed => tasks.push(self.start_saving(doc)),
+                SaveState::Owed => tasks.push(self.keep_saving(doc)),
                 SaveState::Saving => {}
                 SaveState::Saved => {
                     let Some(file) = step.ready.take() else {

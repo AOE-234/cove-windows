@@ -466,6 +466,92 @@ fn link_cursor_find_focus_shift_return_and_rich_exports() {
     }
 }
 
+fn picture(source: &str) -> Vec<u8> {
+    let (_dir, _, window) = open_md("notes.md", source);
+    *window.theme.borrow_mut() = Some(Theme::Light);
+    window.draw_picture(1.).unwrap().pixels.to_vec()
+}
+
+#[test]
+fn words_between_two_dividers_are_found_and_exported() {
+    for mark in ["---", "+++"] {
+        let text = |words: &str| format!("Tea\n\n{mark}\n{words} $k^{{-1}}$\n\n{mark}\nRice\n");
+        let (_dir, _, mut window) = open_md("notes.md", &text("Beans"));
+        for query in ["Beans", "k⁻¹", "Rice"] {
+            let _ = window.update(Message::SearchChanged(query.into()));
+            let _ = window.document(&Theme::Light, 800.);
+            assert_eq!(window.found.get(), 1, "{mark} {query}");
+        }
+        assert!(picture(&text("Beans")) != picture(&text("Bread")), "{mark}");
+    }
+}
+
+#[test]
+fn a_numbered_checklist_shows_which_boxes_are_ticked() {
+    let [plain, open, done] = ["1. Sent", "1. [ ] Sent", "1. [x] Sent"].map(picture);
+    assert!(open != done && open != plain);
+}
+
+fn shows(source: &str, words: &[&str]) {
+    let (_dir, path, mut window) = open_md("notes.md", source);
+    for query in words {
+        let _ = window.update(Message::SearchChanged((*query).into()));
+        let _ = window.document(&Theme::Light, 800.);
+        assert_eq!(window.found.get(), 1, "{source:?}: {query}");
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn words_struck_out_in_html_look_as_they_do_in_markdown() {
+    let struck = picture("So ~~four~~ five");
+    for source in ["So <del>four</del> five", "<p>So <s>four</s> five</p>"] {
+        shows(source, &["So four five"]);
+        assert!(picture(source) == struck, "{source:?}");
+    }
+}
+
+#[test]
+fn a_tag_with_a_bare_word_is_hidden_and_a_comparison_is_not() {
+    for source in [
+        "See <a href=\"x\" download>this</a> file",
+        "See <a name>this</a> file",
+        "See <p hidden>this</p> file",
+    ] {
+        shows(source, &["See this file"]);
+    }
+    shows("so a <b and c> d holds", &["so a <b and c> d holds"]);
+}
+
+#[test]
+fn a_box_in_html_shows_whether_it_is_ticked() {
+    let [done, open] = ["checked", ""].map(|done| format!("<input type=checkbox {done}> Sent"));
+    assert!(picture(&done) != picture(&open));
+    assert!(picture(&open) != picture("Sent"));
+}
+
+#[test]
+fn numbers_and_words_read_as_the_note_has_them() {
+    for (source, words, misread) in [
+        ("10<sup>6</sup> cells", &["10⁶ cells"][..], "106 cells"),
+        (
+            "| a |\n|---|\n| 10<sup>-3</sup> |",
+            &["10⁻³"],
+            "| a |\n|---|\n| 10-3 |",
+        ),
+        ("if x<y and y>z then", &["x<y and y>z"], "if xz then"),
+        (
+            r"take $3\frac{1}{4}$ cups",
+            &["3\u{2009}1⁄4"],
+            "take 31⁄4 cups",
+        ),
+        (r"$\frac{1}{2}^{-2}$ m", &["(1⁄2)⁻²"], "1⁄2⁻² m"),
+    ] {
+        shows(source, words);
+        assert!(picture(source) != picture(misread), "{source:?}");
+    }
+}
+
 #[test]
 fn export_returns_the_edited_equation_to_preview() {
     use iced::futures::{StreamExt, executor::block_on};
@@ -895,4 +981,36 @@ fn return_leaves_find_alone_behind_a_question_or_a_menu() {
     assert!(!window.search_accepts_return());
     window.edit.conflict_sheet = false;
     assert!(window.search_accepts_return());
+}
+
+#[test]
+fn a_renamed_note_keeps_its_earlier_versions_when_a_link_was_followed_meanwhile() {
+    use iced::futures::{StreamExt, executor::block_on};
+    use prev_store::versions::VersionStore;
+    let (dir, path, mut window) = open_md("first.md", "One");
+    let store = VersionStore::default_location().unwrap();
+    store.keep(&path).unwrap();
+    let _ = window.update(Message::Name(true));
+    let _ = window.update(Message::RenameInput("renamed.md".into()));
+    let rename = window.update(Message::Rename);
+    let next = dir.path().join("second.md");
+    std::fs::write(&next, "Two").unwrap();
+    let _ = window.switch_file(next.clone(), ReadingPlace::Link(None));
+    let mut stream = iced_runtime::task::into_stream(rename).unwrap();
+    let told = loop {
+        let action = block_on(stream.next()).expect("the rename is answered");
+        if let iced_runtime::Action::Output(told @ Message::Renamed(..)) = action {
+            break told;
+        }
+    };
+    let _ = window.update(told);
+    let renamed = dir.path().join("renamed.md");
+    assert_eq!(
+        (store.list(&renamed).len(), store.list(&path).len()),
+        (1, 0)
+    );
+    assert_eq!(
+        (window.path(), window.notice.as_ref()),
+        (next.as_path(), None)
+    );
 }

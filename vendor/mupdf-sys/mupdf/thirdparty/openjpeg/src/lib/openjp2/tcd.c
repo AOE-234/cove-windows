@@ -40,6 +40,7 @@
  */
 
 #include "opj_includes.h"
+
 #include "opj_common.h"
 
 // #define DEBUG_RATE_ALLOC
@@ -705,6 +706,21 @@ OPJ_BOOL opj_alloc_tile_component_data(opj_tcd_tilecomp_t *l_tilec)
 
 /* ----------------------------------------------------------------------- */
 
+/* Cove: every tile looks through all its precincts and code blocks, whatever the
+ * file has for them. This is twice what a color A3 page at 600 dots an inch has
+ * in blocks of 8 x 8, and takes about a second. */
+static OPJ_BOOL opj_tcd_add_parts(opj_tcd_t *p_tcd, OPJ_UINT32 parts,
+                                  opj_event_mgr_t* manager)
+{
+    p_tcd->parts += parts;
+    if (p_tcd->m_is_decoder && p_tcd->parts > 1U << 23) {
+        opj_event_msg(manager, EVT_ERROR, "Too many precincts and code blocks\n");
+        fz_opj_refuse();
+        return OPJ_FALSE;
+    }
+    return OPJ_TRUE;
+}
+
 static INLINE OPJ_BOOL opj_tcd_init_tile(opj_tcd_t *p_tcd, OPJ_UINT32 p_tile_no,
         OPJ_BOOL isEncoder, OPJ_SIZE_T sizeof_block,
         opj_event_mgr_t* manager)
@@ -1006,6 +1022,9 @@ static INLINE OPJ_BOOL opj_tcd_init_tile(opj_tcd_t *p_tcd, OPJ_UINT32 p_tile_no,
                 l_band->numbps = l_step_size->expn + (OPJ_INT32)l_tccp->numgbits -
                                  1;
 
+                if (!opj_tcd_add_parts(p_tcd, l_nb_precincts, manager)) {
+                    return OPJ_FALSE;
+                }
                 if (!l_band->precincts && (l_nb_precincts > 0U)) {
                     l_band->precincts = (opj_tcd_precinct_t *) opj_malloc(/*3 * */
                                             l_nb_precinct_size);
@@ -1084,6 +1103,9 @@ static INLINE OPJ_BOOL opj_tcd_init_tile(opj_tcd_t *p_tcd, OPJ_UINT32 p_tile_no,
                     }
                     l_nb_code_blocks_size = l_nb_code_blocks * (OPJ_UINT32)sizeof_block;
 
+                    if (!opj_tcd_add_parts(p_tcd, l_nb_code_blocks, manager)) {
+                        return OPJ_FALSE;
+                    }
                     if (!l_current_precinct->cblks.blocks && (l_nb_code_blocks > 0U)) {
                         l_current_precinct->cblks.blocks = opj_malloc(l_nb_code_blocks_size);
                         if (! l_current_precinct->cblks.blocks) {
@@ -1130,6 +1152,12 @@ static INLINE OPJ_BOOL opj_tcd_init_tile(opj_tcd_t *p_tcd, OPJ_UINT32 p_tile_no,
                     } else {
                         l_current_precinct->imsbtree = opj_tgt_init(l_current_precinct->imsbtree,
                                                        l_current_precinct->cw, l_current_precinct->ch, manager);
+                    }
+
+                    /* Cove: they are read without another look. */
+                    if (l_nb_code_blocks > 0U && (!l_current_precinct->incltree ||
+                                                  !l_current_precinct->imsbtree)) {
+                        return OPJ_FALSE;
                     }
 
                     for (cblkno = 0; cblkno < l_nb_code_blocks; ++cblkno) {
@@ -1275,14 +1303,14 @@ static OPJ_BOOL opj_tcd_code_block_dec_allocate(opj_tcd_cblk_dec_t *
 {
     if (! p_code_block->segs) {
 
-        p_code_block->segs = (opj_tcd_seg_t *) opj_calloc(OPJ_J2K_DEFAULT_NB_SEGS,
-                             sizeof(opj_tcd_seg_t));
+        /* Cove: nearly every block has one. opj_t2_init_seg makes room for more. */
+        p_code_block->segs = (opj_tcd_seg_t *) opj_calloc(1, sizeof(opj_tcd_seg_t));
         if (! p_code_block->segs) {
             return OPJ_FALSE;
         }
         /*fprintf(stderr, "Allocate %d elements of code_block->data\n", OPJ_J2K_DEFAULT_NB_SEGS * sizeof(opj_tcd_seg_t));*/
 
-        p_code_block->m_current_max_segs = OPJ_J2K_DEFAULT_NB_SEGS;
+        p_code_block->m_current_max_segs = 1;
         /*fprintf(stderr, "m_current_max_segs of code_block->data = %d\n", p_code_block->m_current_max_segs);*/
     } else {
         /* sanitize */
@@ -2225,7 +2253,8 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
             }
         } else {
             for (j = 0; j < l_height; ++j) {
-                for (i = 0; i < l_width; ++i) {
+                i = 0;
+                for (; i < l_width; ++i) {
                     OPJ_FLOAT32 l_value = *((OPJ_FLOAT32 *) l_current_ptr);
                     if (l_value > (OPJ_FLOAT32)INT_MAX) {
                         *l_current_ptr = l_max;

@@ -1,7 +1,7 @@
 //! Windows' clipboard: Cove's own mark for copied pages, pictures, copied
 //! files and text.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use prev_pdf::engine::Bitmap;
 use prev_windows::clipboard::{self, Clipboard, FILES, Format, PICTURE, TEXT, format};
@@ -71,6 +71,17 @@ pub fn test_board(kind: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// Copies files as File Explorer does, on the test's own clipboard.
+#[cfg(any(test, feature = "test-support"))]
+pub fn copy_test_files(paths: &[&Path]) {
+    let effect = format("Preferred DropEffect");
+    replace(vec![
+        (effect, 5u32.to_le_bytes().to_vec()),
+        (FILES, clipboard::files(paths)),
+    ])
+    .unwrap();
+}
+
 /// How many times a test copied something.
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_copies() -> usize {
@@ -81,30 +92,55 @@ pub fn can_paste_markup() -> bool {
     offers(TEXT) || offers(PICTURE) || offers(format("PNG")) || offers(FILES)
 }
 
+/// What the clipboard holds of one kind. It is open only while that is copied:
+/// other programs would wait for it while a picture is decoded or a copied file
+/// is read.
+fn fetch(kind: Format) -> std::io::Result<Option<Vec<u8>>> {
+    if TESTING {
+        return Ok(TEST.with_borrow(|forms| {
+            let form = forms.iter().find(|(known, _)| *known == kind);
+            form.map(|(_, bytes)| bytes.clone())
+        }));
+    }
+    if !offers(kind) {
+        return Ok(None);
+    }
+    Ok(Clipboard::open()?.read(kind))
+}
+
+/// The files copied in File Explorer, as the clipboard named them at Paste.
+#[derive(Debug, Clone)]
+pub struct CopiedFiles(Vec<PathBuf>);
+
+/// Whether files are the latest thing copied. A picture that comes with its
+/// file, as Cove's own Copy Image gives, is a picture.
+pub fn copied_files() -> Option<CopiedFiles> {
+    let others = [format(PAGES_TYPE), format("PNG"), PICTURE];
+    if !offers(FILES) || others.into_iter().any(offers) {
+        return None;
+    }
+    let block = fetch(FILES).ok().flatten().unwrap_or_default();
+    Some(CopiedFiles(clipboard::files_in(&block)))
+}
+
+impl CopiedFiles {
+    /// Where the files were when they were copied. Windows names them by their
+    /// paths alone, so one renamed since then is not found.
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.0.clone()
+    }
+}
+
 /// Reads the clipboard: Cove's copied pages, then a picture, a photo copied
 /// in File Explorer, then text. Another program may hold it for a moment, so
 /// not on the window's thread.
 pub fn read() -> Result<Clip, String> {
     let shut = std::cell::Cell::new(None);
-    // Open only while one kind is copied: other programs would wait for the
-    // clipboard while a picture is decoded or a copied file is read.
     let fetch = |kind: Format| {
-        if TESTING {
-            return TEST.with_borrow(|forms| {
-                let form = forms.iter().find(|(known, _)| *known == kind);
-                form.map(|(_, bytes)| bytes.clone())
-            });
-        }
-        if !offers(kind) {
-            return None;
-        }
-        match Clipboard::open() {
-            Ok(open) => open.read(kind),
-            Err(error) => {
-                shut.set(Some(error));
-                None
-            }
-        }
+        fetch(kind).unwrap_or_else(|error| {
+            shut.set(Some(error));
+            None
+        })
     };
     // Programs offer a picture as PNG, which keeps its clear parts, beside
     // the plain kind.
@@ -154,19 +190,67 @@ pub fn copy_figure(data: &super::FigureData) -> Result<(), String> {
     ])
 }
 
-/// Copies `bitmap`, replacing what the clipboard held.
-pub fn copy_image(bitmap: &Bitmap) -> Result<(), String> {
-    copy_image_file(None, bitmap)
-}
-
-/// Copies `bitmap` and, when `path` is there, the file too, so programs
-/// that want a picture paste the picture and Explorer pastes the file.
-pub fn copy_image_file(path: Option<&Path>, bitmap: &Bitmap) -> Result<(), String> {
-    let mut forms = vec![(format("PNG"), png_bytes(bitmap)?), (PICTURE, dib(bitmap))];
+/// A picture in the kinds programs take, and its file while that is there.
+fn picture_forms(path: Option<&Path>, png: Vec<u8>, plain: Option<Vec<u8>>) -> Forms {
+    let mut forms = vec![(format("PNG"), png)];
+    forms.extend(plain.map(|plain| (PICTURE, plain)));
     if let Some(path) = path.filter(|path| !crate::recents::gone(path)) {
         forms.push((FILES, clipboard::files(&[path])));
     }
-    replace(forms)
+    forms
+}
+
+/// Copies `bitmap`, replacing what the clipboard held.
+pub fn copy_image(bitmap: &Bitmap) -> Result<(), String> {
+    let png = png_bytes(bitmap.width, bitmap.height, &bitmap.pixels)?;
+    replace(picture_forms(None, png, Some(dib(bitmap))))
+}
+
+/// Windows' own count of what was put on the clipboard.
+fn changes() -> usize {
+    if TESTING {
+        TEST_COPIES.get()
+    } else {
+        clipboard::changes() as usize
+    }
+}
+
+thread_local! {
+    static COPIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// When a copy that is still being made was asked for. Whatever was
+/// copied after that, here or in another program, is what Paste should give.
+#[derive(Debug, Clone, Copy)]
+pub struct CopyTurn {
+    number: u64,
+    changes: usize,
+}
+
+impl CopyTurn {
+    pub fn begin() -> Self {
+        COPIES.set(COPIES.get() + 1);
+        Self {
+            number: COPIES.get(),
+            changes: changes(),
+        }
+    }
+
+    fn is_latest(self) -> bool {
+        self.number == COPIES.get() && self.changes == changes()
+    }
+}
+
+/// Copies a finished PNG, unless something was copied since `turn` began.
+/// Programs that take no PNG get the plain kind, and when `path` is there the
+/// file goes too, so programs that want a picture paste the picture and File
+/// Explorer pastes the file.
+pub fn copy_png(path: Option<&Path>, png: &[u8], turn: CopyTurn) -> Result<(), String> {
+    if !turn.is_latest() {
+        return Ok(());
+    }
+    let plain = decode(png, ImageFormat::Png).map(|bitmap| dib(&bitmap));
+    replace(picture_forms(path, png.to_vec(), plain))
 }
 
 /// A BMP file from a picture on the clipboard, which is the file without
@@ -233,6 +317,10 @@ mod tests {
         }
     }
 
+    fn png(bitmap: &Bitmap) -> Vec<u8> {
+        png_bytes(bitmap.width, bitmap.height, &bitmap.pixels).unwrap()
+    }
+
     #[test]
     fn a_picture_comes_back_from_the_plain_kind_the_right_way_up() {
         let file = bmp_file(&dib(&bitmap())).unwrap();
@@ -277,7 +365,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("photo.png");
         std::fs::write(&path, "png").unwrap();
-        copy_image_file(Some(&path), &bitmap()).unwrap();
+        let pixels = bitmap();
+        copy_png(Some(&path), &png(&pixels), CopyTurn::begin()).unwrap();
+        let plain = decode(&test_board("image/bmp").unwrap(), ImageFormat::Bmp).unwrap();
+        assert_eq!(plain.pixels, pixels.pixels);
         let files = clipboard::files_in(&test_board("text/uri-list").unwrap());
         assert_eq!(files, [path]);
         let Ok(Clip::Image(read)) = read() else {
@@ -289,13 +380,55 @@ mod tests {
         mark_pages().unwrap();
         assert!(matches!(super::read(), Ok(Clip::Pages)));
         assert!(!can_paste_markup());
+        replace(vec![(format("com.example.unknown"), b"x".to_vec())]).unwrap();
+        assert!(!can_paste_markup());
+    }
+
+    #[test]
+    fn only_files_copied_as_files_are_taken_for_files() {
+        let paths =
+            ["Omar's essay #1.pdf", "Leaf.png"].map(|name| Path::new(r"C:\Work").join(name));
+        copy_test_files(&[&paths[0], &paths[1]]);
+        let copied = copied_files().unwrap();
+        assert_eq!(copied.paths(), paths);
+        // What is copied after Paste was chosen does not change what it found.
+        copy_test_files(&[&paths[0]]);
+        assert_eq!(copied_files().unwrap().paths(), paths[..1]);
+        copy_ask(&crate::ask::Draft::text("94".into())).unwrap();
+        assert!(copied_files().is_none());
+        assert_eq!(copied.paths(), paths);
+
+        let folder = tempfile::tempdir().unwrap();
+        let photo = folder.path().join("photo.png");
+        std::fs::write(&photo, "png").unwrap();
+        let pixel = png_bytes(1, 1, &[255; 4]).unwrap();
+        copy_png(Some(&photo), &pixel, CopyTurn::begin()).unwrap();
+        assert!(test_board("text/uri-list").is_some());
+        assert!(copied_files().is_none());
+        copy_test_files(&[&paths[0]]);
+        mark_pages().unwrap();
+        assert!(copied_files().is_none());
+    }
+
+    #[test]
+    fn a_copy_that_took_long_does_not_replace_a_later_one() {
+        let pixel = png_bytes(1, 1, &[255; 4]).unwrap();
+        let early = CopyTurn::begin();
+        copy_ask(&crate::ask::Draft::text("later".into())).unwrap();
+        copy_png(None, &pixel, early).unwrap();
+        assert!(matches!(read(), Ok(Clip::Text(text)) if text == "later"));
+        let (first, second) = (CopyTurn::begin(), CopyTurn::begin());
+        copy_png(None, &pixel, first).unwrap();
+        assert!(matches!(read(), Ok(Clip::Text(_))));
+        copy_png(None, &pixel, second).unwrap();
+        assert!(matches!(read(), Ok(Clip::Image(_))));
     }
 
     #[test]
     fn paste_takes_pages_then_a_picture_then_a_photos_file_then_text() {
         let folder = tempfile::tempdir().unwrap();
         let photo = folder.path().join("copied.png");
-        std::fs::write(&photo, png_bytes(&bitmap()).unwrap()).unwrap();
+        std::fs::write(&photo, png(&bitmap())).unwrap();
         let text = (TEXT, clipboard::text("caption"));
         let file = (FILES, clipboard::files(&[&photo]));
         let small = Bitmap {
@@ -303,7 +436,7 @@ mod tests {
             height: 1,
             pixels: vec![5; 4],
         };
-        let png = (format("PNG"), png_bytes(&small).unwrap());
+        let png = (format("PNG"), png(&small));
         let pages = (format(PAGES_TYPE), b"pages".to_vec());
         let width = |clip| match clip {
             Ok(Clip::Image(bitmap)) => bitmap.width,

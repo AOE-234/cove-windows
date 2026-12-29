@@ -117,11 +117,9 @@ impl Draft {
         let mut value = self.favorite.clone();
         value.name = value.name.trim().to_owned();
         value.color = parse_hex(&self.color)?;
-        // Half the shipped languages write a half as 1,5.
-        let typed = self.size.trim().replace(',', ".");
         match &mut value.style {
-            Style::Pen { width } => *width = typed.parse().ok()?,
-            Style::Text { size, .. } => *size = typed.parse().ok()?,
+            Style::Pen { width } => *width = typed_size(&self.size)?,
+            Style::Text { size, .. } => *size = typed_size(&self.size)?,
             _ => {}
         }
         value.valid().then_some(value)

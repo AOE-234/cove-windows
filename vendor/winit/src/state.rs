@@ -51,6 +51,8 @@ pub(crate) struct WindowState {
     /// Windows makes a window active and gives it the keys separately.
     pub active: bool,
     pub has_keys: bool,
+    /// Whether the press about to come is the one that brings the window forward.
+    pub raising: bool,
 
     /// Whether the window's drawing was asked for since it last began.
     pub redraw_requested: bool,
@@ -100,6 +102,7 @@ impl WindowState {
             ime_allowed: false,
             active: false,
             has_keys: false,
+            raising: false,
             redraw_requested: false,
         }
     }

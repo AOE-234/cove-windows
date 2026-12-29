@@ -141,6 +141,7 @@ impl PdfWindow {
                     self.laser.options_open = false;
                     self.strip_laser_options = false;
                 }
+                self.color_picker = None;
                 if !self.page_tools_pinned {
                     self.menu = None;
                 }
@@ -250,7 +251,7 @@ impl PdfWindow {
                     || matches!(message, EditMessage::SetTool(Tool::Stamp(_))))
                 {
                     self.close_overflow();
-                    self.menu = None;
+                    self.close_tool_menu();
                 }
                 let refocus = matches!(
                     message,
@@ -406,7 +407,7 @@ impl PdfWindow {
                     return Task::none();
                 };
                 let image = Arc::clone(&loaded.bitmap);
-                self.menu = None;
+                self.close_tool_menu();
                 self.viewer_update(PdfMessage::Editing(EditMessage::PlaceStamp {
                     image,
                     // Saved in the file, so it stays in English.
@@ -427,7 +428,7 @@ impl PdfWindow {
                 )
             }
             Message::NewSignature => {
-                self.menu = None;
+                self.close_tool_menu();
                 self.signature_dialog = Some(SignatureDialog {
                     tab: SignatureTab::Draw,
                     strokes: Vec::new(),
@@ -522,6 +523,14 @@ impl PdfWindow {
                 let Some(dialog) = self.signature_dialog.as_mut() else {
                     return Task::none();
                 };
+                if dialog.tab == SignatureTab::Type {
+                    let letters = signature::missing_letters(&dialog.typed);
+                    if !letters.is_empty() {
+                        dialog.error =
+                            Some(crate::fl!("signature-missing-letters", letters = letters));
+                        return Task::none();
+                    }
+                }
                 let png = match dialog.tab {
                     SignatureTab::Draw => {
                         signature::from_strokes(&dialog.strokes, dialog.pen_width, dialog.ink)

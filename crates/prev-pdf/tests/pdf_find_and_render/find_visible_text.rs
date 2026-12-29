@@ -4,6 +4,7 @@ use crate::common::{assemble_pdf, stream_object};
 use prev_pdf::engine::Engine;
 use prev_pdf::geometry::Rect;
 use prev_pdf::mupdf_engine::MupdfEngine;
+use std::time::{Duration, Instant};
 
 const PAGE_HEIGHT: f32 = 792.0;
 const PICTURE: &[u8] =
@@ -53,7 +54,7 @@ fn hidden_covered_clipped_and_transparent_text_visibility() {
         b"0 0 0 rg BT /F1 10 Tf 60 750 Td (Stop 7 \\(cont.\\). Describe lowtide and lowtidemark.) Tj ET\n\
           1 1 1 rg 40 700 532 72 re f\n\
           0 0 0 rg BT /F1 24 Tf 60 740 Td (Stop 7) Tj ET\n\
-          BT /F1 12 Tf 60 650 Td (Describe the processes of lowtide and lowtidemark.) Tj ET\n",
+          BT /F1 12 Tf 60 650 Td (Describe lowtide and lowtidemark.) Tj ET\n",
         "",
         vec![],
     );
@@ -345,4 +346,88 @@ fn text_hidden_after_a_figure_with_its_own_colors_stays_hidden() {
     let hits = found(pdf.as_bytes(), "enzyme");
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert!(hits[0].y0 > top_of(665.));
+}
+
+/// `contents` with these words to be read in its place.
+fn tagged(words: &str, contents: &[u8]) -> Vec<u8> {
+    let mut hex = String::from("FEFF");
+    hex.extend(words.encode_utf16().map(|unit| format!("{unit:04X}")));
+    let open = format!("/Span << /ActualText <{hex}> >> BDC\n");
+    [open.as_bytes(), contents, b" EMC\n"].concat()
+}
+
+fn text_of(content: &[u8]) -> String {
+    let pdf = page_pdf(content, "", vec![]);
+    let (_dir, document) = crate::harness::open_doc(&pdf);
+    crate::harness::page_text(&*document.display(0).unwrap())
+}
+
+const HEADING: &[u8] = b"BT /F1 12 Tf 60 700 Td (heading) Tj ET\n";
+
+#[test]
+fn words_around_a_tagged_picture_take_its_place() {
+    let inner = tagged("inner", PICTURE);
+    let page = page_pdf(&[HEADING, &tagged("outer", &inner)].concat(), "", vec![]);
+    let hits = [found(&page, "outer"), found(&page, "inner")].concat();
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    assert!(hits.iter().all(|hit| hit.x1 - hit.x0 > 100.0), "{hits:?}");
+}
+
+/// The unrepaired code may not run this one: it has no font for these words.
+#[test]
+fn a_page_of_tagged_pictures_without_any_letters_is_read() {
+    let inner = tagged("inner", PICTURE);
+    let two = [&inner[..], &tagged("second", PICTURE)].concat();
+    for (content, words) in [
+        (tagged("outer", &inner), &["outer", "inner"][..]),
+        (tagged("outer", &two), &["outer", "inner", "second"]),
+    ] {
+        let page = page_pdf(&content, "", vec![]);
+        for word in words {
+            assert_eq!(found(&page, word).len(), 1, "{word}");
+        }
+    }
+}
+
+#[test]
+fn words_around_other_tagged_words_are_read_once() {
+    let inner = tagged("inside", b"BT /F1 12 Tf 200 650 Td (y) Tj ET");
+    let outer = [b"BT /F1 12 Tf 60 650 Td (x) Tj ET\n", &inner[..]].concat();
+    let text = text_of(&tagged("around", &outer));
+    assert_eq!(text.matches("around").count(), 1, "{text}");
+    assert_eq!(text.matches("inside").count(), 1, "{text}");
+}
+
+#[test]
+fn tagged_words_that_differ_inside_are_read_as_tagged() {
+    for (drawn, words) in [
+        ("a?z", "a\u{e9}\u{e9}z"),
+        ("ab?", "abc"),
+        ("ab??yz", "ab\u{17d2}\u{1780}yz"),
+        ("?bc", "\u{e9}bc"),
+        ("a???z", "aqz"),
+        ("same", "same"),
+        ("a?", "a"),
+        ("?????", "\u{1f600}\u{1f601}"),
+    ] {
+        let line = format!("BT /F1 12 Tf 60 650 Td ({drawn}) Tj ET");
+        assert_eq!(text_of(&tagged(words, line.as_bytes())), words, "{drawn}");
+    }
+}
+
+#[test]
+fn a_very_long_tagged_row_is_read_in_little_time() {
+    let letters = "a".repeat(200_000);
+    let one_row = format!("BT /F1 .005 Tf 60 650 Td (?{letters}) Tj ET");
+    let small_steps = "/F1 .005 Tf (a) Tj /F1 .006 Tf (a) Tj ".repeat(100_000);
+    let many_rows = format!("BT 60 650 Td /F1 .006 Tf (?) Tj {small_steps} ET");
+    for row in [one_row, many_rows] {
+        let words = format!("b{letters}");
+        let content = tagged(&words, row.as_bytes());
+        let started = Instant::now();
+        let text = crate::harness::in_time(move || text_of(&content));
+        // waits: for nothing. Read in one pass, a row takes a small part of this.
+        assert!(started.elapsed() < Duration::from_secs(8));
+        assert!(text == words, "{} letters", text.len());
+    }
 }

@@ -101,8 +101,13 @@ fn move_exclusive(old: &Path, new: &Path, expected: FileStamp) -> Result<(), Ren
     let parent = old.parent().ok_or_else(failed)?;
     let mut aside = None;
     for _ in 0..64 {
+        // If the computer stops between the two moves, this is the name the
+        // reader has to find, and it opens in the program it did before.
         let turn = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let name = parent.join(format!(".prev-rename-{}-{turn}.tmp", std::process::id()));
+        let mut name = parent.join(format!("Recovered file {}-{turn}", std::process::id()));
+        if let Some(extension) = old.extension() {
+            name.add_extension(extension);
+        }
         match files::move_new(old, &name) {
             Ok(()) => {
                 aside = Some(name);
@@ -268,6 +273,29 @@ mod tests {
         });
         assert_eq!(result, RenameMove::Stopped(crate::fl!("rename-unsafe")));
         assert_eq!(fs::read_to_string(&new).unwrap(), "stranger");
+    }
+
+    #[test]
+    fn a_file_is_in_sight_under_its_own_ending_between_the_two_moves() {
+        let folder = tempfile::tempdir().unwrap();
+        let (old, known) = sample(folder.path(), "a.pdf", "kept");
+        let new = folder.path().join("b.pdf");
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let between = seen.clone();
+        MEANWHILE.set(Some(Box::new(move |old| {
+            *between.borrow_mut() = names(old.parent().unwrap());
+        })));
+        assert!(matches!(
+            rename_file(&old, &new, known),
+            RenameMove::Moved { .. }
+        ));
+        let seen = seen.borrow();
+        let [name] = seen.as_slice() else {
+            panic!("{seen:?}")
+        };
+        assert!(name.starts_with("Recovered file ") && name.ends_with(".pdf"));
+        assert_eq!(names(folder.path()), ["b.pdf"]);
+        assert_eq!(fs::read_to_string(&new).unwrap(), "kept");
     }
 
     #[test]

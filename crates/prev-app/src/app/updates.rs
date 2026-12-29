@@ -3,7 +3,7 @@ use super::*;
 use prev_store::{atomic, paths, session::restart};
 use std::io;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::VERSION;
 const BUILD: &str = env!("COVE_BUILD");
@@ -11,6 +11,8 @@ const KEYS: &str = match option_env!("COVE_UPDATE_KEYS") {
     Some(keys) => keys,
     None => "",
 };
+
+const DAY: Duration = Duration::from_secs(86400);
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -57,15 +59,23 @@ impl Stage {
         })
     }
 
-    fn check(root: PathBuf, generation: u64) -> io::Result<State> {
+    /// `offer` is the folder of an update that is ready while this looks for a
+    /// newer one.
+    fn check(
+        root: PathBuf,
+        generation: u64,
+        clicked: bool,
+        offer: Option<PathBuf>,
+    ) -> io::Result<State> {
         use prev::updater::{self as updater, Failure};
-        updater::tidy(&root);
+        updater::tidy(&root, offer.as_deref());
         let mut stage = Self::new(&root)?;
         let running = updater::Release::new(VERSION, BUILD);
         let found = updater::check(
             &stage.dir,
             &running,
             KEYS,
+            clicked,
             &|| updater::enabled(&root),
             &|v| {
                 let progress = Event::Progress(generation, v.to_owned());
@@ -116,6 +126,8 @@ pub struct Updates {
     generation: u64,
     root: PathBuf,
     silent: bool,
+    /// When the update that is ready was found.
+    pub offered: Option<SystemTime>,
     pub restore: Option<PathBuf>,
     clean: Option<PathBuf>,
     pub problem: Option<&'static str>,
@@ -159,8 +171,13 @@ struct Release {
     build: String,
 }
 
-fn timer(generation: u64, seconds: u64) -> Task<Message> {
-    Task::perform(prev::bg::delay(Duration::from_secs(seconds)), move |_| {
+fn launch(root: &Path) -> io::Result<Launch> {
+    let bytes = paths::read_regular(&root.join("launch.json"), 8192)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+fn timer(generation: u64, after: Duration) -> Task<Message> {
+    Task::perform(prev::bg::delay(after), move |_| {
         Message::Updates(Event::Timer(generation))
     })
 }
@@ -174,7 +191,7 @@ impl Updates {
         if let Some(app) = prev::install::installed() {
             self.confirm(&app);
         }
-        timer(self.generation, 120)
+        timer(self.generation, Duration::from_secs(120))
     }
 
     fn load(&mut self, root: PathBuf) {
@@ -186,10 +203,7 @@ impl Updates {
     }
 
     fn confirm(&mut self, app: &Path) {
-        let Ok(bytes) = paths::read_regular(&self.root.join("launch.json"), 8192) else {
-            return;
-        };
-        let Ok(l) = serde_json::from_slice::<Launch>(&bytes) else {
+        let Ok(l) = launch(&self.root) else {
             return;
         };
         if l.path != app
@@ -213,10 +227,26 @@ impl Updates {
         }
         // An interruption between journal and exchange leaves the other
         // version installed. It may restore, but never confirm its peer.
-        let file = folder.join("relaunch.toml");
-        if l.restart && file.is_file() {
-            self.restore = Some(file);
+        if l.restart {
+            self.restore = restart::take(&folder);
         }
+    }
+
+    /// Looks for an update in the background.
+    fn look(&self, clicked: bool) -> Task<Message> {
+        let generation = self.generation;
+        let root = self.root.clone();
+        let offer = match &self.state {
+            State::Ready(_, stage) => Some(stage.dir.clone()),
+            _ => None,
+        };
+        let worker = prev::bg::spawn(move || {
+            Stage::check(root, generation, clicked, offer).unwrap_or(State::Failed)
+        });
+        Task::perform(
+            async move { worker.await.unwrap_or(State::Failed) },
+            move |s| Message::Updates(Event::Finished(generation, s)),
+        )
     }
 
     pub fn busy(&self) -> bool {
@@ -327,6 +357,7 @@ impl Updates {
             && let Ok(stage) = Stage::new(root)
         {
             self.state = State::Ready("0.14.24".into(), Arc::new(stage));
+            self.offered = Some(SystemTime::now());
         }
     }
 }
@@ -381,6 +412,7 @@ impl Prev {
     }
 
     pub(super) fn update_cove(&mut self, event: Event) -> Task<Message> {
+        let in_use = self.updates.asking || self.quit_in_progress();
         let u = &mut self.updates;
         match event {
             Event::Enable(on) => {
@@ -392,10 +424,7 @@ impl Prev {
                 u.enabled = on;
                 if restart::prepare(&u.root)
                     .and_then(|()| {
-                        atomic::write_checked(
-                            &u.root.join("automatic"),
-                            if on { b"on" } else { b"off" },
-                        )
+                        atomic::write(&u.root.join("automatic"), if on { b"on" } else { b"off" })
                     })
                     .is_err()
                 {
@@ -405,15 +434,24 @@ impl Prev {
                     );
                 }
                 if u.enabled {
-                    return timer(u.generation, 120);
+                    return timer(u.generation, Duration::from_secs(120));
                 }
             }
             Event::Finished(g, state) if u.enabled && g == u.generation => {
-                u.state = state;
-                return timer(g, 86400);
+                // An update that is ready only makes way for a clear answer.
+                let better = matches!(state, State::Ready(..) | State::Current) && !in_use;
+                if better || !matches!(u.state, State::Ready(..)) {
+                    if matches!(state, State::Ready(..)) {
+                        u.offered = Some(SystemTime::now());
+                    }
+                    u.state = state;
+                }
+                return timer(g, DAY);
             }
             Event::Progress(g, v) if u.enabled && g == u.generation => {
-                u.state = State::Downloading(v)
+                if !matches!(u.state, State::Ready(..)) {
+                    u.state = State::Downloading(v);
+                }
             }
             Event::Answered(restart) => {
                 if std::mem::take(&mut u.asking)
@@ -426,11 +464,19 @@ impl Prev {
                 }
             }
             Event::Timer(g) if g != u.generation => {}
+            Event::Timer(g) if u.enabled && matches!(u.state, State::Ready(..)) => {
+                let old = |at: SystemTime| at.elapsed().is_ok_and(|age| age > 7 * DAY);
+                return if !in_use && u.offered.is_some_and(old) {
+                    u.look(false)
+                } else {
+                    timer(g, DAY)
+                };
+            }
             Event::Act | Event::Button | Event::Timer(_) if u.enabled && !u.busy() => {
                 let manual = !matches!(event, Event::Timer(_));
                 if let State::Ready(v, _) = &u.state {
                     let question = matches!(event, Event::Button).then(|| restart_question(v));
-                    if !manual || u.asking || self.quit_in_progress() {
+                    if in_use {
                         return Task::none();
                     }
                     return match question {
@@ -450,15 +496,7 @@ impl Prev {
                 u.problem = None;
                 u.silent = !manual;
                 u.state = State::Checking;
-                let generation = u.generation;
-                let root = u.root.clone();
-                let worker = prev::bg::spawn(move || {
-                    Stage::check(root, generation).unwrap_or(State::Failed)
-                });
-                let check = Task::perform(
-                    async move { worker.await.unwrap_or(State::Failed) },
-                    move |s| Message::Updates(Event::Finished(generation, s)),
-                );
+                let check = u.look(manual);
                 if matches!(event, Event::Act) {
                     self.settings_tab = settings_view::SettingsTab::General;
                     if let Some(id) = self.focused.or_else(|| self.windows.keys().next().copied())

@@ -143,9 +143,6 @@ fz_output *fz_new_output(fz_context *ctx, int bufsiz, void *state, fz_output_wri
 	Open an output stream that writes to a
 	given path. This stream will always be a binary stream.
 
-	On Windows, if this stream is stdout or stderr, these will
-	be set to binary.
-
 	filename: The filename to write to (specified in UTF-8).
 
 	append: non-zero if we should append to the file, rather than
@@ -198,9 +195,7 @@ fz_output *fz_stdods(fz_context *ctx);
 void fz_set_stddbg(fz_context *ctx, fz_output *out);
 
 /**
-	Retrieve an fz_output for the default debugging stream. On
-	Windows this will be OutputDebugString for non-console apps.
-	Otherwise, it is always fz_stderr.
+	Retrieve an fz_output for the default debugging stream (stderr).
 
 	Optionally may be fz_dropped when finished with.
 */
@@ -401,31 +396,6 @@ char *fz_asprintf(fz_context *ctx, const char *fmt, ...);
 	Save the contents of a buffer to a file.
 */
 void fz_save_buffer(fz_context *ctx, fz_buffer *buf, const char *filename);
-
-/**
-	Compression and other filtering outputs.
-
-	These outputs write encoded data to another output. Create a
-	filter output with the destination, write to the filter, then
-	close and drop it when you're done. These can also be chained
-	together, for example to write ASCII Hex encoded, Deflate
-	compressed, and RC4 encrypted data to a buffer output.
-
-	Output streams don't use reference counting, so make sure to
-	close all of the filters in the reverse order of creation so
-	that data is flushed properly.
-
-	Accordingly, ownership of 'chain' is never passed into the
-	following functions, but remains with the caller, whose
-	responsibility it is to ensure they exist at least until
-	the returned fz_output is dropped.
-*/
-
-fz_output *fz_new_asciihex_output(fz_context *ctx, fz_output *chain);
-fz_output *fz_new_ascii85_output(fz_context *ctx, fz_output *chain);
-fz_output *fz_new_rle_output(fz_context *ctx, fz_output *chain);
-fz_output *fz_new_arc4_output(fz_context *ctx, fz_output *chain, unsigned char *key, size_t keylen);
-fz_output *fz_new_deflate_output(fz_context *ctx, fz_output *chain, int effort, int raw);
 
 /*
 	Return whether a char is representable in an XML string.

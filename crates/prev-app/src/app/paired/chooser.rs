@@ -327,11 +327,14 @@ impl Prev {
             showing(&self.windows, &path).or_else(|| self.session.sleeping_owner(&path))
         {
             // An image tab may own a whole folder. Never change the owner's
-            // currently displayed photo to make a second file appear.
-            if self
-                .images_mut(doc)
-                .is_some_and(|images| prev_store::paths::canonical(images.current_path()) != path)
-            {
+            // currently displayed photo to make a second file appear. A tab
+            // still asleep wakes on the photo it was left on.
+            let other_photo = match self.images_mut(doc) {
+                Some(images) => prev_store::paths::canonical(images.current_path()) != path,
+                None => (self.session.sleeping.get(&doc))
+                    .is_some_and(|ready| ready.tab.files[ready.tab.current].path != path),
+            };
+            if other_photo {
                 self.tab_mut(ticket.owner).unwrap().notice =
                     Some("That photo belongs to an open group. Select it in its tab first.".into());
                 return Task::none();

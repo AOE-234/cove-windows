@@ -179,13 +179,9 @@ fn ui_invariant_page_crop_keeps_page_tools_open() {
     });
     assert!(app.pdf().can_crop());
     more(&mut app);
-    choices(
-        &mut app,
-        "Rotate Left",
-        &["Page Tools", "Crop to Selection"],
-    );
+    choices(&mut app, "Rotate Left", &["Page Tools", "Crop"]);
     finish(&mut app);
-    check(&mut app, "Crop to Selection", "Rotate Left");
+    check(&mut app, "Crop", "Rotate Left");
 }
 
 #[test]

@@ -297,7 +297,7 @@ impl Store {
         let mut file = own_options().create_new(true).open(&temp)?;
         let result = (|| {
             file.write_all(text.as_bytes())?;
-            file.sync_all()?;
+            crate::atomic::flush(&file)?;
             let written = crate::atomic::written(&file)?;
             drop(file);
             crate::atomic::require_read_back(&temp, text.as_bytes())?;
@@ -365,5 +365,21 @@ pub mod restart {
     pub fn restored(path: &Path) -> io::Result<()> {
         paths::refuse_real_folder_in_tests(path);
         fs::remove_file(path)
+    }
+
+    const WAITING: &str = "relaunch.toml";
+    const TRIED: &str = "relaunch-tried.toml";
+
+    /// The list of windows an update left in `folder`, for one try: a file that
+    /// ends Cove while it opens must not do so at every start.
+    pub fn take(folder: &Path) -> Option<PathBuf> {
+        paths::refuse_real_folder_in_tests(folder);
+        let [waiting, tried] = [WAITING, TRIED].map(|name| folder.join(name));
+        if waiting.is_file() {
+            let renamed = fs::rename(&waiting, &tried).is_ok();
+            return Some(if renamed { tried } else { waiting });
+        }
+        let _ = fs::remove_file(tried);
+        None
     }
 }

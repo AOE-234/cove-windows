@@ -135,6 +135,44 @@ pub fn laid_out_labels(app: &mut App) -> Vec<(String, Rectangle)> {
     labels.0
 }
 
+#[derive(Debug, Default)]
+pub struct GeometryTree {
+    pub texts: Vec<(String, Rectangle)>,
+    /// Each with the containers around it, outermost first.
+    pub text_ancestors: Vec<(String, Rectangle, Vec<Rectangle>)>,
+    pub active: Vec<Rectangle>,
+    pub pending: Option<Rectangle>,
+}
+
+impl Operation for GeometryTree {
+    fn container(&mut self, _id: Option<&iced::widget::Id>, bounds: Rectangle) {
+        self.pending = Some(bounds);
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        let pushed = self.pending.take();
+        if let Some(bounds) = pushed {
+            self.active.push(bounds);
+        }
+        operate(self);
+        if pushed.is_some() {
+            self.active.pop();
+        }
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: Rectangle, content: &str) {
+        self.texts.push((content.to_owned(), bounds));
+        self.text_ancestors
+            .push((content.to_owned(), bounds, self.active.clone()));
+    }
+}
+
+pub fn inspect_geometry(app: &mut App) -> GeometryTree {
+    let mut tree = GeometryTree::default();
+    app.operate(&mut tree);
+    tree
+}
+
 pub fn search_bounds(app: &mut App) -> Rectangle {
     text_inputs(app)
         .into_iter()
@@ -316,6 +354,39 @@ pub fn named_key(key: keyboard::key::Named) -> Event {
         text: None,
         repeat: false,
     })
+}
+
+/// One key as Windows sends it: to the page first, then to the app with
+/// what became of it there, as the window's own listener tells it.
+pub fn strike(app: &mut App, key: Key, modifiers: Modifiers) {
+    use iced::event::Status;
+    let mut event = named_key(keyboard::key::Named::Escape);
+    if let Event::Keyboard(keyboard::Event::KeyPressed {
+        key: pressed,
+        modified_key,
+        physical_key,
+        modifiers: held,
+        text,
+        ..
+    }) = &mut event
+    {
+        if let Key::Character(typed) = &key {
+            *text = Some(typed.clone());
+        }
+        *physical_key =
+            keyboard::key::Physical::Unidentified(keyboard::key::NativeCode::Unidentified);
+        (*pressed, *modified_key, *held) = (key.clone(), key.clone(), modifiers);
+    }
+    app.settle(vec![]);
+    let mut messages = vec![];
+    let (_, statuses) = app.probe(|probe| probe.update(&[event], &mut messages));
+    if statuses == [Status::Ignored] {
+        messages.push(Message::Key(app.id, key, modifiers));
+    } else if key == Key::Named(keyboard::key::Named::Escape) {
+        messages.push(Message::EscapeCaptured(app.id));
+    }
+    app.deliver(messages);
+    app.settle(vec![]);
 }
 
 pub fn press_at(app: &mut App, x: f32, y: f32) {

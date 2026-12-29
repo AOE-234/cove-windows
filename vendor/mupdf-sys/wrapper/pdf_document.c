@@ -31,7 +31,7 @@ fz_buffer *mupdf_pdf_write_document(fz_context *ctx, pdf_document *pdf, pdf_writ
     fz_var(buf);
     fz_try(ctx)
     {
-        buf = fz_new_buffer(ctx, 8192);
+        buf = fz_new_whole_file_buffer(ctx, 8192);
         out = fz_new_output_with_buffer(ctx, buf);
         pdf_write_document(ctx, pdf, out, &pwo);
         fz_close_output(ctx, out);

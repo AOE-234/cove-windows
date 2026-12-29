@@ -1,29 +1,62 @@
 ## Cove 0.14.34
 
-### Improvements
+### In brief
 
-- **Export Clean Copy is in Page Tools too.** The menu also says Copy Page or Copy Pages, depending on how many pages you picked.
-- **Paste a photo you copied in File Explorer.** Paste is now offered in the menu as well, not only with Ctrl+V.
-- **Large pages export as pictures.** Pages such as 11 x 17 inches no longer stop an export at 600 dpi. If one page is too large, Cove names it.
-- **Notes that cannot be saved.** If a Markdown note cannot be saved, Cove offers to save a copy in another folder.
-- **Export is clearer about redaction.** It now says that what lies under redaction marks you haven't applied yet stays visible.
+Cove 0.14.34 closes security faults when opening PDFs and strengthens redaction, password exports, clean copies, and page deletion. It also fixes Split View forms, waits for recent edits before closing or exporting, and improves notes and photos.
 
-### Bug fixes
+**What you should do if you used an earlier version (0.14.33 or older):**
+- **Password-protected PDFs exported in Cove:** Export them again from the original with a password in this version and replace the old files (re-saving does not help, and sent copies stay weak, though passwords were never given away). Files locked by other apps are not affected.
+- **Redacted PDFs you shared or kept:** Redact them again from the original and replace or re-share the old copies; earlier versions could leave markup, form answers, screen-reader text, off-screen pages, letters beside a mark, or words in background patterns, see-through masks, or text shown as blank space.
+- **Chosen pages taken from a private PDF:** If you exported, dragged, copied, or moved pages from a private PDF, make the copy again from the original and replace or re-share it; earlier versions could carry unseen images from other pages (picture exports were not affected).
+- **PDFs where you deleted private pages:** Delete those pages again from the original and replace or re-share the copy; pictures from deleted pages could remain in some PDFs (re-saving in this version does not clean an old copy).
+- **Clean copies you shared or kept:** Make them again from the original; earlier versions could still hold words from a removed note.
+- **Flattened copies:** Compare earlier copies with the original and export again if any picture, word, or answer is missing or wrong, or if hidden notes appeared.
+- **Forms filled in or graded side by side in Split View:** Check those fields for missing or wrong entries.
 
-- **Marks drawn while a window closes are not lost.** If you drew on a photo or SVG drawing while its window or tab was closing, those marks could go without a question. Now Cove asks about them too.
-- **Closing waits until your files are done.** Cove finishes exports, copies and renames before a window closes or Cove quits. If an export fails, the window stays open and says why. If Combine Files fails after you closed its window, another window tells you.
-- **Split View tells you about both files.** If the file on the side you are not using cannot be saved, Cove now says so. The divider also follows the pointer after you open a PDF into the empty side.
-- **Renamed files keep their type.** Leave out .md, .jpg or .svg when you rename a note, photo or drawing, and Cove adds it back. Earlier versions in Revert To also follow the new name if they could not be moved at once.
-- **A space you type stays in the field.** After you used a button with the keyboard and clicked into a field, a space could press that button again. In a photo's details that could remove its location.
-- **Delete leaves your mark alone while a menu is open.** With a menu open in Notes or Bookmarks, Delete no longer removes the mark selected on the page.
-- **Very old dates no longer close Cove.** A PDF or photo dated before 1601 could close Cove when its details were shown.
-- **Photo details are kept and shown.** A photo with a damaged color profile can be saved again. Keywords and places that Cove missed in some photos now appear.
-- **Share reaches the program you chose.** Click elsewhere while the file is still being saved, and it is handed over all the same.
-- **Opening a file just as Cove quits works far more often.** Before, the file could go unopened. Now a new Cove opens it.
-- **Menus behave.** They open where there is more room and close when you go to another program. Names of buttons no longer show over an open menu, and a key stops the glide of the mouse wheel.
-- **Selected words stay selected.** In Markdown, right-click the small bar beside them, and Copy is there. Turning a picture keeps your place in Find.
-- **Setup says when an older Cove is still open.** Close that one and open Cove again to use the new version.
-- **Copies made for sharing go sooner.** Cove removes them once they are a day old, the next time you share or start Cove.
+### Grading and forms
+
+- **Click once to fill in Split View forms.** Clicking a text field or drop-down on the other side of Split View opens it right away instead of only switching sides, where typing was ignored and Tab could overwrite another field. Split View also warns if the inactive file cannot save, its divider follows the pointer after opening a PDF into the empty side, and a very narrow Split View no longer closes Cove.
+- **Symbols and international names show in form answers.** Fields and drop-downs display ✓, ≤, α × β, CO₂, Ł, and Chinese or Japanese names; re-enter any earlier field that still looks blank.
+- **Flattened copies match what you see.** Export Flattened Copy keeps page pictures and words in rare PDFs, matches Cove's form answers, and keeps hidden layers hidden. Other exports and your original were not affected.
+- **Tools, Undo, Space, and Delete stay put.** Bringing Cove forward with the Pen leaves no dot (drawing with that press still draws). Closing dialogs no longer sticks Hand on, and Ctrl+1 to 8 or the Split View shortcut no longer makes Cove ignore marks or typing. In Find, page numbers, file names, photo details, or the Assistant, Ctrl+Z leaves the document alone until clicked, Space stays in text fields, and Delete leaves selected marks alone while a Highlights and Notes or Bookmarks menu is open.
+- **Consistent tool names.** Crop, Select Area, Note, Sign, and other tools use one name across toolbars, menus, and Settings > Shortcuts; Ask in a photo's menu names your chosen app.
+
+### PDFs
+
+- **Page commands act on the page shown.** Returning to a tab left on a later page no longer runs Rotate or Delete on that hidden page while showing page 1. In rare PDFs with wrong page counts, changes also act on the visible page. Check PDFs where you rotated or deleted pages.
+- **Deleted pages and clean copies leave less behind.** Saving after deleting a page cleans out its own pictures, form answers, and screen-reader text (shared items, some special form copies, bookmark titles, and earlier versions on your PC can remain). Undo restores the page while open; after closing, use File > Revert To. Export Clean Copy strips hidden note words too and appears in Page Tools (which says Copy Page or Copy Pages to match your selection).
+- **Password-protected PDFs keep every page.** Saving markup keeps text intact; if an earlier save looks blank, use File > Revert To from before that save (later markup is lost). Rare password-protected PDFs that opened blank now open and save normally; if saved earlier, use your original.
+- **Damaged and unusual PDFs keep your newest work.** Cove keeps your newest pages and marks when opening or saving slightly damaged PDFs, or reports the failure while keeping your work open; check damaged PDFs you marked up before. Single-page PDFs with no page list now open, and Revert To works right after a save.
+- **Dragged, pasted, and exported pages go where you expect.** Dragging pages to another Cove window copies them unless you hold Shift on drop, Ctrl+V pastes pages only while last copied, and pasted or dropped files land on your chosen page in order. Exporting chosen pages writes only those picked or cancels if deleted; check chosen-page exports made while adding pages.
+- **Paste files from File Explorer with choices.** Copy files in File Explorer and press Ctrl+V to open them in tabs, windows, or Split View, add them to the open PDF, combine them into a new PDF, or paste one picture onto the page or photo. For a copied photo, Paste is in the menu too.
+- **Large pages export as pictures.** Pages such as 11 × 17 in no longer stop a 600 dpi export; Cove names any page that is too large. Export also notes that unapplied redaction marks leave text under them visible.
+
+### Notes
+
+- **More Markdown and HTML shows accurately.** Numbered checklists show boxes, HTML struck-out words, boxes, pictures, and list marks appear, and `---` or `+++` dividers no longer hide text (your words stayed in the file). Superscripts, subscripts, formulas, and diagrams read more accurately, while more deeply nested formulas and many unsupported items show their source. Click the top line for hidden document information; web pictures are never downloaded.
+- **Printing and exporting wait for local pictures and tables.** Both wait for local pictures, diagrams, and tables and warn if a picture cannot show; Export also warns when a very long note must scale down.
+- **Typing, scrolling, and selections stay intact.** Typing stays during outside-change prompts, canceling a multi-note close still asks about every unsaved note next time, and unsavable notes offer a copy in another folder. Wide tables and code scroll by their bars with the Laser Pointer on, and right-clicking the bar beside selected words offers Copy.
+
+### Photos
+
+- **Photo details and Photoshop layers stay safe.** Edited photos keep color profiles, dates, cameras, and long captions (including PNG notes), or ask to export a copy instead of overwriting the original. Photos with damaged color profiles save again, missed keywords and places appear, Photoshop-layered TIFFs stay untouched unless exported, and unreadable details warn they may hold a location.
+- **One unsavable photo keeps other photos' edits safe.** Cove saves other open photos first, names the failing one, and drops only its edits on Close Without Saving. Descriptions and keywords are no longer editable for unsupported formats such as HEIC and TIFF.
+- **More drawings and photos open properly.** Many undamaged SVGs (such as Matplotlib, Illustrator, and older drawings), more TIFFs, and some animated WebPs open properly, and a dragged `.jpe` or `.jfif` counts as a photo. In a PDF, one damaged picture no longer hides the rest of the page, and two pictures no longer swap colors. An SVG with an enormous photo now warns instead of leaving it out without a word.
+
+### Safety
+
+- **Safer when opening PDFs, drawings, and photos.** Damaged or purposely harmful PDFs could close Cove, freeze it, exhaust your PC's memory, or corrupt Cove's memory; damaged drawings or photos could also close, freeze, or exhaust memory. PDFs or photos dated before 1601 no longer close Cove in Inspector. No one has reported this happening; install this version soon.
+- **Redaction cleans more and checks the saved file.** New redactions remove touched markup, links, form fields, replies, hidden images, and screen-reader text (page drawings only when fully covered), plus covered words in see-through masks, text shown as blank space, and most repeating background patterns with no visible copy left. They leave no leftover letters beside the mark and preserve nearby pictures in most PDFs. Before replacing the original, Cove checks the saved file for removed words and refuses to save if any part is unreadable. Apply Redactions runs only when every chosen page is ready; otherwise it warns and changes nothing. If redacting stops partway, Cove saves earlier edits first and blocks overwriting the original so you can close and reopen it (an exported copy from that window may still hold words you meant to remove).
+- **What to keep in mind when redacting.** In long PDFs with many drawings, redact fewer pages at a time. Nearby text can shift or change look, and rarely a touched picture changes outside the mark, so check each page afterward. Bookmark titles, document title, subject, keywords, and untouched links or unshared form fields remain, so check those yourself. Hidden link destinations and rarely a hidden page description or table summary remain unseen in the file. Repeating-pattern words stay if another copy remains visible, and rarely in unusual shapes even when covered. For very private pages, export and share them as pictures.
+- **Closing, printing, and exporting wait for your work.** Closing waits for exports, renames, and items being added, asking if an added item takes long or keeping the window open for a long export or rename. Marks drawn on a photo or SVG drawing after Close Anyway or while closing ask before closing instead of being lost. Printing and exporting wait for added items and ask if one takes long, photos ask you to try again, and Combine Files stops until the item arrives or alerts another window if it fails after close.
+- **Safer renames, sharing, and opening.** Leaving out `.md`, `.jpg`, or `.svg` in Rename adds it back, Revert To versions follow the new name, and rarely an interrupted rename leaves “Recovered file …” instead of a strange name. Share finishes even if you click elsewhere while saving, and sharing copies are removed after a day on the next share or start. Opening a file as Cove quits opens it in a new Cove far more often, and Setup warns when an older Cove is still open.
+
+### Less work
+
+- **Repeat PDF searches do less work.** Repeat searches rescan only changed pages, and blank scans are checked once.
+- **Lighter sharpening and background work.** Background tabs stop drawing pages ahead until shown, drops and renames run in the background, and Sharpen does less work for the same image while keeping the Loupe and copied areas sharp.
+
+Cove 0.14.34 also repairs menus (placement, closing on app switch, hiding button names over open menus), windows, turning pictures in Find, wheel glide on key press, large files, signatures, Assistant notices, shortcuts, and pressing Print twice opening one print window.
 
 ## Cove 0.14.33
 

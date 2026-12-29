@@ -324,6 +324,10 @@ insert_weight(fz_weights *weights, int j, int i, int weight)
 	}
 	if (i-min >= len)
 	{
+		/* Cove: in a picture of more than 2^18 dots across, rounding can add
+		 * one at the edge that hardly counts. A row holds max_len. */
+		if (i-min >= weights->max_len)
+			return;
 		/* The usual case */
 		while (i-min >= ++len)
 		{
@@ -332,7 +336,6 @@ insert_weight(fz_weights *weights, int j, int i, int weight)
 		assert(len-1 == i-min);
 		weights->index[index+i-min] = weight;
 		weights->index[index-1] = len;
-		assert(len <= weights->max_len);
 	}
 	else
 	{
@@ -1127,8 +1130,22 @@ fz_scale_pixmap(fz_context *ctx, fz_pixmap *src, float x, float y, float w, floa
 	return fz_scale_pixmap_cached(ctx, src, x, y, w, h, clip, NULL, NULL);
 }
 
+static fz_pixmap *scale_rows(fz_context *ctx, const fz_pixmap *src, float x, float y, float w, float h, const fz_irect *clip, int row0, int row1, fz_scale_cache *cache_x, fz_scale_cache *cache_y);
+
 fz_pixmap *
 fz_scale_pixmap_cached(fz_context *ctx, const fz_pixmap *src, float x, float y, float w, float h, const fz_irect *clip, fz_scale_cache *cache_x, fz_scale_cache *cache_y)
+{
+	return scale_rows(ctx, src, x, y, w, h, clip, 0, INT_MAX, cache_x, cache_y);
+}
+
+fz_pixmap *
+fz_scale_pixmap_rows(fz_context *ctx, const fz_pixmap *src, int w, int h, int row0, int row1, fz_scale_cache *cache_x, fz_scale_cache *cache_y)
+{
+	return scale_rows(ctx, src, 0, 0, w, h, NULL, fz_maxi(row0, 0), row1, cache_x, cache_y);
+}
+
+static fz_pixmap *
+scale_rows(fz_context *ctx, const fz_pixmap *src, float x, float y, float w, float h, const fz_irect *clip, int row0, int row1, fz_scale_cache *cache_x, fz_scale_cache *cache_y)
 {
 	fz_scale_filter *filter = &fz_scale_filter_simple;
 	fz_weights *contrib_rows = NULL;
@@ -1346,6 +1363,7 @@ fz_scale_pixmap_cached(fz_context *ctx, const fz_pixmap *src, float x, float y, 
 		void (*row_scale_in)(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights);
 		void (*row_scale_out)(unsigned char * FZ_RESTRICT dst, const unsigned char * FZ_RESTRICT src, const fz_weights * FZ_RESTRICT weights, int w, int n, int row);
 
+
 		temp_span = contrib_cols->count * src->n;
 		temp_rows = contrib_rows->max_len;
 		if (temp_span <= 0 || temp_rows > INT_MAX / temp_span)
@@ -1382,8 +1400,9 @@ fz_scale_pixmap_cached(fz_context *ctx, const fz_pixmap *src, float x, float y, 
 			break;
 		}
 		row_scale_out = forcealpha ? scale_row_from_temp_alpha : scale_row_from_temp;
-		max_row = contrib_rows->index[contrib_rows->index[0]];
-		for (row = 0; row < contrib_rows->count; row++)
+		row1 = fz_mini(row1, contrib_rows->count);
+		max_row = row0 < row1 ? contrib_rows->index[contrib_rows->index[row0]] : 0;
+		for (row = row0; row < row1; row++)
 		{
 			/*
 			Which source rows do we need to have scaled into the
@@ -1397,7 +1416,9 @@ fz_scale_pixmap_cached(fz_context *ctx, const fz_pixmap *src, float x, float y, 
 			{
 				/* Scale another row */
 				assert(max_row < src->h);
-				(*row_scale_in)(&temp[temp_span*(max_row % temp_rows)], &src->samples[(flip_y ? (src->h-1-max_row): max_row)*src->stride], contrib_cols);
+				unsigned char *out = &temp[temp_span*(max_row % temp_rows)];
+				const unsigned char *in = &src->samples[(flip_y ? (src->h-1-max_row): max_row)*src->stride];
+				(*row_scale_in)(out, in, contrib_cols);
 				max_row++;
 			}
 

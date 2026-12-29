@@ -195,6 +195,7 @@
     FT_Byte*         limit;
     T1_Builder       builder = &decoder->builder;
     FT_Bool          large_int;
+    FT_UInt          steps = 0;
 
 
 
@@ -219,6 +220,9 @@
       FT_Int32     value = 0;
 
 
+      /* Cove: real fonts give the width within the first few commands */
+      if ( ++steps > 1000 )
+        goto Syntax_Error;
 
       /**********************************************************************
        *

@@ -7,6 +7,7 @@ pub(super) struct State {
     pub(super) pages: glide::Pages,
     pub(super) ink: std::cell::RefCell<Option<ink::InkCache>>,
     pub(super) last_ink: Option<(f32, f32)>,
+    pub(super) raising_tap: Option<(f32, f32)>,
     pub(super) pressed: bool,
     /// Where the press under way was last dragged, for a release that comes
     /// without a place once the pointer has left the window.
@@ -23,8 +24,6 @@ pub(super) struct State {
     /// Last document coordinate published during an active `Tool::Eraser` drag,
     /// coalescing a pointer's small jitter without dropping cursor redraws.
     pub(super) last_eraser_drag: Option<(f32, f32)>,
-    /// When the button was last seen down during an erase.
-    pub(super) eraser_held: Option<std::time::Instant>,
     /// Currently hovered sticky note `(page, id)` for crisp hover preview updates.
     pub(super) hovered_note: Option<(usize, String)>,
     /// Where the pointer keeps the note preview last drawn, in the drawing's
@@ -34,19 +33,6 @@ pub(super) struct State {
     pub(super) outlines: Vec<Outline>,
     /// The text box the pointer is on.
     pub(super) pointed_box: Option<(usize, String)>,
-}
-
-impl State {
-    /// Whether an erase goes on: the button is down, or was a moment ago.
-    /// Windows says how it is now, while the last moves of a swipe, and its
-    /// release, may still be waiting to be handled here.
-    pub(super) fn still_erasing(&mut self) -> bool {
-        const WAITING: std::time::Duration = std::time::Duration::from_millis(100);
-        if left_mouse_button_down() {
-            self.eraser_held = Some(std::time::Instant::now());
-        }
-        self.eraser_held.is_some_and(|at| at.elapsed() < WAITING)
-    }
 }
 
 /// The line around a text box: four corners while the pointer is on it,

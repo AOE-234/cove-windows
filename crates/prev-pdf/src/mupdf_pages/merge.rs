@@ -77,10 +77,10 @@ pub(super) fn merge_equal_objects(copy: &PdfDocument) -> Result<()> {
     let to = |number| first(&merged, number);
     for number in found.into_iter().filter(|at| !merged.contains_key(at)) {
         if let Some(holder) = copy.new_indirect(number, 0)?.resolve()? {
-            redirect(copy, holder, &to, 0)?;
+            redirect(copy, holder, &to, 0, &mut Trail::default())?;
         }
     }
-    redirect(copy, copy.trailer()?, &to, 0)
+    redirect(copy, copy.trailer()?, &to, 0, &mut Trail::default())
 }
 
 fn keep_apart(value: &PdfObject, apart: &mut HashSet<i32>, depth: u32) -> Result<()> {

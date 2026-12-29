@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] چسباندن صفحه
    *[other] چسباندن { $count } صفحه
 }
-pages-crop = برش به ناحیهٔ انتخاب‌شده
 pages-select-all = انتخاب همهٔ صفحه‌ها
 pages-delete = { $count ->
     [one] حذف صفحه

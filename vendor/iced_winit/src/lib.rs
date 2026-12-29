@@ -781,6 +781,8 @@ async fn run_instance<P>(
                         }
                         user_interface::State::Outdated => {
                             uis_stale = true;
+                            // The scope below can name other windows only.
+                            window.raw.request_redraw();
                         }
                     }
                     for touch in window.fingers.were_heard() {

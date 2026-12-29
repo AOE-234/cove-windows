@@ -20,7 +20,7 @@ fn a_file_opened_from_start_keeps_the_start_windows_frame() {
     let dir = crate::app::test_folder();
     let path = dir.path().join("Lab notes.md");
     std::fs::write(&path, "# Lab notes\n\nTide pools.\n").unwrap();
-    let mut prev = Prev::with_settings(Settings::default(), None, None);
+    let mut prev = Prev::with_settings(prev_test_kit::settings(), None, None);
     let maximised = Size::new(1920.0, 1050.0);
     let corner = iced::Point::new(0.0, 25.0);
     let start = start_window_at(&mut prev, maximised, corner);
@@ -53,7 +53,7 @@ fn start_opens_at_1100_by_760_and_documents_keep_their_default() {
     let start = Content::Start(Default::default());
     assert_eq!(window_sizes(&start, 0).0, Size::new(1100.0, 760.0));
     assert_eq!(window_sizes(&start, 12).0, Size::new(1100.0, 760.0));
-    let mut prev = Prev::with_settings(Settings::default(), None, None);
+    let mut prev = Prev::with_settings(prev_test_kit::settings(), None, None);
     let document = Content::Document(Document::new(
         PathBuf::from("paper.pdf"),
         Ok(Some(FileKind::Pdf)),
@@ -83,7 +83,7 @@ fn document_window(prev: &mut Prev, size: Size, at: iced::Point) -> (window::Id,
 #[test]
 fn start_screen_shows_start_in_place_and_keeps_the_document() {
     for from_menu_button in [false, true] {
-        let mut prev = Prev::with_settings(Settings::default(), None, None);
+        let mut prev = Prev::with_settings(prev_test_kit::settings(), None, None);
         let frame = Size::new(1360.0, 900.0);
         let at = iced::Point::new(120.0, 60.0);
         let (doc_window, doc) = document_window(&mut prev, frame, at);

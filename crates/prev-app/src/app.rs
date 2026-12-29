@@ -58,6 +58,8 @@ mod dispatch;
 mod documents;
 mod folder;
 mod menu_state;
+mod own_fields;
+mod paste_files;
 mod preferences;
 mod recents;
 mod rename;
@@ -79,6 +81,7 @@ use state::KeyboardLayer;
 use state::WindowMenuTarget;
 pub use state::{CloseWait, Content, Document, Kind, Message, Scope, Tab, Window};
 pub use state::{WindowMenu, WindowPick};
+use surface_drag::DropPlace;
 
 /// Whether `key` is one of the Start list's own: Delete, alone or
 /// with Ctrl, Ctrl+Backspace, or Ctrl+A.
@@ -198,6 +201,8 @@ pub struct Prev {
     pub pending_pdf_views: Vec<(DocId, window::Id, PathBuf)>,
     has_linked_views: bool,
     open_batch_id: u64,
+    /// Files found while Cove was leaving: shown if it stays after all.
+    held_probes: Vec<(u64, Vec<tab_open::Probed>, bool)>,
     /// How far tabs moved into a window that has yet to open were
     /// scrolled, put back once it has.
     pub carried: BTreeMap<DocId, tab_move::Carry>,
@@ -290,6 +295,8 @@ pub struct Prev {
     /// The assistant's models, as the file the apps share has them.
     assistant_models: Vec<assistant::AssistantModel>,
     models_path: Option<PathBuf>,
+    /// The models' file as it was when it was last read.
+    models_stamp: Option<ui::assistant::Stamp>,
     /// Windows' accent color, when it tells one.
     pub system_accent: Option<Color>,
     system_mode: iced::theme::Mode,

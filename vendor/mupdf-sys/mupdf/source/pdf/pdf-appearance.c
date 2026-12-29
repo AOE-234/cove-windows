@@ -596,9 +596,9 @@ static float intersect_cloud(fz_point p0, fz_point p1, float r, int sel)
 static void start_cloud(fz_context *ctx, struct cloud_list *list, fz_buffer *buf, float border, float intensity, int fill)
 {
 	// Constants measured from Acrobat Reader
-	/* Cove: with next to no spacing the line below never ends. */
-	list->spacing = fz_max(0.1f, intensity * 6.666667f + border * 0.8333333f);
-	list->radius = intensity * 4.0f + border * 0.5f;
+	/* Cove: with no space between them there is no end to the clouds. */
+	list->spacing = fz_max(intensity * 6.666667f + border * 0.8333333f, 0.1f);
+	list->radius = fz_max(intensity * 4.0f + border * 0.5f, 0);
 	list->phase = 0;
 	list->len = 0;
 	list->first = 1;
@@ -1330,7 +1330,8 @@ pdf_write_redact_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, f
 	fz_append_printf(ctx, buf, "1 0 0 RG\n");
 
 	qp = pdf_dict_get(ctx, annot->obj, PDF_NAME(QuadPoints));
-	n = pdf_array_len(ctx, qp);
+	/* Cove: a line with numbers missing would reach a corner of the page. */
+	n = pdf_array_len(ctx, qp) / 8 * 8;
 	if (n > 0)
 	{
 		*rect = fz_empty_rect;
@@ -1713,20 +1714,36 @@ add_required_fonts(fz_context *ctx, pdf_document *doc, pdf_obj *res_font,
 	}
 }
 
-static int find_initial_script(const char *text)
+/* Cove: letter is where the script was found, or the end of the text. */
+static int find_initial_script(const char *text, const char **letter)
 {
-	int script = UCDN_SCRIPT_COMMON;
-	int c;
+	int script, c;
 	while (*text)
 	{
+		*letter = text;
 		text += fz_chartorune(&c, text);
 		script = ucdn_get_script(c);
 		if (script != UCDN_SCRIPT_COMMON && script != UCDN_SCRIPT_INHERITED)
-			break;
+			return script;
 	}
-	if (script == UCDN_SCRIPT_COMMON || script == UCDN_SCRIPT_INHERITED)
-		script = UCDN_SCRIPT_LATIN;
-	return script;
+	*letter = text;
+	return UCDN_SCRIPT_LATIN;
+}
+
+/* Cove: the end of a text and its next letter that tells a script. Kept from line to line, so that a line does not
+ * read all that is left of the text once more. */
+struct text_ahead
+{
+	const char *end, *letter;
+	int script;
+};
+
+static struct text_ahead look_ahead(const char *text)
+{
+	struct text_ahead ahead;
+	ahead.end = text + strlen(text);
+	ahead.script = find_initial_script(text, &ahead.letter);
+	return ahead;
 }
 
 enum { ENC_LATIN = 1, ENC_GREEK, ENC_CYRILLIC, ENC_KOREAN, ENC_JAPANESE, ENC_HANT, ENC_HANS };
@@ -1740,13 +1757,15 @@ struct text_walk_state
 	float w;
 };
 
-static void init_text_walk(fz_context *ctx, struct text_walk_state *state, fz_text_language lang, fz_font *font, const char *text, const char *end)
+static void init_text_walk(fz_context *ctx, struct text_walk_state *state, fz_text_language lang, fz_font *font, const char *text, const char *end, struct text_ahead *ahead)
 {
+	if (text > ahead->letter)
+		ahead->script = find_initial_script(text, &ahead->letter);
 	state->text = text;
-	state->end = end ? end : text + strlen(text);
+	state->end = end ? end : ahead->end;
 	state->lang = lang;
 	state->font = font;
-	state->last_script = find_initial_script(text);
+	state->last_script = ahead->script;
 	state->n = 0;
 }
 
@@ -1835,12 +1854,26 @@ static int next_text_walk(fz_context *ctx, struct text_walk_state *state)
 	return 1;
 }
 
+/* Cove: a letter beyond the first 65,536 takes two numbers. Its five digits garbled the rest of the line. */
+void
+pdf_append_utf16(fz_context *ctx, fz_buffer *buf, int c)
+{
+	if (c > 0xffff)
+	{
+		c -= 0x10000;
+		fz_append_printf(ctx, buf, "%04x", 0xd800 + (c >> 10));
+		c = 0xdc00 + (c & 0x3ff);
+	}
+	fz_append_printf(ctx, buf, "%04x", c);
+}
+
 static float
 measure_string(fz_context *ctx, fz_text_language lang, fz_font *font, const char *a)
 {
+	struct text_ahead ahead = look_ahead(a);
 	struct text_walk_state state;
 	float w = 0;
-	init_text_walk(ctx, &state, lang, font, a, NULL);
+	init_text_walk(ctx, &state, lang, font, a, NULL, &ahead);
 	while (next_text_walk(ctx, &state))
 		w += state.w;
 	return w;
@@ -1848,12 +1881,12 @@ measure_string(fz_context *ctx, fz_text_language lang, fz_font *font, const char
 
 
 static float
-break_string(fz_context *ctx, fz_text_language lang, fz_font *font, float size, const char *text, const char **endp, float maxw)
+break_string(fz_context *ctx, fz_text_language lang, fz_font *font, float size, const char *text, const char **endp, float maxw, struct text_ahead *ahead)
 {
 	struct text_walk_state state;
 	const char *space = NULL;
 	float space_x, x = 0;
-	init_text_walk(ctx, &state, lang, font, text, NULL);
+	init_text_walk(ctx, &state, lang, font, text, NULL, ahead);
 	while (next_text_walk(ctx, &state))
 	{
 		if (state.u == '\n' || state.u == '\r')
@@ -1872,11 +1905,11 @@ break_string(fz_context *ctx, fz_text_language lang, fz_font *font, float size, 
 
 static void
 write_string(fz_context *ctx, fz_buffer *buf,
-	fz_text_language lang, fz_font *font, const char *fontname, float size, const char *text, const char *end)
+	fz_text_language lang, fz_font *font, const char *fontname, float size, const char *text, const char *end, struct text_ahead *ahead)
 {
 	struct text_walk_state state;
 	int last_enc = 0;
-	init_text_walk(ctx, &state, lang, font, text, end);
+	init_text_walk(ctx, &state, lang, font, text, end, ahead);
 	while (next_text_walk(ctx, &state))
 	{
 		if (state.enc != last_enc)
@@ -1917,7 +1950,7 @@ write_string(fz_context *ctx, fz_buffer *buf,
 		}
 		else
 		{
-			fz_append_printf(ctx, buf, "%04x", state.c);
+			pdf_append_utf16(ctx, buf, state.c);
 		}
 	}
 
@@ -1937,11 +1970,12 @@ write_string_with_quadding(fz_context *ctx, fz_buffer *buf,
 	fz_font *font, float size, float lineheight,
 	const char *a, float maxw, int q)
 {
+	struct text_ahead ahead = look_ahead(a);
 	const char *b;
 	float px = 0, x = 0, w;
 	while (*a)
 	{
-		w = break_string(ctx, lang, font, size, a, &b, maxw);
+		w = break_string(ctx, lang, font, size, a, &b, maxw, &ahead);
 		if (b > a)
 		{
 			if (q == 0)
@@ -1952,9 +1986,9 @@ write_string_with_quadding(fz_context *ctx, fz_buffer *buf,
 				x = (maxw - w);
 			fz_append_printf(ctx, buf, "%g %g Td\n", x - px, -lineheight);
 			if (b[-1] == '\n' || b[-1] == '\r')
-				write_string(ctx, buf, lang, font, fontname, size, a, b-1);
+				write_string(ctx, buf, lang, font, fontname, size, a, b-1, &ahead);
 			else
-				write_string(ctx, buf, lang, font, fontname, size, a, b);
+				write_string(ctx, buf, lang, font, fontname, size, a, b, &ahead);
 			a = b;
 			px = x;
 		}
@@ -1966,11 +2000,12 @@ write_comb_string(fz_context *ctx, fz_buffer *buf,
 	fz_text_language lang, const char *fontname,
 	fz_font *font, float size, const char *text, float cell_w)
 {
+	struct text_ahead ahead = look_ahead(text);
 	struct text_walk_state state;
 	int last_enc = 0;
 	float pad, carry = 0;
 
-	init_text_walk(ctx, &state, lang, font, text, text + strlen(text));
+	init_text_walk(ctx, &state, lang, font, text, NULL, &ahead);
 
 	while (next_text_walk(ctx, &state))
 	{
@@ -2009,7 +2044,9 @@ write_comb_string(fz_context *ctx, fz_buffer *buf,
 		}
 		else
 		{
-			fz_append_printf(ctx, buf, "<%04x>", state.c);
+			fz_append_byte(ctx, buf, '<');
+			pdf_append_utf16(ctx, buf, state.c);
+			fz_append_byte(ctx, buf, '>');
 		}
 	}
 	if (last_enc)
@@ -2046,11 +2083,11 @@ layout_comb_string(fz_context *ctx, fz_layout_block *out, float x, float y,
 static void
 layout_string(fz_context *ctx, fz_layout_block *out,
 	fz_text_language lang, fz_font *font, float size,
-	float x, float y, const char *a, const char *b)
+	float x, float y, const char *a, const char *b, struct text_ahead *ahead)
 {
 	struct text_walk_state state;
 	fz_add_layout_line(ctx, out, x, y, size, a);
-	init_text_walk(ctx, &state, lang, font, a, b);
+	init_text_walk(ctx, &state, lang, font, a, b, ahead);
 	while (next_text_walk(ctx, &state))
 	{
 		fz_add_layout_char(ctx, out, x, state.w * size, state.text);
@@ -2063,6 +2100,7 @@ layout_string_with_quadding(fz_context *ctx, fz_layout_block *out,
 	fz_text_language lang, fz_font *font, float size, float lineheight,
 	float xorig, float y, const char *a, float maxw, int q)
 {
+	struct text_ahead ahead = look_ahead(a);
 	const char *b;
 	float x = 0, w;
 	int add_line_at_end = 0;
@@ -2072,7 +2110,7 @@ layout_string_with_quadding(fz_context *ctx, fz_layout_block *out,
 
 	while (*a)
 	{
-		w = break_string(ctx, lang, font, size, a, &b, maxw);
+		w = break_string(ctx, lang, font, size, a, &b, maxw, &ahead);
 		if (b > a)
 		{
 			if (q > 0)
@@ -2084,12 +2122,12 @@ layout_string_with_quadding(fz_context *ctx, fz_layout_block *out,
 			}
 			if (b[-1] == '\n' || b[-1] == '\r')
 			{
-				layout_string(ctx, out, lang, font, size, xorig+x, y, a, b-1);
+				layout_string(ctx, out, lang, font, size, xorig+x, y, a, b-1, &ahead);
 				add_line_at_end = 1;
 			}
 			else
 			{
-				layout_string(ctx, out, lang, font, size, xorig+x, y, a, b);
+				layout_string(ctx, out, lang, font, size, xorig+x, y, a, b, &ahead);
 				add_line_at_end = 0;
 			}
 			a = b;
@@ -2110,6 +2148,41 @@ static const char *full_font_name(const char **name)
 	return *name = "Helv", "Helvetica";
 }
 
+static int
+font_has_letters(fz_context *ctx, fz_text_language lang, const char *text)
+{
+	pdf_cmap *letters = pdf_load_system_cmap(ctx,
+		lang == FZ_LANG_ko ? "UniKS-UTF16-H" :
+		lang == FZ_LANG_zh || lang == FZ_LANG_zh_Hant ? "UniCNS-UTF16-H" :
+		lang == FZ_LANG_zh_Hans ? "UniGB-UTF16-H" : "UniJIS-UTF16-H");
+	int c, all = 1;
+
+	while (*text && all)
+	{
+		text += fz_chartorune(&c, text);
+		if (ucdn_get_script(c) != UCDN_SCRIPT_HAN)
+			continue;
+		if (c > 0xffff)
+			c = (int)((0xd800u + ((c - 0x10000) >> 10)) << 16 | (0xdc00 + ((c - 0x10000) & 0x3ff)));
+		all = pdf_lookup_cmap(letters, c) >= 0;
+	}
+	pdf_drop_cmap(ctx, letters);
+	return all;
+}
+
+/* Cove: the language whose font has every Chinese letter of the text. Forms of any language hold Chinese names,
+ * and the Japanese font, which stands in for most languages, lacks many of their letters. The simplified Chinese
+ * one has nearly all, but not some of Japanese names. The answer keeps one look, so it changes font as a whole. */
+static fz_text_language
+language_with_letters(fz_context *ctx, fz_text_language lang, const char *text)
+{
+	if (font_has_letters(ctx, lang, text))
+		return lang;
+	if (!font_has_letters(ctx, FZ_LANG_zh_Hans, text) && font_has_letters(ctx, FZ_LANG_ja, text))
+		return FZ_LANG_ja;
+	return FZ_LANG_zh_Hans;
+}
+
 static void
 write_variable_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **res,
 	fz_text_language lang, const char *text,
@@ -2117,6 +2190,7 @@ write_variable_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj *
 	float w, float h, float padding, float baseline, float lineheight,
 	int multiline, int comb, int adjust_baseline)
 {
+	struct text_ahead ahead;
 	fz_font *font;
 	pdf_obj *res_font;
 
@@ -2129,6 +2203,7 @@ write_variable_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj *
 		if (!*res)
 			*res = pdf_new_dict(ctx, annot->page->doc, 1);
 		res_font = pdf_dict_put_dict(ctx, *res, PDF_NAME(Font), 1);
+		lang = language_with_letters(ctx, lang, text);
 		add_required_fonts(ctx, annot->page->doc, res_font, lang, font, fontname, text);
 
 		if (size == 0)
@@ -2178,7 +2253,8 @@ write_variable_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj *
 					tx = (w - tw);
 			}
 			fz_append_printf(ctx, buf, "%g %g Td\n", padding+tx, padding+h-baseline-ty);
-			write_string(ctx, buf, lang, font, fontname, size, text, text + strlen(text));
+			ahead = look_ahead(text);
+			write_string(ctx, buf, lang, font, fontname, size, text, NULL, &ahead);
 		}
 		fz_append_string(ctx, buf, "ET\n");
 	}
@@ -2194,6 +2270,7 @@ layout_variable_text(fz_context *ctx, fz_layout_block *out,
 	float x, float y, float w, float h, float padding, float baseline, float lineheight,
 	int multiline, int comb, int adjust_baseline)
 {
+	struct text_ahead ahead;
 	fz_font *font;
 
 	w -= padding * 2;
@@ -2250,7 +2327,8 @@ layout_variable_text(fz_context *ctx, fz_layout_block *out,
 			}
 			x += padding + tx;
 			y += padding + h - baseline - ty;
-			layout_string(ctx, out, lang, font, size, x, y, text, text + strlen(text));
+			ahead = look_ahead(text);
+			layout_string(ctx, out, lang, font, size, x, y, text, NULL, &ahead);
 		}
 	}
 	fz_always(ctx)
@@ -2276,8 +2354,16 @@ write_rich_content(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **
 	fz_story *story = NULL;
 	fz_device *dev = NULL;
 	fz_buffer *buf2 = NULL;
-	const char *default_css = "@page{margin:0} body{margin:0;line-height:1.2;white-space:pre-wrap;} p{margin:0}";
+	/* Cove: a word that does not fit one line is cut off, as in write_variable_text, not sent below it.
+	 * fz_draw_story clips to the line, so its height leaves room for tall letters. */
+	const char *default_css = multiline ?
+		"@page{margin:0} body{margin:0;line-height:1.2;white-space:pre-wrap;} p{margin:0}" :
+		"@page{margin:0} body{margin:0;line-height:1.4;white-space:pre;} p{margin:0}";
 	char *css = NULL;
+	fz_matrix place = fz_identity;
+	fz_rect used, ink = fz_empty_rect;
+	int automatic = !multiline && size == 0;
+	float scale = 1;
 
 	fz_var(story);
 	fz_var(dev);
@@ -2285,23 +2371,45 @@ write_rich_content(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **
 	fz_var(buf2);
 	fz_var(css);
 
-	// single-line should be centered in the box. adjust content box accordingly.
-	// this matches the math in write_variable_text.
+	/* Cove: no size means 12, or as large as fits when there is one line, as in write_variable_text. */
+	if (size == 0)
+		size = multiline ? 12 : fz_max(1, h - b * 2);
 	if (!multiline)
-	{
-		float ty = ((h - b * 2) - size) / 2;
-		content_box.y0 = h - b - 0.8f * size + ty;
-		content_box.y1 = content_box.y0 + size * 2;
-	}
+		content_box = fz_make_rect(0, 0, fz_max(1, w - b * 2), 16000);
 
 	fz_try(ctx)
 	{
-		if (ds)
+		if (automatic)
+			css = fz_asprintf(ctx, "%s body{%s;font-size:%gpt}", default_css, ds ? ds : "", size);
+		else if (ds)
 			css = fz_asprintf(ctx, "%s body{%s}", default_css, ds);
 		story = fz_new_story(ctx, inbuf, css ? css : default_css, size, NULL);
+		/* Cove: one line is laid out twice, first to see how far its letters reach. */
+		if (!multiline)
+		{
+			fz_place_story(ctx, story, fz_make_rect(0, 0, 1e5f, 16000), &used);
+			dev = fz_new_bbox_device(ctx, &ink);
+			fz_draw_story(ctx, story, dev, fz_identity);
+			fz_close_device(ctx, dev);
+			fz_drop_device(ctx, dev);
+			dev = NULL;
+			fz_reset_story(ctx, story);
+			if (!fz_is_empty_rect(ink))
+			{
+				float middle = (used.y0 + used.y1) / 2;
+				float reach = fz_max(fz_max(middle - ink.y0, ink.y1 - middle), size / 100);
+				scale = fz_min(1, fz_max(1, h / 2 - (automatic ? b : b / 2)) / reach);
+				if (automatic)
+					scale = fz_min(scale, content_box.x1 / (ink.x1 - ink.x0 + size * 0.1f));
+				content_box.x1 /= scale;
+			}
+		}
+		fz_place_story(ctx, story, content_box, &used);
+		/* The middle of the line goes to the middle of the box, whatever its letters and their sizes. */
+		if (!multiline)
+			place = fz_pre_scale(fz_translate(b, (h - scale * (used.y1 - used.y0)) / 2), scale, scale);
 		dev = pdf_page_write(ctx, annot->page->doc, border_box, res, &buf2);
-		fz_place_story(ctx, story, content_box, NULL);
-		fz_draw_story(ctx, story, dev, fz_identity);
+		fz_draw_story(ctx, story, dev, place);
 		fz_close_device(ctx, dev);
 
 		fz_append_buffer(ctx, buf, buf2);
@@ -2373,6 +2481,9 @@ escape_text(fz_context *ctx, const char *s)
 
 int text_needs_rich_layout(fz_context *ctx, const char *s)
 {
+	struct text_ahead ahead;
+	struct text_walk_state state;
+	const char *text = s;
 	int c, script;
 	while (*s)
 	{
@@ -2399,7 +2510,37 @@ int text_needs_rich_layout(fz_context *ctx, const char *s)
 
 		return 1;
 	}
+
+	/* Cove: write_string takes the encoding from the letters around, and puts a dot for what that lacks: "≤ 5". */
+	ahead = look_ahead(text);
+	init_text_walk(ctx, &state, FZ_LANG_UNSET, NULL, text, NULL, &ahead);
+	while (next_text_walk(ctx, &state))
+		if (state.c == REPLACEMENT && state.u != REPLACEMENT)
+			return 1;
 	return 0;
+}
+
+/* Cove: whether no font here has one of the letters. Marks that only join or vary letters do not count. */
+static int
+text_has_gaps(fz_context *ctx, const char *fontname, const char *text)
+{
+	fz_font *used, *font = fz_new_base14_font(ctx, full_font_name(&fontname));
+	int c, gap = 0;
+
+	fz_try(ctx)
+	{
+		while (*text && !gap)
+		{
+			text += fz_chartorune(&c, text);
+			if (c > ' ' && (c < 0x200b || c > 0x200f) && (c < 0xfe00 || c > 0xfe0f))
+				gap = !fz_encode_character_with_fallback(ctx, font, c, 0, FZ_LANG_UNSET, &used);
+		}
+	}
+	fz_always(ctx)
+		fz_drop_font(ctx, font);
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+	return gap;
 }
 
 static unsigned int hex_from_color(fz_context *ctx, int n, float color[4])
@@ -2429,10 +2570,58 @@ static unsigned int hex_from_color(fz_context *ctx, int n, float color[4])
 	return (r<<16) | (g<<8) | b;
 }
 
+/* Cove: write_comb_string for letters of any font. */
+static void
+write_rich_comb(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, pdf_obj **res, fz_text_language lang,
+	const char *text, const char *fontname, float size, unsigned int rgb, float w, float h, int cells)
+{
+	fz_rect box = { 0, 0, w, h };
+	float color[3] = { (rgb >> 16) / 255.0f, ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f };
+	fz_font *used, *font = fz_new_base14_font(ctx, full_font_name(&fontname));
+	fz_text *letters = NULL;
+	fz_buffer *drawn = NULL;
+	fz_device *dev = NULL;
+	float cell_w = w / cells;
+	int c, g, i;
+
+	fz_var(letters);
+	fz_var(drawn);
+	fz_var(dev);
+
+	fz_try(ctx)
+	{
+		if (size == 0)
+			size = fz_max(1, fz_min(h * 0.65f, cell_w));
+		letters = fz_new_text(ctx);
+		for (i = 0; *text && i < cells; ++i)
+		{
+			text += fz_chartorune(&c, text);
+			g = fz_encode_character_with_fallback(ctx, font, c, 0, lang, &used);
+			fz_show_glyph(ctx, letters, used, fz_make_matrix(size, 0, 0, -size,
+				cell_w * (i + 0.5f) - fz_advance_glyph(ctx, used, g, 0) * size / 2, h / 2 + 0.3f * size),
+				g, c, 0, 0, FZ_BIDI_NEUTRAL, lang);
+		}
+		dev = pdf_page_write(ctx, annot->page->doc, box, res, &drawn);
+		fz_fill_text(ctx, dev, letters, fz_identity, fz_device_rgb(ctx), color, 1, fz_default_color_params);
+		fz_close_device(ctx, dev);
+		fz_append_buffer(ctx, buf, drawn);
+	}
+	fz_always(ctx)
+	{
+		fz_drop_device(ctx, dev);
+		fz_drop_buffer(ctx, drawn);
+		fz_drop_text(ctx, letters);
+		fz_drop_font(ctx, font);
+	}
+	fz_catch(ctx)
+		fz_rethrow(ctx);
+}
+
 
 static float
 pdf_write_line_caption(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, pdf_obj **res, fz_point a, fz_point b)
 {
+	struct text_ahead ahead;
 	float dx, dy, line_length;
 	fz_point co;
 	float size;
@@ -2456,7 +2645,7 @@ pdf_write_line_caption(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rec
 		dy /= line_length;
 
 		text = pdf_annot_contents(ctx, annot);
-		lang = pdf_annot_language(ctx, annot);
+		lang = language_with_letters(ctx, pdf_annot_language(ctx, annot), text);
 		co = pdf_dict_get_point(ctx, annot->obj, PDF_NAME(CO));
 
 		font = fz_new_base14_font(ctx, "Helvetica");
@@ -2507,7 +2696,8 @@ pdf_write_line_caption(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rec
 		fz_append_printf(ctx, buf, "q\n%M cm\n", &tm);
 		fz_append_string(ctx, buf, "0 g\n"); // Acrobat always draws captions in black
 		fz_append_printf(ctx, buf, "BT\n");
-		write_string(ctx, buf, lang, font, "Helv", size, text, text + strlen(text));
+		ahead = look_ahead(text);
+		write_string(ctx, buf, lang, font, "Helv", size, text, NULL, &ahead);
 		fz_append_printf(ctx, buf, "ET\n");
 		fz_append_printf(ctx, buf, "Q\n");
 
@@ -2654,7 +2844,7 @@ pdf_write_free_text_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 			fz_snprintf(ds_buf, sizeof ds_buf,
 				"font-family:%s;font-size:%gpt;color:#%06x;text-align:%s;",
 				full_font_name(&font),
-				size,
+				size ? size : 12, /* Cove: 0 is automatic, and one line overrules it. */
 				hex_from_color(ctx, n, color),
 				(q == 0 ? "left" : q == 1 ? "center" : "right")
 			);
@@ -2697,8 +2887,9 @@ pdf_write_tx_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 	int q, r, n;
 
 	const char *rc, *ds;
-	char *free_rc = NULL;
+	char *s, *free_rc = NULL;
 	char ds_buf[400];
+	int special, cells;
 
 	r = pdf_dict_get_int(ctx, pdf_dict_get(ctx, annot->obj, PDF_NAME(MK)), PDF_NAME(R));
 	q = pdf_annot_quadding(ctx, annot);
@@ -2729,15 +2920,32 @@ pdf_write_tx_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 
 	ds = pdf_dict_get_text_string_opt(ctx, annot->obj, PDF_NAME(DS));
 	rc = pdf_dict_get_text_string_opt(ctx, annot->obj, PDF_NAME(RV));
-	if (!rc && (ds || text_needs_rich_layout(ctx, text)))
+	special = text_needs_rich_layout(ctx, text);
+	/* Cove: an answer nobody changed keeps its picture when a new one would have gaps.
+	 * Nor may the next update try again: by then a drop-down holds its code. */
+	if (special && pdf_annot_ap(ctx, annot) && !pdf_obj_is_dirty(ctx, annot->obj) && text_has_gaps(ctx, font, text))
+	{
+		pdf_set_annot_resynthesised(ctx, annot);
+		fz_throw(ctx, FZ_ERROR_UNSUPPORTED, "no font for every letter of the field");
+	}
+	/* Cove: a comb has a cell for each letter, whatever its style. */
+	cells = (ff & PDF_TX_FIELD_IS_COMB) && !(ff & PDF_TX_FIELD_IS_MULTILINE) ?
+		pdf_dict_get_inheritable_int(ctx, annot->obj, PDF_NAME(MaxLen)) : 0;
+	if (cells > 0)
+		rc = ds = NULL;
+	else if (!rc && (ds || special))
 	{
 		rc = free_rc = escape_text(ctx, text);
+		/* Cove: one line has no breaks. */
+		for (s = free_rc; *s && !(ff & PDF_TX_FIELD_IS_MULTILINE); ++s)
+			if (*s == '\n' || *s == '\r')
+				*s = ' ';
 		if (!ds)
 		{
 			fz_snprintf(ds_buf, sizeof ds_buf,
 				"font-family:%s;font-size:%gpt;color:#%06x;text-align:%s",
 				full_font_name(&font),
-				size,
+				size ? size : 12, /* Cove: 0 is automatic, and one line overrules it. */
 				hex_from_color(ctx, n, color),
 				(q == 0 ? "left" : q == 1 ? "center" : "right")
 			);
@@ -2777,6 +2985,9 @@ pdf_write_tx_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 				fz_append_printf(ctx, buf, "%g %g m %g %g l s\n", x, b, x, h-b);
 			}
 		}
+		if (special && cells > 0)
+			write_rich_comb(ctx, annot, buf, res, lang, text, font, size, hex_from_color(ctx, n, color), w, h, cells);
+		else
 		write_variable_text(ctx, annot, buf, res, lang, text, font, size, n, color, q, w, h, 0,
 			0.8f, 1.2f, 0, maxlen, 0);
 	}
@@ -2795,7 +3006,7 @@ pdf_layout_text_widget(fz_context *ctx, pdf_annot *annot)
 	fz_text_language lang;
 	fz_layout_block *out;
 	const char *font;
-	const char *text;
+	char *text = NULL;
 	fz_rect rect;
 	float size, color[4];
 	float w, h, t, b, x, y;
@@ -2803,7 +3014,6 @@ pdf_layout_text_widget(fz_context *ctx, pdf_annot *annot)
 	int ff;
 
 	rect = pdf_dict_get_rect(ctx, annot->obj, PDF_NAME(Rect));
-	text = pdf_field_value(ctx, annot->obj);
 	ff = pdf_field_flags(ctx, annot->obj);
 
 	b = pdf_annot_border_width(ctx, annot);
@@ -2822,8 +3032,10 @@ pdf_layout_text_widget(fz_context *ctx, pdf_annot *annot)
 	y = rect.y0;
 
 	out = fz_new_layout(ctx);
+	fz_var(text);
 	fz_try(ctx)
 	{
+		text = pdf_load_field_value(ctx, annot->obj);
 		pdf_page_transform(ctx, annot->page, NULL, &out->matrix);
 		out->matrix = fz_concat(out->matrix, fz_rotate(r));
 		out->inv_matrix = fz_invert_matrix(out->matrix);
@@ -2842,12 +3054,40 @@ pdf_layout_text_widget(fz_context *ctx, pdf_annot *annot)
 			layout_variable_text(ctx, out, text, lang, font, size, q, x, y, w, h, b*2, 0.8f, 1.2f, 0, 0, 0);
 		}
 	}
+	fz_always(ctx)
+		fz_free(ctx, text);
 	fz_catch(ctx)
 	{
 		fz_drop_layout(ctx, out);
 		fz_rethrow(ctx);
 	}
 	return out;
+}
+
+/* Cove: the value of a drop-down is the code of an entry, and its page shows
+ * that entry's word. Of two entries with one code, /I names the chosen one. */
+static const char *
+choice_word(fz_context *ctx, pdf_obj *field, const char *value)
+{
+	pdf_obj *opt = pdf_dict_get_inheritable(ctx, field, PDF_NAME(Opt));
+	pdf_obj *chosen = pdf_dict_get_inheritable(ctx, field, PDF_NAME(I));
+	int named = pdf_array_len(ctx, chosen);
+	int count = pdf_array_len(ctx, opt);
+	int i;
+
+	if (!*value)
+		return value;
+	for (i = 0; i < named + count; ++i)
+	{
+		int at = i < named ? pdf_array_get_int(ctx, chosen, i) : i - named;
+		pdf_obj *entry = pdf_array_get(ctx, opt, at);
+		if (pdf_is_array(ctx, entry) && !strcmp(pdf_array_get_text_string(ctx, entry, 0), value))
+		{
+			pdf_obj *word = pdf_array_get(ctx, entry, 1);
+			return pdf_is_string(ctx, word) ? pdf_to_text_string(ctx, word) : value;
+		}
+	}
+	return value;
 }
 
 static void
@@ -2858,8 +3098,14 @@ pdf_write_ch_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 	if (ff & PDF_CH_FIELD_IS_COMBO)
 	{
 		/* TODO: Pop-down arrow */
-		pdf_write_tx_widget_appearance(ctx, annot, buf, rect, bbox, matrix, res,
-			pdf_field_value(ctx, annot->obj), 0);
+		char *text = pdf_load_field_value(ctx, annot->obj);
+		fz_try(ctx)
+			pdf_write_tx_widget_appearance(ctx, annot, buf, rect, bbox, matrix, res,
+				choice_word(ctx, annot->obj, text), 0);
+		fz_always(ctx)
+			fz_free(ctx, text);
+		fz_catch(ctx)
+			fz_rethrow(ctx);
 	}
 	else
 	{
@@ -2919,24 +3165,15 @@ pdf_write_widget_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf,
 	if (pdf_name_eq(ctx, ft, PDF_NAME(Tx)))
 	{
 		int ff = pdf_field_flags(ctx, annot->obj);
-		char *format = NULL;
-		const char *text = NULL;
+		char *text = NULL;
 		if (!annot->ignore_trigger_events)
-		{
-			format = pdf_field_event_format(ctx, annot->page->doc, annot->obj);
-			if (format)
-				text = format;
-			else
-				text = pdf_field_value(ctx, annot->obj);
-		}
-		else
-		{
-			text = pdf_field_value(ctx, annot->obj);
-		}
+			text = pdf_field_event_format(ctx, annot->page->doc, annot->obj);
+		if (!text)
+			text = pdf_load_field_value(ctx, annot->obj);
 		fz_try(ctx)
 			pdf_write_tx_widget_appearance(ctx, annot, buf, rect, bbox, matrix, res, text, ff);
 		fz_always(ctx)
-			fz_free(ctx, format);
+			fz_free(ctx, text);
 		fz_catch(ctx)
 			fz_rethrow(ctx);
 	}
@@ -3527,9 +3764,17 @@ pdf_signature_info(fz_context *ctx, const char *name, pdf_pkcs7_distinguished_na
 	fz_var(dn_str);
 	fz_try(ctx)
 	{
+#ifdef _POSIX_SOURCE
+		struct tm tmbuf, *tm = localtime_r(&tdate, &tmbuf);
+#else
 		struct tm *tm = localtime(&tdate);
+#endif
 		char now_str[40];
 		size_t len = 0;
+#ifdef CLUSTER
+		memset(&date, 0, sizeof(date));
+		memset(tm, 0, sizeof(*tm));
+#endif
 
 		fzbuf = fz_new_buffer(ctx, 256);
 		if (name && strlen(name) > 0)
@@ -3602,6 +3847,10 @@ pdf_annot_push_local_xref(fz_context *ctx, pdf_annot *annot)
 
 	doc = annot->page->doc;
 
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+	if (doc->local_xref_nesting == 0 && doc->local_xref)
+		fz_write_printf(ctx, fz_stddbg(ctx), "push local_xref for annot\n");
+#endif
 	doc->local_xref_nesting++;
 }
 
@@ -3613,6 +3862,9 @@ pdf_annot_ensure_local_xref(fz_context *ctx, pdf_annot *annot)
 	if (doc->local_xref != NULL)
 		return;
 
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+	fz_write_printf(ctx, fz_stddbg(ctx), "creating local_xref\n");
+#endif
 
 	/* We have no local_xref, but we want to be using one. */
 	/* First off, create one. */
@@ -3625,12 +3877,20 @@ pdf_annot_pop_local_xref(fz_context *ctx, pdf_annot *annot)
 	pdf_document *doc = annot->page->doc;
 
 	--doc->local_xref_nesting;
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+	if (doc->local_xref_nesting == 0 && doc->local_xref)
+		fz_write_printf(ctx, fz_stddbg(ctx), "pop local_xref for annot\n");
+#endif
 }
 
 void pdf_annot_pop_and_discard_local_xref(fz_context *ctx, pdf_annot *annot)
 {
 	pdf_document *doc = annot->page->doc;
 
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+	if (doc->local_xref)
+		fz_write_printf(ctx, fz_stddbg(ctx), "pop and discard local_xref for annot\n");
+#endif
 	--doc->local_xref_nesting;
 	assert(doc->local_xref_nesting == 0);
 	pdf_drop_local_xref_and_resources(ctx, doc);
@@ -3738,13 +3998,24 @@ retry_after_repair:
 			fz_var(res);
 			fz_var(new_ap_n);
 
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+			fz_write_printf(ctx, fz_stddbg(ctx), "Update Appearance: %d\n", pdf_to_num(ctx, annot->obj));
+			pdf_debug_obj(ctx, annot->obj);
+			fz_write_printf(ctx, fz_stddbg(ctx), "\n");
+#endif
 
 			if (local_synthesis)
 			{
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+				fz_write_printf(ctx, fz_stddbg(ctx), "Local synthesis\n");
+#endif
 				pdf_annot_ensure_local_xref(ctx, annot);
 			}
 			else
 			{
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+				fz_write_printf(ctx, fz_stddbg(ctx), "Non-Local synthesis\n");
+#endif
 				/* We don't want to be using any local xref, so
 				 * bin any that we have. */
 				pdf_annot_pop_and_discard_local_xref(ctx, annot);
@@ -3798,6 +4069,13 @@ retry_after_repair:
 				}
 			}
 
+#ifdef PDF_DEBUG_APPEARANCE_SYNTHESIS
+			fz_write_printf(ctx, fz_stddbg(ctx), "Annot obj after synthesis\n");
+			pdf_debug_obj(ctx, annot->obj);
+			fz_write_printf(ctx, fz_stddbg(ctx), "\nAppearance after synthesis\n");
+			pdf_debug_obj(ctx, pdf_dict_getp(ctx, annot->obj, "AP/N"));
+			fz_write_printf(ctx, fz_stddbg(ctx), "\n");
+#endif
 		}
 
 		pdf_clean_obj(ctx, annot->obj);

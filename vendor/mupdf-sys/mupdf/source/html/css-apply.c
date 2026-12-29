@@ -665,9 +665,13 @@ match_condition(fz_css_condition *cond, fz_xml *node)
 	return match_condition(cond->next, node);
 }
 
+/* Cove: 1 for a match. -1 if some part finds no match among all the parents of
+ * node: then none of those parents matches sel either, as they have fewer. */
 static int
 match_selector(fz_css_selector *sel, fz_xml *node)
 {
+	int match;
+
 	if (!node)
 		return 0;
 
@@ -677,16 +681,17 @@ match_selector(fz_css_selector *sel, fz_xml *node)
 		if (sel->combine == ' ')
 		{
 			fz_xml *parent = fz_xml_up(node);
-			if (!parent || !match_selector(sel->right, node))
+			if (!parent || match_selector(sel->right, node) <= 0)
 				return 0;
 
 			while (parent)
 			{
-				if (match_selector(sel->left, parent))
-					return 1;
+				match = match_selector(sel->left, parent);
+				if (match)
+					return match;
 				parent = fz_xml_up(parent);
 			}
-			return 0;
+			return -1;
 		}
 
 		/* child */
@@ -695,9 +700,10 @@ match_selector(fz_css_selector *sel, fz_xml *node)
 			fz_xml *parent = fz_xml_up(node);
 			if (!parent)
 				return 0;
-			if (!match_selector(sel->left, parent))
-				return 0;
-			if (!match_selector(sel->right, node))
+			match = match_selector(sel->left, parent);
+			if (match <= 0)
+				return match;
+			if (match_selector(sel->right, node) <= 0)
 				return 0;
 		}
 
@@ -711,9 +717,10 @@ match_selector(fz_css_selector *sel, fz_xml *node)
 				return 0;
 			if (!fz_xml_tag(prev))
 				return 0;
-			if (!match_selector(sel->left, prev))
-				return 0;
-			if (!match_selector(sel->right, node))
+			match = match_selector(sel->left, prev);
+			if (match <= 0)
+				return match;
+			if (match_selector(sel->right, node) <= 0)
 				return 0;
 		}
 	}
@@ -1080,7 +1087,7 @@ fz_match_css(fz_context *ctx, fz_css_match *match, fz_css_match *up, fz_css *css
 		sel = rule->selector;
 		while (sel)
 		{
-			if (match_selector(sel, node))
+			if (match_selector(sel, node) > 0)
 			{
 				for (prop = rule->declaration; prop; prop = prop->next)
 					add_property(match, prop->name, prop->value, selector_specificity(sel, prop->important));
@@ -1153,7 +1160,6 @@ fz_add_css_font_face(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, co
 	fz_css_property *prop;
 	fz_font *font = NULL;
 	fz_buffer *buf = NULL;
-	fz_stream *stm = NULL;
 	int is_bold, is_italic, is_small_caps;
 	char path[2048];
 
@@ -1193,26 +1199,17 @@ fz_add_css_font_face(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, co
 
 	fz_var(buf);
 	fz_var(font);
-	fz_var(stm);
 
 	fz_try(ctx)
 	{
-		if (fz_has_archive_entry(ctx, zip, path))
-			buf = fz_read_archive_entry(ctx, zip, path);
-		else
-		{
-			stm = fz_try_open_file(ctx, src);
-			if (stm == NULL)
-				fz_throw(ctx, FZ_ERROR_FORMAT, "cannot locate font '%s' specified by css", src);
-			buf = fz_read_all(ctx, stm, 0);
-		}
+		/* Cove: a style never names a file on this computer. */
+		buf = fz_read_archive_entry(ctx, zip, path);
 		font = fz_new_font_from_buffer(ctx, NULL, buf, 0, 0);
 		fz_add_html_font_face(ctx, set, family, is_bold, is_italic, is_small_caps, path, font);
 	}
 	fz_always(ctx)
 	{
 		fz_drop_buffer(ctx, buf);
-		fz_drop_stream(ctx, stm);
 		fz_drop_font(ctx, font);
 	}
 	fz_catch(ctx)
@@ -2044,6 +2041,37 @@ fz_css_colstyle(col_style *cs, fz_css_match *match)
 	cs->has_width = has_number_from_property(match, PRO_WIDTH, 0, N_AUTO, &cs->width);
 }
 
+#ifdef DEBUG_CSS_SPLAY
+static void
+do_verify_splay(const fz_css_style_splay *x)
+{
+	printf("%x<", x);
+	if (x->lt)
+	{
+		assert(memcmp(&x->lt->style, &x->style, sizeof(x->style)) < 0);
+		assert(x->lt->up == x);
+		do_verify_splay(x->lt);
+	}
+	printf(",");
+	if (x->gt)
+	{
+		assert(memcmp(&x->gt->style, &x->style, sizeof(x->style)) > 0);
+		assert(x->gt->up == x);
+		do_verify_splay(x->gt);
+	}
+	printf(">\n");
+}
+
+static void
+verify_splay(const fz_css_style_splay *x)
+{
+	if (x == NULL)
+		return;
+	assert(x->up == NULL);
+	do_verify_splay(x);
+	printf("-----\n");
+}
+#endif
 
 const fz_css_style *
 fz_css_enlist(fz_context *ctx, const fz_css_style *style, fz_css_style_splay **tree, fz_pool *pool)
@@ -2097,6 +2125,10 @@ fz_css_enlist(fz_context *ctx, const fz_css_style *style, fz_css_style_splay **t
 		|      x     C   =>   A     y              A     x      =>     y     C
 		|     A B                  B C                  B C           A B
 	*/
+#ifdef DEBUG_CSS_SPLAY
+	printf("BEFORE\n");
+	verify_splay(*tree);
+#endif
 	while ((y = x->up) != NULL ) /* While we're not at the root */
 	{
 		fz_css_style_splay *z = y->up;
@@ -2185,6 +2217,10 @@ fz_css_enlist(fz_context *ctx, const fz_css_style *style, fz_css_style_splay **t
 	}
 
 	*tree = x;
+#ifdef DEBUG_CSS_SPLAY
+	printf("AFTER\n");
+	verify_splay(x);
+#endif
 
 	return &x->style;
 }

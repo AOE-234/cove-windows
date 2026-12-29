@@ -27,6 +27,13 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <errno.h>
+#include <malloc.h>
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define PSAPI_VERSION 2
+#include <windows.h>
+#include <psapi.h>
 
 /* Enable FITZ_DEBUG_LOCKING_TIMES below if you want to check the times
  * for which locks are held too. */
@@ -38,6 +45,43 @@
  * except the _no_throw family which instead silently returns NULL.
  */
 
+/* Cove: one net under all that a file can ask for and no limit in front of it
+ * caught. Windows hands out what fits in the page file too, and then the whole
+ * PC is slow. Whether a block of size may be made, or p be made as large. */
+#define LEAST_IN_NET ((size_t)16 << 20)
+#define MOST_IN_NET ((size_t)4 << 30)
+
+static int
+fits_net(size_t size, void *p)
+{
+	size_t held;
+	PROCESS_MEMORY_COUNTERS used = { sizeof used };
+	MEMORYSTATUSEX memory = { sizeof memory };
+
+	if (size < LEAST_IN_NET)
+		return 1;
+	held = p ? _msize(p) : 0;
+	if (size <= held)
+		return 1;
+	if (size >= MOST_IN_NET)
+		return 0;
+	if (!GlobalMemoryStatusEx(&memory) || !GetProcessMemoryInfo(GetCurrentProcess(), &used, sizeof used))
+		return 1;
+	return used.PagefileUsage + (size - held) <= memory.ullTotalPhys / 2;
+}
+
+static void *
+malloc_in_net(fz_context *ctx, size_t size)
+{
+	return fits_net(size, NULL) ? ctx->alloc.malloc(ctx->alloc.user, size) : NULL;
+}
+
+static void *
+realloc_in_net(fz_context *ctx, void *p, size_t size)
+{
+	return fits_net(size, p) ? ctx->alloc.realloc(ctx->alloc.user, p, size) : NULL;
+}
+
 static void *
 do_scavenging_malloc(fz_context *ctx, size_t size)
 {
@@ -46,13 +90,15 @@ do_scavenging_malloc(fz_context *ctx, size_t size)
 
 	/* Cove: the system allocator does its own locking, so only a failure
 	 * needs the store. See vendor/PATCHES.md. */
-	p = ctx->alloc.malloc(ctx->alloc.user, size);
+	p = malloc_in_net(ctx, size);
 	if (p != NULL)
 		return p;
+	if (size >= MOST_IN_NET)
+		return NULL;
 
 	fz_lock(ctx, FZ_LOCK_ALLOC);
 	do {
-		p = ctx->alloc.malloc(ctx->alloc.user, size);
+		p = malloc_in_net(ctx, size);
 		if (p != NULL)
 		{
 			fz_unlock(ctx, FZ_LOCK_ALLOC);
@@ -70,13 +116,15 @@ do_scavenging_realloc(fz_context *ctx, void *p, size_t size)
 	void *q;
 	int phase = 0;
 
-	q = ctx->alloc.realloc(ctx->alloc.user, p, size);
+	q = realloc_in_net(ctx, p, size);
 	if (q != NULL)
 		return q;
+	if (size >= MOST_IN_NET)
+		return NULL;
 
 	fz_lock(ctx, FZ_LOCK_ALLOC);
 	do {
-		q = ctx->alloc.realloc(ctx->alloc.user, p, size);
+		q = realloc_in_net(ctx, p, size);
 		if (q != NULL)
 		{
 			fz_unlock(ctx, FZ_LOCK_ALLOC);
@@ -169,6 +217,18 @@ fz_realloc_no_throw(fz_context *ctx, void *p, size_t size)
 		return NULL;
 	}
 	return do_scavenging_realloc(ctx, p, size);
+}
+
+void *
+fz_realloc_whole_file(fz_context *ctx, void *p, size_t size)
+{
+	p = ctx->alloc.realloc(ctx->alloc.user, p, size);
+	if (!p)
+	{
+		errno = ENOMEM;
+		fz_throw(ctx, FZ_ERROR_SYSTEM, "realloc (%zu bytes) failed", size);
+	}
+	return p;
 }
 
 void

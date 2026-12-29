@@ -1,41 +1,11 @@
 #![allow(clippy::disallowed_methods, reason = "Only disposable test files")]
-#![allow(unsafe_code, reason = "Asks Windows how much memory was in use")]
 
 mod common;
 #[path = "common/harness.rs"]
 mod harness;
 
 use common::{assemble_pdf, stream_object};
-use harness::{open_doc, page_text};
-
-fn most_memory_so_far() -> i64 {
-    #[repr(C)]
-    #[derive(Default)]
-    struct Counters {
-        size: u32,
-        faults: u32,
-        working_sets_and_pools: [usize; 6],
-        committed: usize,
-        most_committed: usize,
-    }
-    unsafe extern "system" {
-        fn GetCurrentProcess() -> *mut std::ffi::c_void;
-        fn K32GetProcessMemoryInfo(
-            process: *mut std::ffi::c_void,
-            counters: *mut Counters,
-            size: u32,
-        ) -> i32;
-    }
-    let size = size_of::<Counters>() as u32;
-    let mut counters = Counters {
-        size,
-        ..Default::default()
-    };
-    // SAFETY: Windows fills in no more than the size it is told.
-    let told = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, size) };
-    assert_ne!(told, 0, "{}", std::io::Error::last_os_error());
-    counters.most_committed as i64
-}
+use harness::{most_memory_so_far, open_doc, page_text};
 
 #[test]
 fn a_note_with_a_column_for_millions_opens_in_little_memory() {

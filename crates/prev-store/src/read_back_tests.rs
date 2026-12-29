@@ -76,3 +76,39 @@ fn files(root: &Path) -> Vec<(String, Vec<u8>)> {
     found.sort();
     found
 }
+
+#[test]
+fn a_picture_or_copy_whose_list_was_refused_does_not_stay_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let document = dir.path().join("graded.pdf");
+    std::fs::write(&document, "work").unwrap();
+    let signatures = SignatureStore::new(dir.path().join("signatures"));
+    let versions = VersionStore::new(dir.path().join("versions"));
+    let first = signatures.add("Initials", b"png").unwrap();
+    let kept = versions.keep(&document).unwrap();
+    let before = files(dir.path());
+    let lists: Vec<_> = before
+        .iter()
+        .filter(|(name, _)| name.ends_with("index.toml"))
+        .map(|(name, _)| dir.path().join(name))
+        .collect();
+    assert_eq!(lists.len(), 2);
+    // Marked Read-only, no program may write over them.
+    let read_only = |only: bool| {
+        for list in &lists {
+            let mut allowed = std::fs::metadata(list).unwrap().permissions();
+            allowed.set_readonly(only);
+            std::fs::set_permissions(list, allowed).unwrap();
+        }
+    };
+    read_only(true);
+    let refused = [
+        signatures.add("Full name", b"another").is_err(),
+        versions.keep(&document).is_err(),
+    ];
+    read_only(false);
+    assert_eq!(refused, [true, true]);
+    assert_eq!(files(dir.path()), before);
+    assert_eq!(signatures.list(), [first]);
+    assert_eq!(versions.list(&document), [kept]);
+}

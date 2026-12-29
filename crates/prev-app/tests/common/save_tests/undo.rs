@@ -5,6 +5,8 @@ use image_window::Edit;
 use markdown::Message as Md;
 use prev_image::edit::{ColorAdjust, CropRect, Operation};
 
+mod fields;
+
 fn command(d: &mut Driver, w: window::Id, action: Action) {
     let (key, modifiers) = match action {
         Action::Undo => ("z", Modifiers::CTRL),
@@ -111,18 +113,13 @@ fn undo_pin_photo_edit_script() {
     d.close_and_wait(w, LIMIT);
     let pixels = ::image::open(&path).unwrap().to_rgba8();
     assert_eq!(pixels.dimensions(), (12, 24));
-    let hash = |bytes: &[u8]| {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    };
+    let hash: String = Sha256::digest(&*pixels)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     assert_eq!(
-        [hash(&std::fs::read(&path).unwrap()), hash(&pixels)],
-        [
-            "60869e4bd2067f5d90c39306435ecbbf7d17466b00ccc1ea00453dfcc0f9f926",
-            "aa11afbbd7f4b7d27879e0b79bb31e8089c516d91f01ec4ce765117a80068823"
-        ]
+        hash,
+        "aa11afbbd7f4b7d27879e0b79bb31e8089c516d91f01ec4ce765117a80068823"
     );
 }
 

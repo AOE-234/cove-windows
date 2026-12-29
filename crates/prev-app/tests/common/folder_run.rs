@@ -16,6 +16,8 @@ use std::time::Instant;
 mod clear;
 #[path = "folder_run/marked.rs"]
 mod marked;
+#[path = "folder_run/unseen.rs"]
+mod unseen;
 
 const NEXT: &str = "Next File";
 const EXPLORER: &str = "Show in File Explorer";

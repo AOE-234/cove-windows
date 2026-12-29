@@ -787,7 +787,7 @@ fn early_preview_queues_only_turns_and_flips_and_shows_preparing_cue() {
     let path = dir.path().join("cue.jpg");
     photo(&path, 2400, 1600, 40);
     let (mut window, decoded) = opened_early(&path);
-    let preparing = crate::fl!("image-preparing");
+    let preparing = crate::fl!("reading-preparing");
     assert!(window.is_early_preview() && !window.can_edit_current());
     let (labels, clicks) = inspect_bar(&window);
     assert!(labels.iter().any(|t| t == &preparing));

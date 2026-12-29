@@ -159,7 +159,7 @@ pub struct SignatureDialog {
     /// An imported image, already turned into a transparent PNG.
     image: Option<(Vec<u8>, ImageHandle)>,
     description: String,
-    error: Option<String>,
+    pub(super) error: Option<String>,
     saving: bool,
     /// Pen width in pad pixels, for drawn signatures.
     pen_width: f32,
@@ -287,6 +287,11 @@ pub(super) fn menu_scroll<'a>(
     super::reading_scroll::styled(content).direction(Direction::Vertical(
         Scrollbar::new().width(3).scroller_width(3).margin(3),
     ))
+}
+
+/// A size as typed. Half the shipped languages write a half as 12,5.
+fn typed_size(typed: &str) -> Option<f32> {
+    typed.trim().replace(',', ".").parse().ok()
 }
 
 /// The Notes sidebar's one utility row and the 28-point controls in it.

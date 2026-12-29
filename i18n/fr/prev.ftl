@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Coller la page
    *[other] Coller { $count } pages
 }
-pages-crop = Rogner selon la sélection
 pages-select-all = Sélectionner toutes les pages
 pages-delete = { $count ->
     [one] Supprimer la page

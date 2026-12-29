@@ -6,7 +6,7 @@ use bytes::Bytes;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::{ExtendedColorType, ImageBuffer, ImageEncoder, Rgba};
-use img_parts::{DynImage, ImageEXIF, ImageICC};
+use img_parts::ImageICC;
 
 use crate::ImageFormat;
 use crate::decode::Frame;
@@ -224,7 +224,7 @@ pub fn encode_with_matte(
         // An opaque photo is written as 24-bit BMP with the original 40-byte
         // header, the layout every BMP reader takes. The 32-bit one is for
         // transparency.
-        SaveFormat::Bmp if frame.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255) => {
+        SaveFormat::Bmp if is_opaque(&frame.pixels) => {
             image::write_buffer_with_format(
                 &mut Cursor::new(&mut out),
                 &flatten_onto(&frame.pixels, matte),
@@ -242,15 +242,31 @@ pub fn encode_with_matte(
     Ok(out)
 }
 
-// The generic RGBA writer leaves the fourth channel unspecified. TIFF
-// readers need ExtraSamples to recognize it as straight alpha.
-fn write_tiff(image: &Pixels<'_>, out: &mut Vec<u8>) -> tiff::TiffResult<()> {
-    use tiff::encoder::{TiffEncoder, colortype::RGB8};
-    use tiff::tags::ExtraSamples;
+fn is_opaque(pixels: &[u8]) -> bool {
+    pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
+}
 
-    let mut encoder = TiffEncoder::new(Cursor::new(out))?;
-    let mut photo = encoder.new_image::<RGB8>(image.width(), image.height())?;
-    photo.extra_samples(&[ExtraSamples::UnassociatedAlpha])?;
+/// LZW over the steps from dot to dot, which every TIFF reader takes.
+fn write_tiff(image: &Pixels<'_>, out: &mut Vec<u8>) -> tiff::TiffResult<()> {
+    use tiff::encoder::colortype::{RGB8, RGBA8};
+    use tiff::encoder::{Compression, TiffEncoder};
+    use tiff::tags::{ExtraSamples, Predictor, Tag};
+
+    let (width, height) = image.dimensions();
+    let mut encoder = TiffEncoder::new(Cursor::new(out))?
+        .with_compression(Compression::Lzw)
+        .with_predictor(Predictor::Horizontal);
+    if is_opaque(image) {
+        let rgb = flatten_onto(image, [255; 3]);
+        return encoder.write_image::<RGB8>(width, height, &rgb);
+    }
+    // The writer leaves the fourth channel unspecified. TIFF readers need
+    // ExtraSamples to recognize it as straight alpha.
+    let mut photo = encoder.new_image::<RGBA8>(width, height)?;
+    let straight = [ExtraSamples::UnassociatedAlpha.to_u16()];
+    photo
+        .encoder()
+        .write_tag(Tag::ExtraSamples, &straight[..])?;
     photo.write_data(image)
 }
 
@@ -289,9 +305,7 @@ fn heif_exif(original: &[u8]) -> Option<Vec<u8>> {
     if !crate::xmp::is_heif(original) {
         return None;
     }
-    let exif = exif::Reader::new()
-        .read_from_container(&mut Cursor::new(original))
-        .ok()?;
+    let exif = crate::exif_read::photo(original).ok()??;
     let mut block = exif.buf().to_vec();
     crate::exif_edit::remove_gps(&mut block).ok()?;
     Some(block)
@@ -305,20 +319,21 @@ pub fn carry_metadata(original: &[u8], encoded: Vec<u8>) -> Vec<u8> {
     let tiff_out = crate::tiff_meta::is_tiff(&encoded);
     // img-parts handles JPEG, PNG and WebP. For other formats keep
     // just the colour description, never the layout of the original.
-    let source = crate::xmp::open(Bytes::copy_from_slice(original));
+    let source = crate::notes::open(original);
     let profile = if let Some(source) = &source {
-        let truncated = matches!(source, DynImage::Jpeg(jpeg) if jpeg.segments().iter().any(|s|
-            s.marker() == img_parts::jpeg::markers::APP2
-                && s.contents().strip_prefix(b"ICC_PROFILE\0").is_some_and(|part| part.len() < 2)));
-        (!truncated).then(|| source.icc_profile()).flatten()
+        crate::notes::profile(source).ok().flatten()
     } else if original.starts_with(b"BM") {
         bmp_profile(original).map(Bytes::copy_from_slice)
     } else {
         // A camera RAW file can have a TIFF header. Only carry layout
         // metadata from a regular TIFF, never from the sensor image.
         let native = crate::system::profile(original);
-        if native.is_none() && tiff_out && crate::tiff_meta::is_tiff(original) {
-            return crate::tiff_meta::carry(original, &encoded).unwrap_or(encoded);
+        if native.is_none()
+            && tiff_out
+            && crate::tiff_meta::is_tiff(original)
+            && let Some(carried) = crate::tiff_meta::carry(original, &encoded)
+        {
+            return carried;
         }
         native
             .or_else(|| crate::tiff_meta::profile(original))
@@ -339,8 +354,8 @@ pub fn carry_metadata(original: &[u8], encoded: Vec<u8>) -> Vec<u8> {
         Some(source) => crate::xmp::packet(source),
         None => crate::tiff_meta::xmp(original),
     };
-    let exif = match source {
-        Some(source) => source.exif(),
+    let exif = match &source {
+        Some(source) => crate::notes::exif(source),
         None => heif_exif(original).map(Bytes::from),
     };
     if profile.is_none() && xmp.is_none() && exif.is_none() {
@@ -351,20 +366,16 @@ pub fn carry_metadata(original: &[u8], encoded: Vec<u8>) -> Vec<u8> {
         return encoded.into();
     };
     target.set_icc_profile(profile);
-    // A JPEG has room for so much and no more. Notes that do not fit, which
-    // only another format can hold, stay behind.
-    let most = match target {
-        DynImage::Jpeg(_) => crate::xmp::JPEG_SEGMENT - b"Exif\0\0".len(),
-        _ => usize::MAX,
-    };
-    if let Some(exif) = exif
-        .and_then(|exif| crate::tiff_meta::edited_exif(&exif))
-        .filter(|exif| exif.len() <= most)
-    {
-        target.set_exif(Some(exif.into()));
+    // Notes that do not fit, which only another format can hold, stay behind.
+    let most = crate::notes::most_exif(&target);
+    if let Some(exif) = exif.and_then(|e| crate::tiff_meta::edited_exif(&e, most)) {
+        crate::notes::set_exif(&mut target, exif.into());
     }
-    if let Some(packet) = xmp.and_then(crate::xmp::for_edited) {
-        let _ = crate::xmp::set_packet(&mut target, &packet);
+    if let Some(packet) = xmp.and_then(crate::xmp::for_edited)
+        && crate::xmp::set_packet(&mut target, &packet)
+        && let Some(source) = &source
+    {
+        crate::xmp::carry_further(source, &mut target, &packet);
     }
     crate::xmp::into_bytes(target)
 }
@@ -375,6 +386,8 @@ mod tests {
     use super::*;
     use crate::decode::decode;
     use image::RgbaImage;
+    use img_parts::DynImage;
+    use img_parts::ImageEXIF;
     use moxcms::ColorProfile;
     use std::time::Duration;
 
@@ -418,6 +431,36 @@ mod tests {
             clear,
             "alpha kept"
         );
+    }
+
+    #[test]
+    fn a_saved_tiff_is_small_and_keeps_every_dot() {
+        for alpha in [255, 90] {
+            let (width, height) = (1240, 1754);
+            let page = RgbaImage::from_fn(width, height, |x, y| {
+                let ink = (100..1100).contains(&x) && y / 12 % 3 == 0 && x % 7 < 3;
+                image::Rgba(if ink {
+                    [20, 24, 60, 255]
+                } else {
+                    [255, 255, 255, alpha]
+                })
+            });
+            let scan = Frame {
+                width,
+                height,
+                pixels: page.into_raw(),
+                delay: Duration::ZERO,
+            };
+            let new = encode(&scan, SaveFormat::Tiff).unwrap();
+            let saved = carry_metadata(&new, new.clone());
+            assert!(saved.len() * 10 < scan.pixels.len(), "{}", saved.len());
+            assert!(decode(&saved, ImageFormat::Tiff).unwrap().frames[0] == scan);
+            let windows = |bytes: Vec<u8>| {
+                let copy = crate::system::copy(&bytes, |(w, h)| w.max(h));
+                copy.unwrap().frame
+            };
+            assert!(windows(saved) == windows(encode(&scan, SaveFormat::Png).unwrap()));
+        }
     }
 
     /// A photo is encoded in strips on several cores. It must decode to the

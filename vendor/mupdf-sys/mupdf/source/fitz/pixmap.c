@@ -1147,7 +1147,14 @@ fz_pixmap_size(fz_context *ctx, fz_pixmap * pix)
 fz_pixmap *
 fz_convert_pixmap(fz_context *ctx, const fz_pixmap *pix, fz_colorspace *ds, fz_colorspace *prf, fz_default_colorspaces *default_cs, fz_color_params color_params, int keep_alpha)
 {
-	fz_pixmap *cvt;
+	return fz_convert_pixmap_rows(ctx, pix, 0, pix->h, ds, prf, default_cs, color_params, keep_alpha);
+}
+
+fz_pixmap *
+fz_convert_pixmap_rows(fz_context *ctx, const fz_pixmap *pix, int from, int to, fz_colorspace *ds, fz_colorspace *prf, fz_default_colorspaces *default_cs, fz_color_params color_params, int keep_alpha)
+{
+	fz_pixmap *cvt, *src_rows = NULL, *cvt_rows = NULL;
+	fz_irect rows;
 
 	if (!ds && !keep_alpha)
 		fz_throw(ctx, FZ_ERROR_ARGUMENT, "cannot both throw away and keep alpha");
@@ -1163,9 +1170,24 @@ fz_convert_pixmap(fz_context *ctx, const fz_pixmap *pix, fz_colorspace *ds, fz_c
 	else
 		cvt->flags &= ~FZ_PIXMAP_FLAG_INTERPOLATE;
 
+	rows.x0 = pix->x;
+	rows.x1 = pix->x + pix->w;
+	rows.y0 = pix->y + from;
+	rows.y1 = pix->y + to;
+
+	fz_var(src_rows);
+	fz_var(cvt_rows);
+
 	fz_try(ctx)
 	{
-		fz_convert_pixmap_samples(ctx, pix, cvt, prf, default_cs, color_params, 1);
+		src_rows = fz_new_pixmap_from_pixmap(ctx, (fz_pixmap *)pix, &rows);
+		cvt_rows = fz_new_pixmap_from_pixmap(ctx, cvt, &rows);
+		fz_convert_pixmap_samples(ctx, src_rows, cvt_rows, prf, default_cs, color_params, 1);
+	}
+	fz_always(ctx)
+	{
+		fz_drop_pixmap(ctx, src_rows);
+		fz_drop_pixmap(ctx, cvt_rows);
 	}
 	fz_catch(ctx)
 	{
@@ -1456,6 +1478,7 @@ fz_is_pixmap_monochrome(fz_context *ctx, fz_pixmap *pixmap)
 }
 
 
+
 void
 fz_subsample_pixblock_bresenham(unsigned char *s2, int w, int h, int n, int factor, ptrdiff_t stride, int subx, int suby)
 {
@@ -1475,7 +1498,8 @@ fz_subsample_pixblock_bresenham(unsigned char *s2, int w, int h, int n, int fact
 	/* And invert to make tests be against 0 */
 	bxf = bxd - bxf;
 	byf = byd - byf;
-	/* Cove: with two blocks, the second one started a pixel too late. */
+	/* Cove: with two blocks, the second one started a pixel too late and read
+	 * past the end of the row, or past the last row. */
 	if (bxd == 1)
 		bxf = 0;
 	if (byd == 1)
@@ -1765,6 +1789,23 @@ fz_convert_indexed_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
 			d += d_line_inc;
 		}
 	}
+	else if (n == 3 && src->w > 0)
+	{
+		/* Cove: four bytes a pixel, each overwriting the spare one before it. */
+		uint32_t color[256];
+		memset(color, 0, sizeof color);
+		for (x = 0; x < 256; x++)
+			memcpy(&color[x], &lookup[fz_mini(x, high) * 3], 3);
+		for (y = 0; y < src->h; y++)
+		{
+			for (x = src->w; x > 1; x--, d += 3)
+				memcpy(d, &color[*s++], 4);
+			memcpy(d, &color[*s++], 3);
+			d += 3;
+			s += s_line_inc;
+			d += d_line_inc;
+		}
+	}
 	else
 	{
 		for (y = 0; y < src->h; y++)
@@ -1800,6 +1841,7 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
 	float src_v[FZ_MAX_COLORS];
 	float base_v[FZ_MAX_COLORS];
 	ptrdiff_t s_line_inc, d_line_inc;
+	fz_color_memo memo = { 0 };
 
 	ss = src->colorspace;
 
@@ -1811,6 +1853,7 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
 	base = ss->u.separation.base;
 	dst = fz_new_pixmap_with_bbox(ctx, base, fz_pixmap_bbox(ctx, src), src->seps, src->alpha);
 	fz_clear_pixmap(ctx, dst);
+	fz_var(memo);
 	fz_try(ctx)
 	{
 		s = src->samples;
@@ -1820,7 +1863,42 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
 		sn = ss->n;
 		bn = base->n;
 
-		if (base->type == FZ_COLORSPACE_LAB)
+		/* Cove: a tint function can be slow, and pictures repeat their colors. */
+		if (sn >= 1 && sn <= 4 && fz_new_color_memo(ctx, &memo, sn, bn, src->w * (size_t)src->h))
+		{
+			int lab = base->type == FZ_COLORSPACE_LAB;
+			for (y = 0; y < src->h; y++)
+			{
+				for (x = 0; x < src->w; x++)
+				{
+					unsigned char *color;
+					if (!fz_find_color_memo(&memo, s, &color))
+					{
+						for (k = 0; k < sn; ++k)
+							src_v[k] = s[k] / 255.0f;
+						ss->u.separation.eval(ctx, ss->u.separation.tint, src_v, sn, base_v, bn);
+						if (lab)
+						{
+							color[0] = (base_v[0] / 100) * 255.0f;
+							color[1] = base_v[1] + 128;
+							color[2] = base_v[2] + 128;
+						}
+						else
+							for (k = 0; k < bn; ++k)
+								color[k] = base_v[k] * 255.0f;
+						fz_keep_color_memo(&memo, s);
+					}
+					for (k = 0; k < bn; ++k)
+						*d++ = color[k];
+					s += sn;
+					if (src->alpha)
+						*d++ = *s++;
+				}
+				s += s_line_inc;
+				d += d_line_inc;
+			}
+		}
+		else if (base->type == FZ_COLORSPACE_LAB)
 		{
 			if (src->alpha)
 			{
@@ -1902,6 +1980,8 @@ fz_convert_separation_pixmap_to_base(fz_context *ctx, const fz_pixmap *src)
 		else
 			dst->flags &= ~FZ_PIXMAP_FLAG_INTERPOLATE;
 	}
+	fz_always(ctx)
+		fz_drop_color_memo(ctx, &memo);
 	fz_catch(ctx)
 	{
 		fz_drop_pixmap(ctx, dst);

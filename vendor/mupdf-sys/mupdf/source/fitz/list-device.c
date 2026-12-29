@@ -1721,7 +1721,13 @@ fz_run_display_list(fz_context *ctx, fz_display_list *list, fz_device *dev, fz_m
 	fz_matrix ctm = fz_identity;
 	fz_stroke_state *stroke = NULL;
 	float color[FZ_MAX_COLORS] = { 0 };
-	fz_colorspace *colorspace = fz_keep_colorspace(ctx, fz_device_gray(ctx));
+	/* Cove: every thread drawing this list would otherwise count the same few
+	 * color spaces and pens up and down at each change. The list keeps its own
+	 * for longer than this, and these three are kept once for the whole run. */
+	fz_colorspace *gray = fz_keep_colorspace(ctx, fz_device_gray(ctx));
+	fz_colorspace *rgb = fz_keep_colorspace(ctx, fz_device_rgb(ctx));
+	fz_colorspace *cmyk = fz_keep_colorspace(ctx, fz_device_cmyk(ctx));
+	fz_colorspace *colorspace = gray;
 	fz_color_params color_params;
 	fz_rect rect = { 0 };
 
@@ -1774,39 +1780,38 @@ fz_run_display_list(fz_context *ctx, fz_display_list *list, fz_device *dev, fz_m
 		{
 			int i, en;
 
-			fz_drop_colorspace(ctx, colorspace);
 			switch (n.cs)
 			{
 			default:
 			case CS_GRAY_0:
-				colorspace = fz_keep_colorspace(ctx, fz_device_gray(ctx));
+				colorspace = gray;
 				color[0] = 0.0f;
 				break;
 			case CS_GRAY_1:
-				colorspace = fz_keep_colorspace(ctx, fz_device_gray(ctx));
+				colorspace = gray;
 				color[0] = 1.0f;
 				break;
 			case CS_RGB_0:
-				colorspace = fz_keep_colorspace(ctx, fz_device_rgb(ctx));
+				colorspace = rgb;
 				color[0] = 0.0f;
 				color[1] = 0.0f;
 				color[2] = 0.0f;
 				break;
 			case CS_RGB_1:
-				colorspace = fz_keep_colorspace(ctx, fz_device_rgb(ctx));
+				colorspace = rgb;
 				color[0] = 1.0f;
 				color[1] = 1.0f;
 				color[2] = 1.0f;
 				break;
 			case CS_CMYK_0:
-				colorspace = fz_keep_colorspace(ctx, fz_device_cmyk(ctx));
+				colorspace = cmyk;
 				color[0] = 0.0f;
 				color[1] = 0.0f;
 				color[2] = 0.0f;
 				color[3] = 0.0f;
 				break;
 			case CS_CMYK_1:
-				colorspace = fz_keep_colorspace(ctx, fz_device_cmyk(ctx));
+				colorspace = cmyk;
 				color[0] = 0.0f;
 				color[1] = 0.0f;
 				color[2] = 0.0f;
@@ -1814,7 +1819,7 @@ fz_run_display_list(fz_context *ctx, fz_display_list *list, fz_device *dev, fz_m
 				break;
 			case CS_OTHER_0:
 				align_node_for_pointer(&node);
-				colorspace = fz_keep_colorspace(ctx, *(fz_colorspace **)(node));
+				colorspace = *(fz_colorspace **)node;
 				node += SIZE_IN_NODES(sizeof(fz_colorspace *));
 				en = fz_colorspace_n(ctx, colorspace);
 				for (i = 0; i < en; i++)
@@ -1870,15 +1875,14 @@ fz_run_display_list(fz_context *ctx, fz_display_list *list, fz_device *dev, fz_m
 		if (n.stroke)
 		{
 			align_node_for_pointer(&node);
-			fz_drop_stroke_state(ctx, stroke);
-			stroke = fz_keep_stroke_state(ctx, *(fz_stroke_state **)node);
+			stroke = *(fz_stroke_state **)node;
 			node += SIZE_IN_NODES(sizeof(fz_stroke_state *));
 		}
 		if (n.path)
 		{
 			align_node_for_pointer(&node);
-			fz_drop_path(ctx, path);
-			path = fz_keep_path(ctx, (fz_path *)node);
+			/* Cove: the list keeps it for longer than this. */
+			path = (fz_path *)node;
 			node += SIZE_IN_NODES(fz_packed_path_size(path));
 		}
 
@@ -2109,9 +2113,9 @@ visible:
 		{
 			if (fz_caught(ctx) == FZ_ERROR_SYSTEM)
 			{
-				fz_drop_colorspace(ctx, colorspace);
-				fz_drop_stroke_state(ctx, stroke);
-				fz_drop_path(ctx, path);
+				fz_drop_colorspace(ctx, gray);
+				fz_drop_colorspace(ctx, rgb);
+				fz_drop_colorspace(ctx, cmyk);
 				fz_rethrow(ctx);
 			}
 			/* Swallow the error */
@@ -2126,9 +2130,9 @@ visible:
 			fz_warn(ctx, "Ignoring error during interpretation");
 		}
 	}
-	fz_drop_colorspace(ctx, colorspace);
-	fz_drop_stroke_state(ctx, stroke);
-	fz_drop_path(ctx, path);
+	fz_drop_colorspace(ctx, gray);
+	fz_drop_colorspace(ctx, rgb);
+	fz_drop_colorspace(ctx, cmyk);
 	if (cookie)
 		cookie->progress = progress;
 }

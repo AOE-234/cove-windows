@@ -200,7 +200,6 @@ pages-copy = { $count ->
 pages-paste = { $count ->
    *[other] วาง { $count } หน้า
 }
-pages-crop = ครอบตัดตามส่วนที่เลือก
 pages-select-all = เลือกทุกหน้า
 pages-delete = { $count ->
    *[other] ลบหน้า

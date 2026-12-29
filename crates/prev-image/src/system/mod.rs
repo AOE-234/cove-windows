@@ -39,10 +39,16 @@ pub struct Copy {
     pub size: (u32, u32),
 }
 
-/// Whether libheif finds a place in the notes of any of a photo's pictures;
-/// `None` when it cannot read them all.
+/// Whether libheif finds a place in the notes of any of a photo's pictures,
+/// or Windows' own reader does in those of another file; `None` when they
+/// cannot be read.
 pub(crate) fn names_a_place(bytes: &[u8]) -> Option<bool> {
     use exif::Tag;
+    if !is_heif(bytes) {
+        let reader = Reader::open(bytes)?;
+        let mut pages = (0..reader.pages()).filter_map(|index| reader.page(index));
+        return Some(pages.any(|page| page.names_a_place()));
+    }
     for note in Picture::open(bytes).ok()?.every_note().ok()? {
         let named = match note {
             Note::Exif(notes) => exif::Reader::new()
@@ -157,6 +163,18 @@ pub fn tiff_pages(
         add(plain.unwrap_or(frame))?;
     }
     Ok(count)
+}
+
+/// The first page of a TIFF our own reader cannot read, or not rightly.
+pub(crate) fn first_tiff_page(bytes: &[u8]) -> Option<Decoded> {
+    let reader = Reader::open(bytes)?;
+    let page = reader.page(0)?;
+    let size = page.size()?;
+    check_image_size(size.0, size.1, 0).ok()?;
+    Some(Decoded {
+        frames: vec![turned(&page, size)?],
+        display_profile: page.profile().and_then(DisplayProfile::from_icc),
+    })
 }
 
 /// The page's pixels at the stored size asked for, turned upright.
@@ -343,7 +361,7 @@ pub fn encode_heic(frame: &Frame, original: Option<Vec<u8>>) -> Result<Vec<u8>, 
         (exif, xmp) = source.notes();
     }
     let profile = profile.or_else(|| ColorProfile::new_srgb().encode().ok());
-    exif = exif.and_then(|exif| crate::tiff_meta::edited_exif(&exif));
+    exif = exif.and_then(|exif| crate::tiff_meta::edited_exif(&exif, usize::MAX));
     if let Some(exif) = &mut exif {
         crate::exif_edit::set_size(exif, frame.width, frame.height);
     }

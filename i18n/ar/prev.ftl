@@ -215,7 +215,6 @@ pages-paste = { $count ->
     [many] لصق { $count } صفحة
    *[other] لصق { $count } صفحة
 }
-pages-crop = اقتصاص إلى التحديد
 pages-select-all = تحديد كل الصفحات
 pages-delete = { $count ->
     [zero] حذف الصفحات

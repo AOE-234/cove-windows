@@ -95,6 +95,14 @@ impl PdfViewer {
         self.search.cancel_pending_jump();
         self.pinned_page = None;
         self.result_highlights.clear();
+        let from = match pick {
+            Pick::Only | Pick::Toggle => page,
+            Pick::Extend => self
+                .page_anchor
+                .filter(|page| self.selected_pages.contains(page))
+                .unwrap_or(self.current),
+        };
+        self.page_anchor = Some(from);
         match pick {
             Pick::Only => {
                 self.selected_pages.clear();
@@ -109,7 +117,6 @@ impl PdfViewer {
                 }
             }
             Pick::Extend => {
-                let from = self.current;
                 let (first, last) = (from.min(page), from.max(page));
                 self.selected_pages.extend(first..=last);
             }
@@ -834,6 +841,7 @@ impl PdfViewer {
         moved(&mut self.links, keep);
         moved_set(&mut self.ocr_pages, keep);
         moved_set(&mut self.ocr_attempted, keep);
+        moved_set(&mut self.ocr_wordless, keep);
         moved_set(&mut self.ocr_forced_native, keep);
         // Its tile generations go with the page.
         let follow = |old: &usize| new_of.get(old).copied();
@@ -874,7 +882,11 @@ impl PdfViewer {
         self.ocr_manual_waiting.clear();
         self.links_requested.clear();
         self.markup_requested.clear();
-        self.pending_copy = None;
+        if self.mark_waits() {
+            self.requests
+                .push(Request::Notice(super::editing::PAGES_CHANGING.into()));
+        }
+        self.pending_uses.clear();
         self.replace_selection(None);
         self.edit.selected = None;
         self.edit.area = None;
@@ -902,6 +914,8 @@ impl PdfViewer {
             .iter()
             .filter_map(|old| new_of.get(old).copied())
             .collect::<BTreeSet<usize>>();
+        self.page_anchor = self.page_anchor.as_ref().and_then(follow);
+        self.fit_page = self.fit_page.as_ref().and_then(follow);
         new_of
     }
 }

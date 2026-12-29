@@ -1160,6 +1160,7 @@ mod tests {
     struct Field {
         renderer: Renderer,
         tree: Tree,
+        text: String,
         /// What the field says it holds, when the last event changed that.
         said: Vec<String>,
     }
@@ -1176,23 +1177,24 @@ mod tests {
             else {
                 panic!("nothing to draw with");
             };
-            let field = Self::field();
+            let field = Self::field(NAME);
 
             Self {
                 renderer,
                 tree: Tree::new(&field as &dyn Widget<String, Theme, Renderer>),
+                text: NAME.to_owned(),
                 said: Vec::new(),
             }
         }
 
-        fn field() -> TextInput<'static, String> {
-            TextInput::new("", NAME).on_input(|text| text)
+        fn field(text: &str) -> TextInput<'static, String> {
+            TextInput::new("", text).on_input(|text| text)
         }
 
         /// Tells the field of `event` and has it drawn, then gives where the
         /// cursor is and how far the text is moved.
         fn after(&mut self, event: Event, x: f32) -> (usize, f32) {
-            let mut field = Self::field();
+            let mut field = Self::field(&self.text);
             let limits =
                 layout::Limits::new(Size::ZERO, Size::new(120.0, 40.0));
             let node = Widget::layout(
@@ -1221,6 +1223,9 @@ mod tests {
 
             let state: &State<<Renderer as text::Renderer>::Paragraph> =
                 self.tree.state.downcast_ref();
+            if let Some(text) = messages.last() {
+                self.text.clone_from(text);
+            }
             self.said = messages;
             (state.cursor.head(&field.value), state.scroll)
         }
@@ -1299,5 +1304,22 @@ mod tests {
 
         let _ = field.key(Named::Delete);
         assert_eq!(field.said, [""]);
+    }
+
+    #[test]
+    fn a_drag_goes_on_after_a_key_took_the_word_it_began_with() {
+        let mut field = Field::new();
+        let _ = field.press(60.0);
+        let _ = field.key(Named::End);
+        let _ = field.press(110.0);
+        let _ = field.press(110.0);
+        let _ = field.key(Named::Delete);
+        assert_eq!(field.text, NAME.strip_suffix("it.pdf").unwrap());
+
+        // The button is still down, and began past where the text now ends.
+        let position = Point::new(60.0, 10.0);
+        let moved = Event::Mouse(mouse::Event::CursorMoved { position });
+        let (head, _) = field.after(moved, position.x);
+        assert!(0 < head && head < field.text.len());
     }
 }

@@ -167,7 +167,7 @@ impl PdfWindow {
         &'a self,
         viewer: &'a PdfViewer,
     ) -> Element<'a, Message> {
-        container(bar::responsive(move |size| {
+        container(ui::responsive(move |size| {
             self.toolbar_at(viewer, size.width)
         }))
         .width(Fill)

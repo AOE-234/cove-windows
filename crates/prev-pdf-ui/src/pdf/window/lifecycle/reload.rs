@@ -24,7 +24,10 @@ impl PdfWindow {
             || self.unsaved_prompt
             || self.signature_dialog.is_some()
             || self.has_exports_running()
-            || self.active_insert.is_some()
-            || !self.pending_inserts.is_empty()
+            || self.edits_arriving()
+            || self.thumbnail_drag.is_some()
+            || self
+                .viewer()
+                .is_some_and(|viewer| viewer.dragging_mark() || viewer.circle_erasing())
     }
 }

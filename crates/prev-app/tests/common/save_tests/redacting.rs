@@ -309,3 +309,108 @@ fn a_closed_tab_still_deletes_the_versions_a_redaction_made_unsafe() {
     d.add(redacted);
     assert!(d.run_until(LIMIT, |_| store.list(&path).is_empty()));
 }
+
+fn many_pages(count: usize) -> (tempfile::TempDir, PathBuf) {
+    let kids: String = (0..count).map(|n| format!("{} 0 R ", n + 5)).collect();
+    let page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 3 0 R >> >> >>";
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {count} >>").into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        fixture::stream_object("", b"BT /F1 18 Tf 72 200 Td (SECRETwords) Tj ET"),
+    ];
+    objects.extend(vec![page.to_vec(); count]);
+    let dir = test_folder();
+    let path = dir.path().join("long.pdf");
+    std::fs::write(&path, fixture::assemble_pdf(&objects)).unwrap();
+    (dir, path)
+}
+
+#[test]
+fn redactions_are_not_applied_while_chosen_words_still_wait_for_their_marks() {
+    use pdf_window::Message as P;
+    const PAGES: usize = 10;
+    let wait = prev::fl!("pages-redact-wait");
+    let other_tab = "Finish the edit in the other tab before changing pages.";
+    for way in ["asked", "applied", "other tab"] {
+        let (_dir, path) = many_pages(PAGES);
+        isolate_stores();
+        let versions = VersionStore::default_location().unwrap();
+        versions.keep(&path).unwrap();
+        let (mut d, id) = Driver::new().with_file(&path);
+        let doc = d.prev.doc(id);
+        let area = Rect::new(20., 20., 60., 40.);
+        let annotation = Annotation::new(new_id(), Kind::Redact, area);
+        d.edit(
+            id,
+            AgentEdit::Add {
+                page: 0,
+                annotation,
+            },
+        );
+        settle(&mut d, id);
+        let mut from = doc;
+        if way == "other tab" {
+            let open = d.prev.open_from(vec![path.clone()], OpenFrom::Strip(id));
+            d.add(open);
+            assert!(d.run_until(LIMIT, |d| d.tabs(id).len() == 2
+                && d.pdf(id).is_some_and(|p| p.viewer().is_some())));
+            from = d.prev.doc(id);
+            d.send(Message::Strip(id, tabs::StripMessage::Select(doc)));
+        }
+        d.send_edit(doc, EditMessage::SetTool(prev::pdf::markup::Tool::Select));
+        settle(&mut d, id);
+        let kept = versions.list(&path);
+        assert!(!kept.is_empty(), "{way}");
+
+        let task = d.prev.shortcut(doc, Action::SelectAll);
+        d.add(task);
+        d.send_edit(doc, EditMessage::SetTool(prev::pdf::markup::Tool::Redact));
+        d.send_pdf(
+            from,
+            if way == "asked" {
+                P::ConfirmRedactions(true)
+            } else {
+                P::ApplyRedactions
+            },
+        );
+        let marks = |d: &Driver, page| {
+            let markup = d.viewer(id).handle.markup(page);
+            block_on(markup).unwrap().unwrap().annotations.len()
+        };
+        assert!(
+            d.run_until(LIMIT, |d| marks(d, PAGES - 1) == 1),
+            "{way}: the mark was dropped"
+        );
+        settle(&mut d, id);
+        let told = match &d.prev.tab(from).unwrap().content {
+            Content::Document(document) => document.pdf.as_ref().unwrap().shown_notice(),
+            _ => None,
+        };
+        assert_eq!(
+            told,
+            Some(if way == "other tab" { other_tab } else { &wait })
+        );
+        assert_eq!(marks(&d, 0), 2, "{way}");
+        let left = versions.list(&path);
+        assert!(kept.iter().all(|kept| left.contains(kept)), "{way}");
+
+        d.send_pdf(from, P::ApplyRedactions);
+        let applied = "Applied 11 redactions.";
+        assert!(
+            d.run_until(LIMIT, |d| match &d.prev.tab(from).unwrap().content {
+                Content::Document(document) => {
+                    document.pdf.as_ref().unwrap().shown_notice() == Some(applied)
+                }
+                _ => false,
+            })
+        );
+        settle(&mut d, id);
+        d.close_and_wait(id, LIMIT);
+        let saved = MupdfEngine.open(&path).unwrap();
+        for page in 0..PAGES {
+            let display = saved.display(page).unwrap();
+            assert_eq!(words_in(&*display), 0, "{way}: page {page}");
+        }
+    }
+}

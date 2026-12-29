@@ -24,7 +24,7 @@ impl DocumentThread {
     /// Ends edits as well as writes: the window no longer shows the document
     /// as it is. A whole copy can still be exported.
     pub(super) fn stop_edits(&mut self, stop: WriteStop) -> Error {
-        self.edited = true;
+        self.changed();
         self.page_order_lost = true;
         self.stopped = Some(stop);
         Error::WritesStopped(stop)
@@ -53,13 +53,14 @@ impl DocumentThread {
         if let Some(stop) = self.stopped {
             // With nothing since the file was read or last written, there
             // is nothing to lose; otherwise the edits are only here.
-            return match self.edited || changed || typing.is_some() || self.typing_on_disk {
+            return match self.edited() || changed || typing.is_some() || self.typing_on_disk {
                 true => Err(Error::WritesStopped(stop)),
                 false => Ok(()),
             };
         }
-        if !changed && !self.document.has_changes() && typing.is_none() && !self.typing_on_disk {
-            self.edited = false;
+        let owed = self.document.has_changes() || self.redacted.is_some() || self.typing_on_disk;
+        if !changed && !owed && typing.is_none() {
+            self.filed();
             return Ok(());
         }
         // Asked before the engine makes any bytes: once it has, a write that
@@ -100,10 +101,14 @@ impl DocumentThread {
         images: Enhancements,
         (page, edit): (usize, Edit),
     ) -> Result<bool> {
-        let (bytes, live, pages) = self.validated_save()?;
-        self.document = live;
-        let mut copy = self.check(&bytes, pages)?;
-        drop(bytes);
+        let mut copy = match self.copy_of_unchanged() {
+            Some(copy) => copy,
+            None => {
+                let (bytes, live, pages) = self.validated_save()?;
+                self.document = live;
+                self.check(&bytes, pages)?
+            }
+        };
         match edit {
             Edit::SetField { id, value } => {
                 copy.set_field(page, id, &value)?;
@@ -124,8 +129,36 @@ impl DocumentThread {
         result
     }
 
+    /// Applies the redactions, writes the result to memory and looks at that
+    /// file before anything says it is done. If it is not as it should be, the
+    /// file on disk stays, and with it the versions kept of it.
+    pub(super) fn redact(&mut self) -> Result<usize> {
+        let applied = self.document.apply_redactions()?;
+        let Some(check) = self.document.redaction_check() else {
+            return Ok(applied);
+        };
+        let checked = self.validated_save().and_then(|(bytes, copy, _)| {
+            check(&bytes)?;
+            Ok((bytes, copy))
+        });
+        let (bytes, copy) = checked.map_err(|error| {
+            // The notice says only that the redaction stopped, not why.
+            eprintln!("prev: the file was kept as it was: {error}");
+            Error::WritesStopped(WriteStop::HalfRedacted)
+        })?;
+        self.document = copy;
+        self.redacted = Some(bytes);
+        Ok(applied)
+    }
+
     fn validated_save(&mut self) -> Result<(Vec<u8>, Box<dyn Document>, usize)> {
         let pages = self.document.page_count()?;
+        if let Some(bytes) = self.redacted.clone()
+            && !self.document.has_changes()
+        {
+            let copy = self.check(&bytes, pages)?;
+            return Ok((bytes, copy, pages));
+        }
         let (notes, fields) = contents_of(self.document.as_ref(), pages)?;
         let places = self.document.page_places()?;
         let sizes = self.document.page_sizes().ok();
@@ -164,13 +197,21 @@ impl DocumentThread {
         Ok((bytes, checked, pages))
     }
 
+    /// A second reading of the bytes the document came from, while it has no
+    /// changes of its own. Nothing was written, so nothing can be lost yet:
+    /// the draft's own save is compared like every other.
+    fn copy_of_unchanged(&self) -> Option<Box<dyn Document>> {
+        let bytes = self.document.unchanged_bytes()?;
+        self.check(&bytes, self.document.page_count().ok()?).ok()
+    }
+
     fn save_checked(
         &mut self,
         write: GuardedWriter,
         images: Enhancements,
         changed: bool,
     ) -> Result<bool> {
-        let markup = self.document.has_changes();
+        let markup = self.document.has_changes() || self.redacted.is_some();
         let with_images = !images.is_empty() || !self.figures.baseline.is_empty();
         if with_images && (self.expected_stamp.is_none() || !self.document.figure_access().1) {
             return Err(Error::Engine(
@@ -213,14 +254,9 @@ impl DocumentThread {
                 }
             }
         };
-        let filtered = match made {
-            Ok(filtered) => filtered,
-            Err(error) => {
-                self.figures.refused = Some(error);
-                self.document = checked;
-                return Ok(false);
-            }
-        };
+        // After an error what is due is still unwritten, so no later save may
+        // say there is nothing to do.
+        let filtered = made?;
         let current = !superseded && refused.is_none();
         self.figures.refused = refused;
         let bytes = filtered.unwrap_or(bytes);
@@ -234,7 +270,8 @@ impl DocumentThread {
         })?;
         self.set_expected_stamp(new_stamp);
         self.typing_on_disk = false;
-        self.edited = false;
+        self.redacted = None;
+        self.filed();
         Ok(current)
     }
 

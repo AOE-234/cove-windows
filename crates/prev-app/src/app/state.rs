@@ -62,6 +62,8 @@ pub(super) enum WindowMenuTarget {
     /// The ▾ beside Start's Open Both (Open 3, …) button.
     StartSeveral,
     Tab(DocId),
+    /// Paste, with files copied in File Explorer.
+    Files(paste_files::Menu),
 }
 
 /// The commands of a Start file's or a tab's right-click menu.
@@ -75,6 +77,11 @@ pub enum WindowPick {
     Trash,
     CloseTab,
     CloseOtherTabs,
+    /// What Paste does with files copied in File Explorer.
+    Paste,
+    NewWindow,
+    AddPages,
+    Combine,
 }
 
 /// A Start file's or a tab's open right-click menu, at a window point.
@@ -344,6 +351,13 @@ impl Tab {
         }
     }
 
+    pub(super) fn enter(&mut self, fullscreen: bool, pointer_inside: bool, modifiers: Modifiers) {
+        self.set_fullscreen(fullscreen);
+        self.set_pointer_inside(pointer_inside);
+        self.set_modifiers(modifiers);
+        self.set_pdf_active(true);
+    }
+
     pub(super) fn set_pdf_active(&mut self, active: bool) {
         if let Some(pdf) = self.pdf_mut() {
             pdf.set_tab_active(active);
@@ -384,6 +398,8 @@ pub struct Document {
     pub images: Option<Box<ImageWindow>>,
     pub markdown: Option<Box<MarkdownWindow>>,
     pub markdown_outputs: usize,
+    /// The note beside this one that its open text size box is for.
+    pub size_beside: Option<DocId>,
 }
 
 macro_rules! on_reader {
@@ -422,6 +438,7 @@ impl Document {
             images: None,
             markdown: None,
             markdown_outputs: 0,
+            size_beside: None,
         }
     }
 
@@ -654,8 +671,14 @@ impl Prev {
     }
 
     pub(super) fn save_settings_if_writable(&mut self) {
-        if !self.settings_unreadable && self.settings_error.is_none() {
-            self.save_settings();
+        if self.settings_unreadable {
+            return;
+        }
+        // Only the message of an earlier failed save is out of date now.
+        let said = (!self.settings_write.failed).then(|| self.settings_error.take());
+        self.save_settings();
+        if self.settings_error.is_none() {
+            self.settings_error = said.flatten();
         }
     }
 
@@ -742,8 +765,7 @@ pub enum Message {
     /// The target captured on release and its asynchronously decoded payload.
     DropDecodedTargeted(
         DocId,
-        f32,
-        f32,
+        DropPlace,
         prev::drag::Action,
         prev::drag::Dropped,
         bool,
@@ -783,6 +805,9 @@ pub enum Message {
     /// the menu closes without one.
     WindowMenu(window::Id, Option<WindowPick>),
     WindowMenuEscape(window::Id),
+    /// Files copied in File Explorer were pasted, or could not be used after all.
+    FilesPasted(paste_files::Found),
+    PasteRefused(DocId, String),
     StartPreview(
         start::preview::Key,
         start::preview::Cancel,

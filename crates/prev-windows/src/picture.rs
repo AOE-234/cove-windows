@@ -92,6 +92,22 @@ impl Page<'_> {
         .unwrap_or(1)
     }
 
+    /// Whether the notes give a latitude or a longitude, the camera's own or
+    /// those programs add.
+    pub fn names_a_place(&self) -> bool {
+        // SAFETY: the names are constants; a value found is owned here.
+        unsafe {
+            self.frame.GetMetadataQueryReader().is_ok_and(|notes| {
+                [w!("System.GPS.Latitude"), w!("System.GPS.Longitude")]
+                    .into_iter()
+                    .any(|name| {
+                        let mut value = Default::default();
+                        notes.GetMetadataByName(name, &raw mut value).is_ok()
+                    })
+            })
+        }
+    }
+
     /// The colour profile inside the file.
     pub fn profile(&self) -> Option<Vec<u8>> {
         // SAFETY: each buffer has the size asked for first.

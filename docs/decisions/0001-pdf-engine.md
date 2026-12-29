@@ -27,7 +27,8 @@ prev is licensed AGPL-3.0-or-later as a result.
 
 ## Consequences
 
-- prev is AGPL-3.0-or-later. LGPL dependencies (rawler, libheif) are fine.
+- prev is AGPL-3.0-or-later. LGPL dependencies are fine, such as
+  libheif. (rawler was another then; it is gone.)
 - Artifex holds the MuPDF copyright and could relicense future versions.
   Released AGPL versions stay AGPL; the engine trait allows adding a PDFium
   implementation if needed.

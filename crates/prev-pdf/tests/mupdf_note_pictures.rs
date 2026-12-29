@@ -11,18 +11,19 @@
 mod common;
 #[path = "common/harness.rs"]
 mod harness;
+#[path = "common/notes.rs"]
+mod notes;
 
-use common::{assemble_pdf, stream_object};
-use harness::{in_time, open_doc, page_text};
+use harness::{in_time, megabytes_for};
 use mupdf::Image;
 use mupdf_sys::{
     fz_clone_context, fz_context, fz_device_gray, fz_drop_buffer, fz_drop_context, fz_drop_font,
-    fz_drop_image, fz_drop_pixmap, fz_grow_buffer, fz_new_base14_font,
-    fz_new_buffer_from_copied_data, fz_new_pixmap, fz_set_warning_callback, fz_subsample_pixmap,
-    fz_trim_buffer, mupdf_drop_error, mupdf_get_pixmap_from_image, mupdf_new_base_context,
-    mupdf_new_image_from_buffer,
+    fz_drop_image, fz_drop_pixmap, fz_drop_stream, fz_grow_buffer, fz_new_base14_font,
+    fz_new_buffer_from_copied_data, fz_new_pixmap, fz_open_faxd, fz_open_memory, fz_read,
+    fz_set_warning_callback, fz_subsample_pixmap, fz_trim_buffer, mupdf_drop_error,
+    mupdf_get_pixmap_from_image, mupdf_new_base_context, mupdf_new_image_from_buffer,
 };
-use prev_pdf::geometry::PixelRect;
+use notes::{note, page, shown};
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Barrier;
 
@@ -84,43 +85,6 @@ fn base64(bytes: &[u8]) -> String {
             })
         })
         .collect()
-}
-
-fn page(contents: &[u8], entries: &str) -> Vec<u8> {
-    assemble_pdf(&[
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
-/Resources << /Font << /F1 5 0 R >> >> {entries} >>"
-        )
-        .into_bytes(),
-        stream_object("", contents),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
-    ])
-}
-
-/// The page's words, and how many of its dots are red.
-fn shown(bytes: &[u8]) -> (String, usize) {
-    let (_dir, document) = open_doc(bytes);
-    let display = document.display(0).unwrap();
-    let area = PixelRect {
-        x: 0,
-        y: 0,
-        width: 612,
-        height: 792,
-    };
-    let drawn = display.render(1.0, area).unwrap();
-    let red = drawn.pixels.chunks(4).filter(|p| p[..3] == [255, 0, 0]);
-    (page_text(&*display), red.count())
-}
-
-fn note(rich: &str) -> (String, usize) {
-    let note = format!(
-        "/Annots [<< /Type /Annot /Subtype /FreeText /Rect [72 400 372 600] \
-/DA (/Helv 12 Tf 0 g) /Contents (words) /RC (<body>{rich}</body>) >>]"
-    );
-    shown(&page(b"BT /F1 14 Tf 72 700 Td (found) Tj ET", &note))
 }
 
 /// A text note with this file in it as a picture, said to be a PNG.
@@ -320,24 +284,60 @@ fn a_buffer_of_one_byte_grows() {
     assert!(room > 1, "{room}");
 }
 
-/// The second of two blocks started a row and a column too late.
 #[test]
 fn a_picture_of_three_dots_is_made_smaller_from_its_own_dots() {
-    // SAFETY: one context on this thread, dropped after its last use. The
-    // picture has 3 x 3 dots of one byte, then 2 x 2.
-    // Nothing here fails unless memory runs out.
-    let small = unsafe {
-        let ctx = mupdf_new_base_context();
-        let picture = fz_new_pixmap(ctx, fz_device_gray(ctx), 3, 3, std::ptr::null_mut(), 0);
-        let dots = [0, 0, 90, 0, 0, 90, 90, 90, 90];
-        std::ptr::copy_nonoverlapping(dots.as_ptr(), (*picture).samples, dots.len());
-        fz_subsample_pixmap(ctx, picture, 1);
-        let small = std::slice::from_raw_parts((*picture).samples, 4).to_vec();
-        fz_drop_pixmap(ctx, picture);
-        fz_drop_context(ctx);
-        small
-    };
+    // The 255s are beside and below the picture, not part of it.
+    let dots = [
+        [0, 0, 90, 255],
+        [0, 0, 90, 255],
+        [90, 90, 90, 255],
+        [255; 4],
+    ]
+    .concat();
+    let small = in_time(move || {
+        // SAFETY: one context on this thread, dropped after its last use. The
+        // picture has room for 4 x 4 dots of one byte, and is then cut to 3 x 3
+        // of them. Nothing here fails unless memory runs out.
+        unsafe {
+            let ctx = mupdf_new_base_context();
+            let picture = fz_new_pixmap(ctx, fz_device_gray(ctx), 4, 4, std::ptr::null_mut(), 0);
+            std::ptr::copy_nonoverlapping(dots.as_ptr(), (*picture).samples, dots.len());
+            (*picture).w = 3;
+            (*picture).h = 3;
+            fz_subsample_pixmap(ctx, picture, 1);
+            let small = std::slice::from_raw_parts((*picture).samples, 4).to_vec();
+            fz_drop_pixmap(ctx, picture);
+            fz_drop_context(ctx);
+            small
+        }
+    });
     assert_eq!(small, [0, 45, 45, 67]);
+}
+
+/// What comes after a fax picture is read from where the picture ends.
+#[test]
+fn a_fax_picture_that_is_cut_off_leaves_its_bytes_as_they_were() {
+    for (columns, bytes) in [
+        (1728, &[0xef, 0x0a][..]),
+        (17, &[0x87, 0x0a]),
+        (17, &[0x87]),
+    ] {
+        // SAFETY: one context on this thread, dropped after its last use, as is
+        // the picture. Where it leaves the bytes is compared, not read.
+        let read = unsafe {
+            let ctx = mupdf_new_base_context();
+            let below = fz_open_memory(ctx, bytes.as_ptr(), bytes.len());
+            let fax = fz_open_faxd(ctx, below, 4, 0, 1, columns, 0, 1, 0);
+            let mut dots = [0; 4096];
+            fz_read(ctx, fax, dots.as_mut_ptr(), dots.len());
+            fz_drop_stream(ctx, fax);
+            let read = (*below).rp as isize - bytes.as_ptr() as isize;
+            fz_drop_stream(ctx, below);
+            fz_drop_context(ctx);
+            read
+        };
+        assert!((0..=bytes.len() as isize).contains(&read), "{read}");
+    }
 }
 
 /// Two threads that both needed a font first each kept their own, and one
@@ -376,4 +376,99 @@ fn threads_that_load_a_font_at_once_share_it() {
             assert!(fonts.iter().all(|font| *font == fonts[0]), "{fonts:x?}");
         }
     }
+}
+
+/// A GIF of one color, and of more frames, whose data ends at once.
+fn gif(size: (u16, u16), frames: &[(u16, u16)]) -> Vec<u8> {
+    let mut out = b"GIF89a".to_vec();
+    let sides = |(width, height): (u16, u16)| [width.to_le_bytes(), height.to_le_bytes()].concat();
+    out.extend(sides(size));
+    out.extend([0x80, 0, 0, 255, 0, 0, 0, 0, 0]);
+    for &frame in frames {
+        out.extend([0x2c, 0, 0, 0, 0]);
+        out.extend(sides(frame));
+        out.extend([0, 2, 1, 0x2c, 0]);
+    }
+    out.push(0x3b);
+    out
+}
+
+/// A PNG of one bit a dot and a table of two colors.
+fn blank_png(side: u32, more: &[u8]) -> Vec<u8> {
+    let rows = vec![0; ((side as usize).div_ceil(8) + 1) * side as usize];
+    let mut file = png(side, side, 0, false, &rows);
+    file[24..26].copy_from_slice(&[1, 3]);
+    let table = [
+        &[0, 0, 0, 6][..],
+        b"PLTE",
+        &[255, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ]
+    .concat();
+    file.splice(33..33, [more, &table].concat());
+    file
+}
+
+fn file_with(picture: &[u8]) -> Vec<u8> {
+    let picture = base64(picture);
+    let note = format!(
+        "/Annots [<< /Type /Annot /Subtype /FreeText /Rect [72 400 372 600] \
+/DA (/Helv 12 Tf 0 g) /Contents (words) /RC (<body><p>words</p>\
+<img src=\"data:image/png;base64,{picture}\"/></body>) >>]"
+    );
+    page(b"BT /F1 14 Tf 72 700 Td (found) Tj ET", &note)
+}
+
+#[test]
+fn a_note_leaves_out_a_picture_of_gigabytes() {
+    let files = || {
+        let side = 10_500;
+        let profile = [&b"a\0\0"[..], &Image::deflate(&vec![0; 400 << 20]).unwrap()].concat();
+        let size = (profile.len() as u32).to_be_bytes();
+        let chunk = [&size, &b"iCCP"[..], &profile, &[0; 4]].concat();
+        [
+            gif((side, side), &[(1, 1)]),
+            blank_png(side.into(), &[]),
+            gif((60, 60), &[(20_000, 20_000)]),
+            blank_png(60, &chunk),
+        ]
+        .map(|picture| file_with(&picture))
+        .to_vec()
+    };
+    let show = |which, bytes: &[u8]| {
+        let (words, red) = shown(bytes);
+        assert!(words.contains("found") && words.contains("words"));
+        assert_eq!(red > 500, which >= 2, "{red} red dots");
+    };
+    let taken = megabytes_for("a_note_leaves_out_a_picture_of_gigabytes", files, show);
+    for (which, most) in [(0, 60), (1, 60), (2, 60), (3, 300)] {
+        assert!(taken.get(which).is_none_or(|mb| *mb < most), "{taken:?} MB");
+    }
+}
+
+/// Rows come in four rounds, and each round has its own data.
+#[test]
+fn an_interlaced_gif_still_shows_every_row() {
+    // Codes of three bits: a clear code before each dot keeps them that wide.
+    let mut bits = Vec::new();
+    for dot in [0, 1, 1, 0, 0, 1, 1, 0] {
+        for code in [4_u8, dot] {
+            bits.extend((0..3).map(|bit| code >> bit & 1));
+        }
+    }
+    let data: Vec<u8> = bits
+        .chunks(8)
+        .map(|byte| byte.iter().rev().fold(0, |all, bit| all << 1 | bit))
+        .collect();
+    let mut file = gif((1, 8), &[]);
+    file.pop();
+    file.extend([0x2c, 0, 0, 0, 0, 1, 0, 8, 0, 0x40, 2, data.len() as u8]);
+    file.extend(&data);
+    file.extend([0, 0x3b]);
+    // Rows 0, 4, 2, 6, 1, 3, 5 and 7 stand in this order in the file.
+    let red: Vec<bool> = decoded(&file)
+        .unwrap()
+        .chunks(4)
+        .map(|dot| dot[0] == 255)
+        .collect();
+    assert_eq!(red, [true, true, false, false, false, false, true, true]);
 }

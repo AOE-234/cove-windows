@@ -14,6 +14,7 @@ pub mod edit;
 mod editing;
 mod find;
 mod format;
+mod front;
 mod landing;
 mod links;
 mod navigation;
@@ -118,7 +119,12 @@ pub enum Message {
     Name(bool),
     RenameInput(String),
     Rename,
-    Renamed(PathBuf, prev_chrome::rename_system::RenameMove),
+    /// With what to say when the kept versions could not go along.
+    Renamed(
+        PathBuf,
+        prev_chrome::rename_system::RenameMove,
+        Option<String>,
+    ),
     RevealFile,
     Share,
     BarPressed,
@@ -139,6 +145,8 @@ pub enum Message {
         code_index: Option<usize>,
     },
     RichReady(u64, rich::RichKey, rich::RichOutput),
+    RichEnded(std::sync::Weak<()>),
+    ToggleFront,
     /// The drawings missing from a print or an export, for the text of
     /// that time.
     OutputReady {
@@ -312,12 +320,19 @@ pub struct MarkdownWindow {
     paper_theme: RefCell<Option<(iced::Color, Theme)>>,
     path: PathBuf,
     items: Vec<markdown::Item>,
+    front: front::Front,
     /// Words and lines in the file, for the inspector.
     counts: (usize, usize),
     error: Option<ui::reading::folder::Trouble>,
     images: HashMap<String, Picture>,
     images_requested: std::collections::HashSet<String>,
+    /// Those that could not be read, to look for again.
+    images_failed: std::collections::HashSet<String>,
     pending_picture: Option<(Arc<String>, ExportChoice, prev_store::atomic::ExportTarget)>,
+    /// The text that is printed once its pictures and diagrams are there.
+    pending_print: Option<Arc<String>>,
+    /// Shared with a print until its panel is closed.
+    printing: Arc<()>,
     rich: HashMap<rich::RichKey, rich::RichOutput>,
     rich_requested: std::collections::HashSet<rich::RichKey>,
     /// Given up when other drawings are wanted, which ends the job at work.
@@ -359,6 +374,8 @@ pub struct MarkdownWindow {
     back: Vec<HistoryEntry>,
     forward: Vec<HistoryEntry>,
     pending_place: Option<ReadingPlace>,
+    /// A size typed for the note beside this one, which the app hands over.
+    size_beside: Option<u8>,
     drag_started: bool,
     edit: edit::EditState,
     /// Reading-side Split View state (vertical side-by-side or horizontal top/bottom).
@@ -385,8 +402,8 @@ impl Drop for MarkdownWindow {
 
 type LoadResult = Result<(String, prev_store::atomic::FileIdentity), String>;
 
-/// The text of the file, without the mark Notepad may begin it with: shown,
-/// that would hide the first heading. A save puts it back.
+/// The text without the mark it may begin with: shown, that would hide the
+/// first heading. A save puts it back.
 fn read_revision(path: &Path) -> std::io::Result<(String, prev_store::atomic::FileIdentity)> {
     use std::io::Read;
     let mut file = std::fs::File::open(path)?;
@@ -744,6 +761,7 @@ impl MarkdownWindow {
             file_edits: Default::default(),
             path: path.clone(),
             items: Vec::new(),
+            front: Default::default(),
             counts: (0, 0),
             error: None,
             images: HashMap::new(),
@@ -753,7 +771,10 @@ impl MarkdownWindow {
             text_hashes: Default::default(),
             paper_theme: RefCell::new(None),
             images_requested: Default::default(),
+            images_failed: Default::default(),
             pending_picture: None,
+            pending_print: None,
+            printing: Arc::new(()),
             rich: HashMap::new(),
             rich_requested: Default::default(),
             rich_batch: Arc::new(()),
@@ -786,6 +807,7 @@ impl MarkdownWindow {
             back: Vec::new(),
             forward: Vec::new(),
             pending_place: None,
+            size_beside: None,
             drag_started: false,
             edit: edit::EditState::default(),
             split_active: false,
@@ -899,7 +921,7 @@ impl MarkdownWindow {
         self.chrome.search = false;
         self.chrome.search_focused = false;
         self.chrome.outline_overlay = false;
-        self.set_font(self.chrome.valid_size(self.font_size))
+        self.commit_text_size()
     }
 
     /// Whether Search's drop-down shows under a narrow bar, so the tab row

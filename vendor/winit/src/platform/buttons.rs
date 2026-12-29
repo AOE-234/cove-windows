@@ -1,9 +1,22 @@
-//! Which mouse buttons are held, as the widgets have heard of them.
+//! Which mouse buttons are held, as the widgets have heard of them, and whether
+//! the last press also brought its window forward.
 
 use std::cell::Cell;
 
 thread_local! {
     static HELD: Cell<u32> = const { Cell::new(0) };
+    static RAISED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the press last queued was also the one that brought its window
+/// forward.
+pub fn press_raised_window() -> bool {
+    RAISED.get()
+}
+
+/// Says so of the press being queued; tests use it as Windows' messages do.
+pub fn set_press_raised_window(raised: bool) {
+    RAISED.set(raised);
 }
 
 /// Whether any mouse button is held.

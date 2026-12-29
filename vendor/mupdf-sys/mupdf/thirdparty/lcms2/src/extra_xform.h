@@ -374,3 +374,4 @@ void FUNCTION_NAME(cmsContext ContextID,
 #undef NUMINCHANNELS
 #undef NUMOUTCHANNELS
 #undef NUMEXTRAS
+#undef ROWS_OF

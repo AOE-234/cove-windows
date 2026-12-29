@@ -313,6 +313,8 @@ impl PdfWindow {
         );
         let dialog = if self.unsaved_prompt {
             Some(self.unsaved_dialog(frame::full_layer()))
+        } else if let Some((late, _)) = self.late {
+            Some(self.late_dialog(late, frame::full_layer()))
         } else if self.signature_dialog.is_some() {
             Some(self.signature_dialog_view(frame::full_layer()))
         } else if self.redact_confirm.is_some() {

@@ -81,8 +81,8 @@ impl CombineDialog {
 
 impl Prev {
     pub fn open_combine_dialog(&mut self, window_id: window::Id) -> Task<Message> {
-        if self.combining() {
-            return Task::none();
+        if self.combine_list().is_some() {
+            return self.combine_files(window_id, Vec::new());
         }
         let mut initial_paths = Vec::new();
         if let Some(win) = self.windows.get(&window_id)
@@ -90,6 +90,26 @@ impl Prev {
             && (document.pdf.is_some() || document.images.is_some())
         {
             initial_paths.push(document.shown_path().to_owned());
+        }
+        self.combine_files(window_id, initial_paths)
+    }
+
+    /// With no paths the sheet asks for files. A list that shows some already
+    /// stays, takes these as well and comes forward.
+    pub(super) fn combine_files(
+        &mut self,
+        window_id: window::Id,
+        initial_paths: Vec<PathBuf>,
+    ) -> Task<Message> {
+        if self.combining() {
+            return Task::none();
+        }
+        if let Some((window, id)) = self.combine_list() {
+            let shown = tools::bring_forward(window);
+            if initial_paths.is_empty() {
+                return shown;
+            }
+            return Task::batch([shown, self.probe_combine_paths(id, initial_paths)]);
         }
         self.next_combine_id = self.next_combine_id.wrapping_add(1).max(1);
         let id = self.next_combine_id;
@@ -106,6 +126,22 @@ impl Prev {
         } else {
             self.probe_combine_paths(id, initial_paths)
         }
+    }
+
+    /// The window that shows a Combine list with files in it, and its number.
+    fn combine_list(&self) -> Option<(window::Id, u64)> {
+        let id = self.combine_dialog.as_ref()?.id;
+        let listed = |window: &window::Id| self.combine_list_on(*window);
+        let window = self.windows.keys().copied().find(listed)?;
+        Some((window, id))
+    }
+
+    /// Whether window `id` shows a Combine list with files in it.
+    pub(super) fn combine_list_on(&self, id: window::Id) -> bool {
+        self.combine_dialog.as_ref().is_some_and(|dialog| {
+            dialog.window == Some(id)
+                && !(dialog.entries.is_empty() && dialog.pending_probe_slots.is_empty())
+        })
     }
 
     fn probe_combine_paths(&mut self, id: u64, paths: Vec<PathBuf>) -> Task<Message> {
@@ -386,7 +422,12 @@ impl Prev {
                     && !dialog.saving
                     && let Some(target) = dialog.pending_save.take()
                 {
-                    return self.begin_combine_save(id, target);
+                    let saving = self.begin_combine_save(id, target);
+                    let refused = |d: &mut CombineDialog| !d.is_busy() && d.error.is_some();
+                    if self.combine_mut(id).is_some_and(refused) {
+                        return self.show_combine_problem();
+                    }
+                    return saving;
                 }
             }
             CombineMessage::MoveUp(idx) => self.swap_combined(idx.wrapping_sub(1), idx),
@@ -444,6 +485,10 @@ impl Prev {
                         combined.skipped_locked.join(", ")
                     )
                 });
+                if notice.is_some() && self.quit_in_progress() {
+                    // Leaving now would hide that a file is missing from it.
+                    self.cancel_quit();
+                }
                 return self.open_with_notice(path, from, notice);
             }
             CombineMessage::Saved(id, _, Err(error)) => {
@@ -451,18 +496,18 @@ impl Prev {
                     dialog.saving = false;
                     dialog.pending_save = None;
                     dialog.error = Some(error);
-                    // Leaving now would hide that there is no combined file.
-                    if self.quit_in_progress() {
-                        self.cancel_quit();
-                    }
-                    return self.show_combine_dialog();
+                    return self.show_combine_problem();
                 }
             }
         }
         Task::none()
     }
 
-    fn show_combine_dialog(&mut self) -> Task<Message> {
+    /// Leaving now would hide that there is no combined file.
+    fn show_combine_problem(&mut self) -> Task<Message> {
+        if self.quit_in_progress() {
+            self.cancel_quit();
+        }
         let gone = |id: window::Id| !self.windows.contains_key(&id);
         if !(self.combine_dialog.as_ref()).is_some_and(|d| d.window.is_some_and(gone)) {
             return Task::none();

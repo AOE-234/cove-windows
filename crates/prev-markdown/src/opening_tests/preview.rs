@@ -100,4 +100,8 @@ fn layout_menu_uses_the_pointed_notes_size_and_width() {
     assert_eq!(w.pointed_layout(), (20, true));
     let _ = w.update(Message::TextSizeBegin);
     assert_eq!(w.chrome.font_draft.as_deref(), Some("20"));
+    let _ = w.update(Message::TextSizeInput("24".into()));
+    let _ = w.update(Message::TextSizeCommit);
+    assert!(w.chrome.font_draft.is_none());
+    assert_eq!(w.reading_preferences(), (16, false));
 }

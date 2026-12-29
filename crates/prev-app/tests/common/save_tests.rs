@@ -1,6 +1,7 @@
 //! Reopen files after closing, quitting, exporting and sharing with pending edits.
 
-mod closing;
+pub(in crate::app) mod closing;
+mod closing_photos;
 mod grading;
 mod native_close;
 mod outputs;
@@ -424,6 +425,34 @@ fn share_right_after_edits_writes_first_and_stops_on_replacement() {
     let printout = dir.path().join("print.pdf");
     std::fs::write(&printout, &driver.printed[0]).unwrap();
     assert_eq!(notes_on_disk(&printout), ["Grade B"]);
+}
+
+#[test]
+fn share_says_why_a_file_changed_or_gone_outside_is_not_shared() {
+    let share = |path: &Path, change: &dyn Fn(&Path), why: String| {
+        let (mut driver, id) = Driver::new().with_file(path);
+        driver.send(Message::WindowFocused(id));
+        let _ = prev::share::take_settled();
+        change(path);
+        driver.send(Message::External(External::SaveForShare));
+        assert!(driver.run_until(LIMIT, |d| d.prev.share_wait.is_none()));
+        assert_eq!(prev::share::take_settled(), Some(false));
+        let tab = driver.prev.windows[&id].active_tab();
+        assert_eq!(tab.notice.as_deref(), Some(why.as_str()), "{path:?}");
+    };
+    let remove = |path: &Path| std::fs::remove_file(path).unwrap();
+    let (_dir, path) = form_in_folder();
+    let mut theirs = form_pdf();
+    theirs.extend_from_slice(b"\n% another program\n");
+    share(
+        &path,
+        &|path| replace_on_disk(path, &theirs),
+        prev::fl!("share-changed"),
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), theirs);
+    share(&path, &remove, prev::fl!("share-missing"));
+    let (_dir, photo) = png_in_folder(40, 20);
+    share(&photo, &remove, prev::fl!("share-missing"));
 }
 
 #[test]
@@ -1016,7 +1045,10 @@ fn print_and_link_replies_preserve_a_real_save_failure() {
     let notice = d.pdf(w).unwrap().notice().unwrap().to_owned();
     assert!(notice.starts_with("Could not save"));
     for reply in [
-        PrintReady(Err("Print preparation failed".into())),
+        PrintReady(
+            Err("Print preparation failed".into()),
+            prev::pdf::arrivals::Arrivals::default().begin(),
+        ),
         PrintFinished(Ok(())),
         OpenUriFinished(Ok(())),
         PrintFinished(Err("Print failed".into())),

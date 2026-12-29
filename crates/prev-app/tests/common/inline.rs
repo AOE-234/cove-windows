@@ -22,7 +22,7 @@ mod tests {
 
     #[test]
     fn document_ids_window_kinds_and_smallest_sizes() {
-        let mut app = Prev::with_settings(Settings::default(), None, None);
+        let mut app = Prev::with_settings(prev_test_kit::settings(), None, None);
         let (a, _) = app.open_window_with_doc(Content::Document(doc_stub("first.pdf", None)));
         let (b, _) = app.open_window_with_doc(Content::Document(doc_stub("second.pdf", None)));
         let (first, _) = app.locate(a).unwrap();
@@ -726,8 +726,7 @@ mod tests {
             } else {
                 prev.update(Message::DropDecodedTargeted(
                     old,
-                    410.0,
-                    300.0,
+                    prev.drop_place(old, 410., 300.),
                     prev::drag::Action::Copy,
                     prev::drag::Dropped::Files(vec![second.clone()]),
                     false,

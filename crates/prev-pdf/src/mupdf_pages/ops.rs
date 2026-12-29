@@ -1,3 +1,4 @@
+use super::removed::{all_fields, is_whole, note_page, undo_cuts};
 use super::*;
 
 pub(crate) fn rotate_page(document: &PdfDocument, page: usize, quarter_turns: i32) -> Result<()> {
@@ -8,17 +9,27 @@ pub(crate) fn rotate_page(document: &PdfDocument, page: usize, quarter_turns: i3
     pdf_page.set_rotation(turned).map_err(Error::from)
 }
 
+/// Before pages are added, moved or taken out.
+pub(crate) fn check_page_list(document: &PdfDocument) -> Result<()> {
+    if document.lists_pages_twice()? {
+        return Err(Error::PagesListedTwice);
+    }
+    Ok(())
+}
+
 pub(crate) fn remove_page(
     document: &mut PdfDocument,
     page: usize,
     streams: &mut KeptStreams,
 ) -> Result<RemovedPage> {
     let index = check_page(document, page)?;
-    let reference = document.find_page(index)?;
+    let mut reference = document.find_page(index)?;
     let object = reference.as_indirect()?;
     if object <= 0 {
         return Err(Error::Engine("the page is not an indirect object".into()));
     }
+    name_page(&mut reference)?;
+    let (mut gone, spare) = note_page(&reference)?;
     let widgets = page_widgets(&reference)?;
     let labels = page_labels(document)?;
     keeping_labels(document, |document| {
@@ -26,12 +37,14 @@ pub(crate) fn remove_page(
     })?;
     let fields = detach_fields(document, &widgets)?;
     let roots = std::iter::once(object).chain(fields.iter().map(|field| field.object));
-    let kept = keep_objects(document, roots, object, streams)?;
+    let kept = keep_objects(document, roots, object, &spare, streams)?;
+    gone.fields = all_fields(document, &fields)?;
     Ok(RemovedPage {
         object,
         fields,
         kept,
         labels,
+        gone,
     })
 }
 
@@ -191,18 +204,24 @@ fn keep_object(
 /// The objects of removed page `page` and of the fields taken off with it
 /// (`roots`), and those they lead to, as they are now: not other pages, the
 /// page tree, or what a field's parent or a widget's page leads to, which
-/// stay in the document. Kept in memory only, for undo.
+/// stay in the document, nor `spare`, which only other pages use. Kept in memory
+/// only, for undo.
 fn keep_objects(
     document: &PdfDocument,
     roots: impl IntoIterator<Item = i32>,
     page: i32,
+    spare: &HashSet<i32>,
     streams: &mut KeptStreams,
 ) -> Result<KeptObjects> {
     let mut stack: Vec<i32> = roots.into_iter().collect();
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
     while let Some(number) = stack.pop() {
-        if number <= 0 || !seen.insert(number) || kept.len() >= KEEP_LIMIT {
+        if number <= 0
+            || spare.contains(&number)
+            || !seen.insert(number)
+            || kept.len() >= KEEP_LIMIT
+        {
             continue;
         }
         let Some(object) = document.new_indirect(number, 0)?.resolve()? else {
@@ -215,12 +234,12 @@ fn keep_objects(
         kept.push(object);
         stack.extend(refs);
     }
-    Ok(KeptObjects(Arc::new(kept)))
+    Ok(KeptObjects(Arc::new(kept), Arc::default(), Arc::default()))
 }
 
 /// Puts back, under their own numbers, the kept objects a save has left
 /// out of the document; those still in it are left as they are.
-fn put_back(document: &mut PdfDocument, kept: &KeptObjects) -> Result<()> {
+pub(crate) fn put_back(document: &mut PdfDocument, kept: &KeptObjects) -> Result<()> {
     for object in kept.0.iter() {
         if present(document, object.number)? {
             continue;
@@ -245,10 +264,13 @@ const LEFT_OUT_LIMIT: usize = 256 << 20;
 /// still has: objects nothing leads to any more, such as an annotation
 /// removed (which undo can put back) or the look of a grade typed over.
 /// With them go those of `carried`, left out by an earlier save and not
-/// put back since. Kept in memory only.
+/// put back since, its `cuts`, and the pages in `gone` that stay deleted. Kept
+/// in memory only.
 pub(crate) fn left_out(
     document: &PdfDocument,
     reachable: &HashSet<i32>,
+    mut cuts: Vec<Cut>,
+    gone: &[Gone],
     carried: Option<&KeptObjects>,
     streams: &mut KeptStreams,
 ) -> Result<Option<KeptObjects>> {
@@ -265,6 +287,7 @@ pub(crate) fn left_out(
         remaining -= bytes;
         true
     };
+    let mut gone = gone.to_vec();
     let mut numbers = HashSet::new();
     for number in 1..document.xref_len()? as i32 {
         if reachable.contains(&number) {
@@ -289,15 +312,24 @@ pub(crate) fn left_out(
                 kept.push(object.clone());
             }
         }
+        cuts.extend(carried.1.iter().cloned());
+        gone.extend(carried.2.iter().cloned());
     }
-    Ok((!kept.is_empty()).then(|| KeptObjects(Arc::new(kept))))
+    gone.retain(|gone| !reachable.contains(&gone.page));
+    let any = !kept.is_empty() || !cuts.is_empty() || !gone.is_empty();
+    Ok(any.then(|| KeptObjects(Arc::new(kept), Arc::new(cuts), Arc::new(gone))))
 }
 
 /// Keeps the numbers of `kept` from going to new objects in `document`,
 /// read back from a save that left them out, so putting them back later
 /// cannot clash with an annotation added meanwhile.
 pub(crate) fn reserve(document: &mut PdfDocument, kept: &KeptObjects) -> Result<()> {
-    let highest = kept.0.iter().map(|object| object.number).max().unwrap_or(0);
+    let pages = kept
+        .2
+        .iter()
+        .flat_map(|gone| gone.fields.iter().chain([&gone.page]));
+    let kept = kept.0.iter().map(|object| object.number);
+    let highest = kept.chain(pages.copied()).max().unwrap_or(0);
     while document.xref_len()? <= highest as usize {
         document.create_object()?;
     }
@@ -309,7 +341,8 @@ pub(crate) fn reserve(document: &mut PdfDocument, kept: &KeptObjects) -> Result<
 /// undo brings back and what it uses, such as its look and its pop-up.
 /// Nothing else comes back, such as a page's text a redaction removed,
 /// which a signed form's next save would otherwise append to the file
-///. Returns what is still left out.
+///. What the save cut to leave them out is put back with them.
+/// Returns what is still left out.
 pub(crate) fn bring_back(
     document: &mut PdfDocument,
     kept: &KeptObjects,
@@ -332,14 +365,16 @@ pub(crate) fn bring_back(
             chosen.push((*object).clone());
         }
     }
-    put_back(document, &KeptObjects(Arc::new(chosen)))?;
+    let chosen = KeptObjects(Arc::new(chosen), Arc::default(), Arc::default());
+    put_back(document, &chosen)?;
     let mut rest = Vec::new();
     for object in kept.0.iter() {
         if !present(document, object.number)? {
             rest.push(object.clone());
         }
     }
-    Ok(KeptObjects(Arc::new(rest)))
+    let cuts = undo_cuts(document, &kept.1)?;
+    Ok(KeptObjects(Arc::new(rest), Arc::new(cuts), kept.2.clone()))
 }
 
 /// Whether `document` has an object numbered `number`.
@@ -578,7 +613,7 @@ fn prune_fields(
 }
 
 /// The object numbers of `node` and every field and widget under it.
-fn field_subtree(node: &PdfObject, out: &mut HashSet<i32>, depth: u32) -> Result<()> {
+pub(super) fn field_subtree(node: &PdfObject, out: &mut HashSet<i32>, depth: u32) -> Result<()> {
     let number = node.as_indirect().unwrap_or(0);
     if number > 0 && !out.insert(number) || depth > FIELD_DEPTH {
         return Ok(());
@@ -735,7 +770,7 @@ pub(crate) fn restore_page(
     if at > page_count(document)? {
         return Err(Error::PageOutOfRange(at));
     }
-    put_back(document, &removed.kept)?;
+    check_page_list(document)?;
     let reference = document.new_indirect(removed.object, 0)?;
     let is_page = reference
         .resolve()
@@ -744,7 +779,7 @@ pub(crate) fn restore_page(
         .and_then(|page| page.get_dict("Type").ok().flatten())
         .and_then(|kind| kind.as_name().ok())
         .is_some_and(|name| name == b"Page");
-    if !is_page {
+    if !is_page || !is_whole(document, &removed.gone, &removed.kept)? {
         return Err(Error::Engine(
             "the removed page is no longer available and can’t be restored".into(),
         ));
@@ -757,6 +792,7 @@ pub(crate) fn restore_page(
 pub(crate) fn move_page(document: &mut PdfDocument, from: usize, to: usize) -> Result<()> {
     check_page(document, from)?;
     check_page(document, to)?;
+    check_page_list(document)?;
     // Labels belong to positions, which a move does not change.
     let labels = page_labels(document)?;
     document.move_page(from, to)?;
@@ -767,6 +803,7 @@ pub(crate) fn insert_blank_page(document: &mut PdfDocument, at: usize, size: Siz
     if at > page_count(document)? {
         return Err(Error::PageOutOfRange(at));
     }
+    check_page_list(document)?;
     keeping_labels(document, |document| {
         document
             .new_page_at(at as i32, size.width, size.height)
@@ -800,6 +837,7 @@ pub(crate) fn insert_document(
     if at > page_count(document)? {
         return Err(Error::PageOutOfRange(at));
     }
+    check_page_list(document)?;
     let source = PdfDocument::from_bytes(bytes).map_err(|error| Error::Open(error.to_string()))?;
     if source.needs_password().unwrap_or(false) {
         return Err(Error::PasswordProtected);

@@ -345,3 +345,87 @@ fn relocate_reports_copies_whose_list_is_lost() {
     assert!(!store.folder(&old).exists());
     store.relocate(&old, &new).unwrap();
 }
+
+fn asides(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).unwrap();
+    let paths = entries.map(|entry| entry.unwrap().path());
+    paths
+        .filter(|path| path.to_string_lossy().contains("index-unreadable-"))
+        .collect()
+}
+
+#[test]
+fn a_list_that_cannot_be_read_is_kept_beside_the_new_one() {
+    let (dir, store, document) = setup();
+    let folder = store.folder(&document);
+    let index = folder.join(INDEX);
+    let elsewhere = dir.path().join("elsewhere.jpg");
+    for trouble in ["damaged", "another"] {
+        std::fs::write(&document, b"first").unwrap();
+        let first = store.keep(&document).unwrap();
+        if trouble == "damaged" {
+            std::fs::write(&index, "not [a list").unwrap();
+        } else {
+            let mut named = store.load_index(&document);
+            named.path.clone_from(&elsewhere);
+            std::fs::write(&index, toml::to_string(&named).unwrap()).unwrap();
+        }
+        let was = std::fs::read(&index).unwrap();
+        std::fs::write(&document, b"second").unwrap();
+        let second = store.keep(&document).unwrap();
+        assert_ne!(first.file, second.file);
+        assert_eq!(store.list(&document), [second], "{trouble}");
+        let aside = asides(&folder);
+        assert_eq!(aside.len(), 1, "{trouble}");
+        let old = std::fs::read(&aside[0]).unwrap();
+        assert_eq!(was, old, "{trouble}");
+        assert!(trouble == "damaged" || String::from_utf8_lossy(&old).contains(&first.file));
+        assert_eq!(std::fs::read(folder.join(&first.file)).unwrap(), b"first");
+        store.forget(&document).unwrap();
+        assert!(!folder.exists(), "{trouble}");
+    }
+}
+
+/// Another program can have the list to itself for a while. Nothing is wrong
+/// with it, so it stays where it is.
+#[test]
+fn a_list_another_program_holds_is_not_put_aside() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (_dir, store, document) = setup();
+    let first = store.keep(&document).unwrap();
+    let folder = store.folder(&document);
+    let mut alone = std::fs::File::options();
+    let held = alone.read(true).share_mode(0).open(folder.join(INDEX));
+    assert!(store.keep(&document).is_err());
+    drop(held.unwrap());
+    assert_eq!(store.list(&document), std::slice::from_ref(&first));
+    assert!(asides(&folder).is_empty());
+    let second = store.keep(&document).unwrap();
+    assert_eq!(store.list(&document), [second, first]);
+}
+
+#[test]
+fn a_late_move_never_deletes_copies_whose_list_cannot_be_read() {
+    let (dir, store, document) = setup();
+    let new = dir.path().join("renamed.jpg");
+    store.keep(&document).unwrap();
+    std::fs::rename(&document, &new).unwrap();
+    let mut pending = store.pending(&new).unwrap();
+    pending.unmoved_paths.push(document);
+    store.set_pending(&pending).unwrap();
+    let folder = store.folder(&new);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("7-0.jpg"), b"kept since").unwrap();
+    std::fs::write(folder.join(INDEX), "not [a list").unwrap();
+    assert!(store.offered(&new).is_empty());
+    assert_eq!(
+        std::fs::read(folder.join("7-0.jpg")).unwrap(),
+        b"kept since"
+    );
+    store.keep(&new).unwrap();
+    assert_eq!(
+        std::fs::read(folder.join("7-0.jpg")).unwrap(),
+        b"kept since"
+    );
+    assert_eq!(asides(&folder).len(), 1);
+}

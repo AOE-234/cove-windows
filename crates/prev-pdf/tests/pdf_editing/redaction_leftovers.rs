@@ -11,13 +11,13 @@ use prev_pdf::worker::{Edit, PageEdit};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-const PAGE: &str = "/Type /Page /Parent @pages@ /MediaBox [0 0 300 300]";
+pub(crate) const PAGE: &str = "/Type /Page /Parent @pages@ /MediaBox [0 0 300 300]";
 
-fn stream(entries: &str, content: &str) -> String {
+pub(crate) fn stream(entries: &str, content: &str) -> String {
     String::from_utf8(stream_object(entries, content.as_bytes())).unwrap()
 }
 
-fn picture(samples: &str) -> String {
+pub(crate) fn picture(samples: &str) -> String {
     let entries = format!(
         "/Type /XObject /Subtype /Image /Width {} /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
         samples.len()
@@ -25,12 +25,12 @@ fn picture(samples: &str) -> String {
     stream(&entries, samples)
 }
 
-fn form(entries: &str, content: &str) -> String {
+pub(crate) fn form(entries: &str, content: &str) -> String {
     let entries = format!("/Type /XObject /Subtype /Form /BBox [0 0 300 300] {entries}");
     stream(&entries, content)
 }
 
-fn document(catalog: &str, pages: &str, objects: &[(&str, String)]) -> Vec<u8> {
+pub(crate) fn document(catalog: &str, pages: &str, objects: &[(&str, String)]) -> Vec<u8> {
     let mut parts = Parts::new();
     part(
         &mut parts,
@@ -49,7 +49,7 @@ fn document(catalog: &str, pages: &str, objects: &[(&str, String)]) -> Vec<u8> {
     pdf(parts)
 }
 
-fn redacted(bytes: &[u8], areas: &[Rect]) -> (String, Vec<Arc<dyn PageDisplay>>) {
+pub(crate) fn redacted(bytes: &[u8], areas: &[Rect]) -> (String, Vec<Arc<dyn PageDisplay>>) {
     let dir = tempfile::tempdir().unwrap();
     let (handle, info, path) = open_handle(&dir, "leftovers.pdf", bytes);
     for area in areas {
@@ -70,7 +70,7 @@ fn pixel(page: &Arc<dyn PageDisplay>, x: i32, y: i32) -> [u8; 3] {
     render_pixel(&**page, x, y)[..3].try_into().unwrap()
 }
 
-fn one_page(resources: &str, content: &str) -> Vec<u8> {
+pub(crate) fn one_page(resources: &str, content: &str) -> Vec<u8> {
     document(
         "",
         "/Kids [@page@] /Count 1",
@@ -101,13 +101,20 @@ fn what_a_redacted_page_drew_goes_from_the_list_it_shares_with_other_pages() {
 /Words @words@ /Plain @plain@ /Inner @inner@ /Deep @deep@ /Bare @bare@ >> \
 /Properties << /Named << /ActualText (SECRETtag) >> /Other << /ActualText (KEPTtag) >> >>";
     let direct = format!("/Resources << {list} >>");
-    for (above, own) in [(direct.as_str(), ""), ("", "/Resources @list@")] {
+    // A page that does not say it is one counts too.
+    let nameless = PAGE.strip_prefix("/Type /Page").unwrap();
+    for (above, own, one, two) in [
+        (direct.as_str(), "", PAGE, PAGE),
+        ("", "/Resources @list@", PAGE, PAGE),
+        (&direct, "", PAGE, nameless),
+        (&direct, "", nameless, PAGE),
+    ] {
         let objects = [
             (
                 "one",
-                format!("<< {PAGE} {own} /Contents [@first@ @second@] >>"),
+                format!("<< {one} {own} /Contents [@first@ @second@] >>"),
             ),
-            ("two", format!("<< {PAGE} {own} /Contents @other@ >>")),
+            ("two", format!("<< {two} {own} /Contents @other@ >>")),
             ("list", format!("<< {list} >>")),
             (
                 "first",
@@ -142,9 +149,13 @@ fn what_a_redacted_page_drew_goes_from_the_list_it_shares_with_other_pages() {
         let pages = format!("/Kids [@one@ @two@] /Count 2 {above}");
         let bytes = document("", &pages, &objects);
         let (written, shown) = redacted(&bytes, &[Rect::new(0., 0., 300., 300.)]);
-        assert_eq!(words(&written, "SECRET"), BTreeSet::new(), "{own}");
+        assert_eq!(
+            words(&written, "SECRET"),
+            BTreeSet::new(),
+            "{own} {one} {two}"
+        );
         for kept in ["KEPTboth", "KEPTpixels", "KEPTtag"] {
-            assert!(written.contains(kept), "{own} {kept}");
+            assert!(written.contains(kept), "{own} {two} {kept}");
         }
         assert_eq!(pixel(&shown[0], 150, 150), [0; 3], "{own}");
         for (x, y) in [(5, 250), (155, 100)] {
@@ -253,7 +264,8 @@ fn a_covered_shape_that_crops_still_hides_what_it_cropped() {
 }
 
 fn tagged(parent: &str, tag: &str, content: &str) -> Vec<u8> {
-    let content = format!("/Figure << /MCID 0 >> BDC {content} EMC");
+    let beside = "/Figure << /MCID 1 >> BDC 250 250 20 20 re f EMC";
+    let content = format!("/Figure << /MCID 0 >> BDC {content} EMC {beside}");
     let page = "/StructParents 0 /Resources << /Font << /F1 @font@ >> >> /Contents @content@";
     document(
         "/StructTreeRoot @tree@ /MarkInfo << /Marked true >>",
@@ -263,14 +275,14 @@ fn tagged(parent: &str, tag: &str, content: &str) -> Vec<u8> {
             ("content", stream("", &content)),
             (
                 "tree",
-                "<< /Type /StructTreeRoot /K [@tag@ @other@] /ParentTree << /Nums [0 [@tag@]] >> >>"
+                "<< /Type /StructTreeRoot /K [@tag@ @other@] /ParentTree << /Nums [0 [@tag@ @other@]] >> >>"
                     .into(),
             ),
             (
                 "tag",
                 format!("<< /S /Figure /P {parent} /Pg @page@ /K 0 {tag} >>"),
             ),
-            ("other", "<< /S /Figure /P @tree@ /Alt (KEPTalt) >>".into()),
+            ("other", "<< /S /Figure /P @tree@ /Pg @page@ /K 1 /Alt (KEPTalt) >>".into()),
         ],
     )
 }

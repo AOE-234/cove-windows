@@ -209,7 +209,6 @@ pages-paste = { $count ->
     [many] Wklej { $count } stron
    *[other] Wklej { $count } strony
 }
-pages-crop = Przytnij do zaznaczenia
 pages-select-all = Zaznacz wszystkie strony
 pages-delete = { $count ->
     [one] Usuń stronę

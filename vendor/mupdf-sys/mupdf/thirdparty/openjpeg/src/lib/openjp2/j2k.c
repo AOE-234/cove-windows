@@ -8796,6 +8796,7 @@ static OPJ_BOOL opj_j2k_copy_default_tcp_and_create_tcd(opj_j2k_t * p_j2k,
         /* Remove memory not owned by this tile in case of early error return. */
         l_tcp->m_mct_decoding_matrix = 00;
         l_tcp->m_nb_max_mct_records = 0;
+        l_tcp->m_nb_mct_records = 0;
         l_tcp->m_mct_records = 00;
         l_tcp->m_nb_max_mcc_records = 0;
         l_tcp->m_mcc_records = 00;
@@ -8841,6 +8842,7 @@ static OPJ_BOOL opj_j2k_copy_default_tcp_and_create_tcd(opj_j2k_t * p_j2k,
             ++l_dest_mct_rec;
             /* Update with each pass to free exactly what has been allocated on early return. */
             l_tcp->m_nb_max_mct_records += 1;
+            l_tcp->m_nb_mct_records += 1; /* Cove: opj_j2k_tcp_destroy goes by this one */
         }
 
         /* Get the mcc_record of the dflt_tile_cp and copy them into the current tile cp*/
@@ -11908,6 +11910,9 @@ OPJ_BOOL opj_j2k_decode(opj_j2k_t * p_j2k,
         }
     }
     opj_copy_image_header(p_image, p_j2k->m_output_image);
+    if (p_j2k->m_output_image->numcomps != p_image->numcomps) {
+        return OPJ_FALSE; /* Cove: there was no memory for them */
+    }
 
     /* customization of the decoding */
     if (!opj_j2k_setup_decoding(p_j2k, p_manager)) {

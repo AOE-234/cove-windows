@@ -150,26 +150,28 @@ fn threads_per_page(pages: usize) -> usize {
 }
 
 /// Draws and packs pages side by side on all but one core, and hands each to
-/// `take` in page order. Large pages go fewer at a time, to spare memory.
+/// `take` in page order. Large pages go fewer at a time, to spare memory, and
+/// `pack` gets the threads that this leaves for each, then the page's place.
 /// Stops after the first group with a page that failed.
 fn each_page<T: Send>(
     pages: &[Arc<dyn PageDisplay>],
     dpi: f32,
-    pack: impl Fn(usize, Bitmap) -> Result<T, String> + Sync,
+    pack: impl Fn(usize, usize, Bitmap) -> Result<T, String> + Sync,
     mut take: impl FnMut(T) -> Result<(), String>,
 ) -> Result<(), String> {
     let largest = pages.iter().map(|page| page_bytes(page, dpi));
-    let fit = PIXELS_AT_ONCE / largest.max().unwrap_or(1);
+    let fit = PIXELS_AT_ONCE / largest.max().unwrap_or(1).max(1);
     let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get() - 1);
     let together = fit.clamp(1, cores.max(1));
     for (group, pages) in pages.chunks(together).enumerate() {
+        let threads = threads_per_page(pages.len());
         let packed: Vec<_> = std::thread::scope(|scope| {
             let pack = &pack;
             let packing: Vec<_> = pages
                 .iter()
                 .enumerate()
                 .map(|(at, page)| {
-                    scope.spawn(move || pack(group * together + at, render(page, dpi)?))
+                    scope.spawn(move || pack(threads, group * together + at, render(page, dpi)?))
                 })
                 .collect();
             packing.into_iter().map(|page| page.join()).collect()
@@ -199,7 +201,7 @@ fn write_tiff(
         rows: u32,
         strips: Vec<Vec<u8>>,
     }
-    let compress = |_, bitmap: Bitmap| {
+    let compress = |threads: usize, _, bitmap: Bitmap| {
         if bitmap.width == 0 || bitmap.height == 0 {
             return Err("Empty TIFF page.".to_owned());
         }
@@ -207,7 +209,7 @@ fn write_tiff(
         let rows = 1_000_000_usize.div_ceil(row);
         let pixels = rgb(&bitmap);
         let strips = pixels.len().div_ceil(rows * row);
-        let each = strips.div_ceil(threads_per_page(pages.len()));
+        let each = strips.div_ceil(threads);
         let pack = |strips: &[u8]| {
             let strips = strips.chunks(rows * row).map(|strip| {
                 let mut bytes = Vec::new();
@@ -307,14 +309,13 @@ pub fn write_images(
         }
     }
     let made = std::sync::Mutex::new(Vec::new());
-    let write = |page: usize, bitmap: Bitmap| {
+    let write = |threads: usize, page: usize, bitmap: Bitmap| {
         let frame = Frame {
             width: bitmap.width,
             height: bitmap.height,
             pixels: bitmap.pixels,
             delay: std::time::Duration::ZERO,
         };
-        let threads = threads_per_page(paths.len());
         let bytes = encode::encode_page(&frame, format.save_format(quality), threads)
             .map_err(|error| error.describe())?;
         if paths.len() == 1 {
@@ -466,6 +467,49 @@ mod tests {
                     .map(|entry| entry.unwrap().path())
                     .collect();
                 assert_eq!(left, [mine.as_path()], "{format:?} {bad:?}");
+            }
+        }
+    }
+
+    struct Letter;
+
+    impl PageDisplay for Letter {
+        fn size(&self) -> prev_pdf::geometry::Size {
+            prev_pdf::geometry::Size::new(612., 792.)
+        }
+        fn render(&self, _: f32, _: PixelRect) -> prev_pdf::engine::Result<Bitmap> {
+            Drawn(Some(1)).render(
+                1.,
+                PixelRect {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+            )
+        }
+        fn shared_text(&self) -> prev_pdf::engine::Result<Arc<prev_pdf::text::TextLayout>> {
+            Ok(Arc::default())
+        }
+    }
+
+    #[test]
+    fn large_pages_drawn_a_few_at_a_time_still_use_every_core() {
+        let pages: Vec<Arc<dyn PageDisplay>> = (0..20).map(|_| Arc::new(Letter) as _).collect();
+        let cores = std::thread::available_parallelism().unwrap().get();
+        let mut given = Vec::new();
+        let take = |page| {
+            given.push(page);
+            Ok(())
+        };
+        each_page(&pages, 300., |threads, page, _| Ok((threads, page)), take).unwrap();
+        assert!(given.iter().map(|given| given.1).eq(0..20));
+        let together = (cores - 1).clamp(1, 7);
+        for group in given.chunks(together) {
+            for (threads, page) in group {
+                let busy = threads * group.len();
+                assert!(busy <= cores.max(group.len()), "page {page}: {threads}");
+                assert!(busy + group.len() > cores, "page {page}: {threads}");
             }
         }
     }

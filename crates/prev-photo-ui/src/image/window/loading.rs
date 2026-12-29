@@ -67,6 +67,7 @@ impl ImageWindow {
             selecting: false,
             cropping: false,
             chrome: chrome::State::default(),
+            ask_destination: Default::default(),
             selection: None,
             color: ColorAdjust::default(),
             size_input: (String::new(), String::new()),
@@ -75,6 +76,7 @@ impl ImageWindow {
             pending_export: None,
             export_choice: None,
             close_prompt: false,
+            late_asked: None,
             closing: false,
             saves_running: Vec::new(),
             pending_edits: Vec::new(),
@@ -83,7 +85,7 @@ impl ImageWindow {
             save_failed_notice: None,
             flushing: false,
             unsaved_prompt: false,
-            discarded: false,
+            discarded: Vec::new(),
             sidebar_press: None,
             drag_started: false,
             pointer_over_sidebar: false,
@@ -111,6 +113,10 @@ impl ImageWindow {
             live_reload_refused: None,
             export_picker_open: 0,
             exports_running: 0,
+            printing: Default::default(),
+            arrivals: Default::default(),
+            copies: Default::default(),
+            closes_without: false,
             select_after_save: None,
         };
         let task = window.load_next();
@@ -164,11 +170,7 @@ impl ImageWindow {
         if self.reading.split_options && !from_split {
             return true;
         }
-        self.unsaved_prompt
-            || self.close_prompt
-            || self.export_dialog_open()
-            || self.pending_export.is_some()
-            || self.export_picker_open > 0
+        self.sheet_open()
             || (self.overflow
                 && !(from_split
                     && self.reading.open_panel()
@@ -176,7 +178,6 @@ impl ImageWindow {
             || self.laser.options_open
             || self.chrome.name.is_some()
             || self.chrome.rename_target.is_some()
-            || self.reverting()
             || self.chrome.context.is_some()
             || self.chrome.filmstrip_context.is_some()
             || self
@@ -201,14 +202,9 @@ impl ImageWindow {
             || self.has_unsaved_metadata()
             || self.metadata_running > 0
             || self.cropping
-            || self.export_dialog_open()
-            || self.export_picker_open > 0
             || self.exports_running > 0
-            || self.pending_export.is_some()
             || self.chrome.name.is_some()
-            || self.reverting()
-            || self.close_prompt
-            || self.unsaved_prompt
+            || self.sheet_open()
         {
             return false;
         }
@@ -395,6 +391,10 @@ impl ImageWindow {
         item.early = None;
         if index == self.current {
             self.refresh_size_input();
+            let replaced = self.file_on_disk() == OnDisk::Changed;
+            if let Some(choice) = &mut self.export_choice {
+                choice.replaced = replaced;
+            }
         }
         let mut pending_tasks = Vec::new();
         if has_pending_edit {
@@ -433,6 +433,7 @@ impl ImageWindow {
                     pending_tasks.push(self.carry_tool(tool));
                 }
             }
+            pending_tasks.push(self.refresh_inspector());
             self.restart_animation()
         } else {
             Task::none()
@@ -455,11 +456,11 @@ impl ImageWindow {
         let Some(siblings) = siblings else {
             return Task::none();
         };
-        let current_path = self.items[self.current].path.clone();
-        // The list always has the photo under the name it was opened by. A
-        // photo renamed since then is not in it, and browsing waits.
-        let Some(current_pos) = siblings.iter().position(|(p, _)| *p == current_path) else {
-            return Task::none();
+        // The list always names the photo it was made for. This one has been
+        // renamed since: the folder is read again.
+        let current_path = &self.items[self.current].path;
+        let Some(current_pos) = siblings.iter().position(|(p, _)| p == current_path) else {
+            return self.discover_folder();
         };
         let mut new_order = Vec::with_capacity(siblings.len());
         for (pos, (path, source)) in siblings.into_iter().enumerate() {

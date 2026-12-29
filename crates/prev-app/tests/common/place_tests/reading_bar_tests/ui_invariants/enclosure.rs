@@ -65,6 +65,7 @@ fn controls_stay_in_the_window_and_clear_of_the_window_buttons() {
             }
             _ => unreachable!(),
         };
+        let mut seen = 0;
         for width in [NARROWEST, 640., 760., 1728.] {
             app.frame(TITLE_BAR, Size::new(width, 780.), false);
             app.settle(vec![]);
@@ -121,6 +122,7 @@ fn controls_stay_in_the_window_and_clear_of_the_window_buttons() {
                 }
                 controls.push(button);
             }
+            seen += controls.len();
             let mut labels = Vec::new();
             for (text, r) in &geo.texts {
                 if text.trim().is_empty()
@@ -149,6 +151,7 @@ fn controls_stay_in_the_window_and_clear_of_the_window_buttons() {
                 }
             }
         }
+        assert!(seen > 0, "{name}: no controls");
     }
 }
 

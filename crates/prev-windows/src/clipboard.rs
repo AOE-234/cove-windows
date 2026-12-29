@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
-    RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
@@ -35,6 +35,13 @@ pub fn format(name: &str) -> Format {
 pub fn offers(format: Format) -> bool {
     // SAFETY: takes a number only.
     unsafe { IsClipboardFormatAvailable(u32::from(format)) }.is_ok()
+}
+
+/// A number that is another one once something new was copied. The clipboard
+/// need not be open.
+pub fn changes() -> u32 {
+    // SAFETY: takes nothing and returns a number.
+    unsafe { GetClipboardSequenceNumber() }
 }
 
 /// The clipboard, kept from other programs until dropped.

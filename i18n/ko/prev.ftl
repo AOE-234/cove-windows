@@ -196,7 +196,6 @@ pages-copy = 페이지 복사
 pages-paste = { $count ->
    *[other] 페이지 { $count }개 붙여넣기
 }
-pages-crop = 선택 영역으로 자르기
 pages-select-all = 모든 페이지 선택
 pages-delete = 페이지 삭제
 pages-apply-redactions = 가림 표시 적용…

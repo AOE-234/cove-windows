@@ -78,7 +78,7 @@ pub fn validate_name(typed: &str, current_name: &str) -> Result<NameChoice, Stri
         && opens_in_cove(ext)
         && !trimmed
             .rsplit_once('.')
-            .is_some_and(|(_, ext)| is_a_file_type(ext))
+            .is_some_and(|(_, ext)| is_file_type(ext))
     {
         format!("{trimmed}.{ext}")
     } else {
@@ -135,9 +135,9 @@ fn opens_in_cove(ext: &str) -> bool {
         .any(|known| ext.eq_ignore_ascii_case(known))
 }
 
-/// Whether a typed ending names a kind of file and is no part of the name,
-/// as `Smith` is in `Dr.Smith`.
-fn is_a_file_type(ext: &str) -> bool {
+/// Whether the text after the final dot names a type of file, for a photo or
+/// Markdown file, whose ending may be changed on purpose.
+fn is_file_type(ext: &str) -> bool {
     const OTHERS: [&str; 10] = [
         "txt", "text", "rtf", "html", "htm", "doc", "docx", "pages", "odt", "csv",
     ];
@@ -212,6 +212,24 @@ mod tests {
             assert_eq!(
                 validate_name(typed, "essay.md"),
                 Ok(NameChoice::Rename(format!("{typed}.md")))
+            );
+        }
+    }
+
+    #[test]
+    fn a_dot_inside_a_name_keeps_the_ending_of_a_photo_or_note() {
+        // only: PDFs have a test of their own.
+        for (typed, current, wanted) in [
+            ("Dr.Smith", "essay.md", "Dr.Smith.md"),
+            ("Essay v1.2b", "essay.md", "Essay v1.2b.md"),
+            ("Quiz 3.b", "scan.JPG", "Quiz 3.b.JPG"),
+            ("essay.HTML", "essay.md", "essay.HTML"),
+            ("scan.png", "scan.jpg", "scan.png"),
+        ] {
+            assert_eq!(
+                validate_name(typed, current),
+                Ok(NameChoice::Rename(wanted.into())),
+                "{typed}"
             );
         }
     }

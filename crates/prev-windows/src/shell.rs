@@ -357,6 +357,18 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     }
 }
 
+/// Why a file could not go. Explorer's own codes come without words.
+fn stayed(why: HRESULT) -> io::Error {
+    if why == COPYENGINE_E_SHARING_VIOLATION_SRC {
+        return io::Error::other("another program has it open");
+    }
+    let error = io_error(why.into());
+    if error.to_string().trim().is_empty() {
+        return io::Error::other(format!("Windows left it where it was ({:#x})", why.0));
+    }
+    error
+}
+
 /// Moves a file to the Recycle Bin. Gives where it landed. Of a file larger
 /// than the bin, Windows asks first whether it may be deleted for good, as
 /// File Explorer does. Without that flag it is gone and nobody was told.
@@ -394,21 +406,15 @@ pub fn recycle(path: &Path) -> io::Result<Option<PathBuf>> {
             "the Recycle Bin is off, or this drive has none, so the file would be gone for good",
         ));
     }
-    // The reader said No to Windows' question, or Windows stopped by itself.
-    if kept {
-        let no = [E_ABORT, COPYENGINE_E_USER_CANCELLED];
-        let why = heard.result.filter(|why| why.is_err() && !no.contains(why));
-        return Err(match why {
-            None => io::Error::other("left where it is"),
-            Some(COPYENGINE_E_SHARING_VIOLATION_SRC) => {
-                io::Error::other("another program has it open")
-            }
-            Some(why) => io_error(why.into()),
-        });
-    }
-    done.map_err(io_error)?;
-    if let Some(result) = heard.result {
-        result.ok().map_err(io_error)?;
+    let done = done.err().map(|error| error.code());
+    match heard.result.filter(|result| result.is_err()).or(done) {
+        // The reader said No to Windows' question.
+        Some(E_ABORT | COPYENGINE_E_USER_CANCELLED) => {
+            return Err(io::Error::other("left where it is"));
+        }
+        Some(why) => return Err(stayed(why)),
+        None if kept => return Err(io::Error::other("left where it is")),
+        None => {}
     }
     if path.symlink_metadata().is_ok() {
         return Err(io::Error::other("Windows left the file where it was"));

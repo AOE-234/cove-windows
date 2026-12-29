@@ -129,8 +129,9 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
         let view = visible_area(bounds, viewport);
         // A cached tab's scroller can have its old offset at exactly the
         // same size. Reconcile it with any position carried from another pane.
-        let restoring = self.viewer.place_to_restore.is_some()
-            && matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        let expected = self.viewer.place_to_restore.is_some() || self.viewer.returning;
+        let restoring =
+            expected && matches!(event, Event::Window(window::Event::RedrawRequested(_)));
         if (state.reported_view != Some(view) || restoring) && view.width > 0.0 && view.height > 0.0
         {
             state.reported_view = Some(view);
@@ -139,7 +140,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
             // translation already visible to input before that redraw.
             let fits = bounds.width <= viewport.width && bounds.height <= viewport.height;
             let previous = self.viewer.view;
-            if self.viewer.place_to_restore.is_some() {
+            if expected {
                 shell.publish((self.on_message)(PdfMessage::ViewChanged(view)));
             } else if !self.scroller_reports {
                 if view != previous {
@@ -388,11 +389,12 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
                 let (x, y) = to_document(position);
                 state.last_ink =
                     matches!(self.viewer.edit.tool, Tool::Draw | Tool::Sketch).then_some((x, y));
+                // Until it moves, a click meant for the window: it leaves no dot.
+                state.raising_tap = state.last_ink.filter(|_| press_raised_window());
                 if state.last_ink.is_some() {
                     shell.request_redraw();
                 }
                 state.last_eraser_drag = (self.viewer.edit.tool == Tool::Eraser).then_some((x, y));
-                state.eraser_held = Some(std::time::Instant::now());
                 shell.publish((self.on_message)(PdfMessage::Press {
                     x,
                     y,
@@ -401,10 +403,12 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
                 }));
                 shell.capture_event();
             }
-            // Before a drag: a release that another window took must never
-            // leave the eraser rubbing out what the pointer passes over.
+            // A missed release must not leave an eraser stroke going. Ask the
+            // record kept in the order of the events, not the button itself:
+            // that already reads up while the last moves of a swipe, and its
+            // release, still wait to be handled here.
             Event::Mouse(mouse::Event::CursorMoved { .. })
-                if self.viewer.eraser_active() && !state.still_erasing() =>
+                if self.viewer.eraser_active() && !winit::platform::buttons::any_held() =>
             {
                 state.pressed = false;
                 state.last_eraser_drag = None;
@@ -419,6 +423,9 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
                     return;
                 };
                 let (x, y) = to_document(position);
+                // Where the drag is let go if the release brings no place, as
+                // under a button that hangs over the page.
+                state.last_drag = Some((x, y));
                 if state.highlight_press && shell.is_empty() && self.viewer.drag_highlight(x, y) {
                     shell.request_redraw();
                     return;
@@ -436,10 +443,10 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
                         return;
                     }
                     state.last_ink = Some((x, y));
+                    (state.raising_tap).take_if(|from| (x - from.0).hypot(y - from.1) >= MOVE_SLOP);
                     shell.request_redraw();
                     shell.capture_event();
                 }
-                state.last_drag = Some((x, y));
                 shell.publish((self.on_message)(PdfMessage::Drag { x, y }));
             }
             // A drag out of the window took the pointer, and with it the
@@ -456,10 +463,11 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
                     self.viewer.edit.tool == Tool::Eraser || self.viewer.eraser_active();
                 state.pressed = false;
                 state.last_eraser_drag = None;
-                if let Some((x, y)) = state.last_ink.take() {
+                let ink_end = state.last_ink.take();
+                if let Some((x, y)) = ink_end.filter(|_| state.raising_tap.is_none()) {
                     // Conclude the stroke at its last point inside.
                     shell.publish((self.on_message)(PdfMessage::Release { x, y }));
-                } else if was_eraser {
+                } else if was_eraser || ink_end.is_some() {
                     shell.publish((self.on_message)(PdfMessage::CancelPress));
                 }
             }
@@ -470,8 +478,8 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
                 state.last_eraser_drag = None;
                 // Another window may come up mid-stroke: what is drawn stays.
                 let end = match state.last_ink.take() {
-                    Some((x, y)) => PdfMessage::Release { x, y },
-                    None => PdfMessage::CancelPress,
+                    Some((x, y)) if state.raising_tap.is_none() => PdfMessage::Release { x, y },
+                    _ => PdfMessage::CancelPress,
                 };
                 shell.publish((self.on_message)(end));
             }
@@ -482,7 +490,9 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
                 state.last_eraser_drag = None;
                 let ink_end = state.last_ink.take();
                 let at = cursor.land().position().map(to_document);
-                if let Some((x, y)) = at.or(ink_end).or(state.last_drag) {
+                if state.raising_tap.take().is_none()
+                    && let Some((x, y)) = at.or(ink_end).or(state.last_drag)
+                {
                     shell.publish((self.on_message)(PdfMessage::Release { x, y }));
                 } else {
                     shell.publish((self.on_message)(PdfMessage::CancelPress));

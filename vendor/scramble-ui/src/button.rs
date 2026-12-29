@@ -521,13 +521,18 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer> for Built<'
         let bounds = layout.bounds();
         let enabled = self.enabled();
         let state = tree.state.downcast_mut::<State>();
+        // The keyboard leaves a button once it is off, and wherever a click
+        // lands, also one something else took: the next Space or Enter belongs
+        // to what was clicked.
         if !enabled {
             state.press = Press::None;
-            state.unfocus();
         }
-        // Even a press something else took: a click into a field beside the
-        // button gives the keyboard to the field.
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
+        if !enabled
+            || matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            )
+        {
             state.unfocus();
         }
         if !shell.is_event_captured() {

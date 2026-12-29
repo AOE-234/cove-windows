@@ -8,8 +8,55 @@ use prev_pdf::engine::{Bitmap, PageDisplay, page_pixels};
 use prev_pdf::geometry::{PixelRect, Point, Quad, Size};
 use prev_pdf::text::{TextChar, TextLayout, TextLine};
 use prev_windows::ocr::Word;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use crate::i18n::Describe;
+
+/// Whether scans are read without being asked, until the setting says. Not in
+/// tests of the whole app, where one still running at the end is cut off.
+pub const BY_ITSELF: bool = cfg!(any(test, not(feature = "test-support")));
+
+/// The pictures being read, several at once if need be, until Cove ends.
+struct Readings {
+    running: RwLock<()>,
+    ending: AtomicBool,
+}
+
+static READINGS: Readings = Readings {
+    running: RwLock::new(()),
+    ending: AtomicBool::new(false),
+};
+
+impl Readings {
+    fn begin(&self) -> Result<RwLockReadGuard<'_, ()>, String> {
+        let here = self.running.read().unwrap_or_else(PoisonError::into_inner);
+        if self.ending.load(Ordering::SeqCst) {
+            return Err("Cove is ending.".to_owned());
+        }
+        Ok(here)
+    }
+
+    /// Begins no more readings, and waits for those running.
+    fn finish(&self, longest: Duration) {
+        self.ending.store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        while matches!(self.running.try_write(), Err(TryLockError::WouldBlock))
+            && started.elapsed() < longest
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// Stops the reading of pictures for good, once all is saved. As a program
+/// ends, Windows stops its threads wherever they are and then unloads what
+/// they work with, its own reader included. A reading that takes too long is
+/// not waited for, so that Quit never hangs.
+pub fn finish_before_exit() {
+    READINGS.finish(Duration::from_secs(2));
+}
 
 /// The words in a picture, with coordinates as fractions of its size. Takes
 /// a moment, so not on the window's thread.
@@ -167,6 +214,7 @@ fn recognize(bitmap: Bitmap, size: Size, width: f32, height: f32) -> Result<Text
     if bitmap.pixels.len() < bitmap.width as usize * bitmap.height as usize * 4 {
         return Err("Rendered bitmap shorter than expected".to_owned());
     }
+    let _reading = READINGS.begin()?;
     let read = prev_windows::ocr::read(bitmap.width, bitmap.height, &bitmap.pixels)?;
     let point = |(x, y): (f32, f32)| {
         Point::new(
@@ -337,6 +385,56 @@ pub(super) mod tests {
             }
             other => panic!("expected saved highlight markup, got {other:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod ending_tests {
+    use super::*;
+
+    fn readings() -> Readings {
+        Readings {
+            running: RwLock::new(()),
+            ending: AtomicBool::new(false),
+        }
+    }
+
+    /// Reads for `held` while the program ends, and gives how long the end
+    /// waited, at most `longest`.
+    fn waited(held: Duration, longest: Duration) -> Duration {
+        let readings = readings();
+        let (told, started) = std::sync::mpsc::channel();
+        std::thread::scope(|threads| {
+            let readings = &readings;
+            threads.spawn(move || {
+                let reading = readings.begin().unwrap();
+                told.send(()).unwrap();
+                std::thread::sleep(held);
+                drop(reading);
+            });
+            started.recv().unwrap();
+            let start = Instant::now();
+            readings.finish(longest);
+            let waited = start.elapsed();
+            assert!(readings.begin().is_err(), "a reading began while ending");
+            waited
+        })
+    }
+
+    #[test]
+    fn ending_waits_for_the_reading_under_way_but_not_for_ever() {
+        let ms = Duration::from_millis;
+        let short = waited(ms(300), ms(2000));
+        assert!(short >= ms(200) && short < ms(1500), "{short:?}");
+        let long = waited(ms(1500), ms(400));
+        assert!(long >= ms(400) && long < ms(1200), "{long:?}");
+    }
+
+    #[test]
+    fn ending_with_nothing_read_does_not_wait() {
+        let readings = readings();
+        readings.finish(Duration::ZERO);
+        assert!(readings.begin().is_err());
     }
 }
 

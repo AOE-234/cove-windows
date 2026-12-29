@@ -425,6 +425,20 @@ impl Prev {
         Task::batch([moved, select, open])
     }
 
+    /// Brings the page beside into use, with nothing on it chosen yet.
+    fn use_page(&mut self, id: window::Id, doc: DocId) -> Task<Message> {
+        let select = self.select(id, doc);
+        if let Some(pdf) = self.pdf_mut(doc) {
+            pdf.choose_nothing();
+        } else if let Some(image) = self.images_mut(doc) {
+            image.choose_nothing();
+        }
+        if let Some(window) = self.windows.get(&id) {
+            window.pointed.ignore_held_key();
+        }
+        select
+    }
+
     pub(super) fn pair_action(
         &mut self,
         id: window::Id,
@@ -453,7 +467,7 @@ impl Prev {
             return Task::none();
         }
         match action {
-            PaneAction::Activate => return self.select(id, other),
+            PaneAction::Activate => return self.use_page(id, other),
             PaneAction::Context { at, image } => return self.peer_context(id, other, at, image),
             PaneAction::Done => {
                 let place = self.preserve_view(active);

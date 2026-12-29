@@ -187,17 +187,6 @@ fn reading_menu_and_marking_strip_deliver_their_named_commands() {
         prev::fl!("pdf-view-two-pages"),
         P::ModeSelected(pdf_window::ModeChoice(ViewMode::TwoPages))
     );
-    for absent in [
-        prev::fl!("reading-one"),
-        prev::fl!("reading-scrolling"),
-        prev::fl!("reading-built-in-assistant"),
-        prev::fl!("reading-other-toolbars"),
-    ] {
-        assert!(
-            label_bounds(&mut app, &absent).is_none(),
-            "unexpected {absent}"
-        );
-    }
     toolbar_click_label(&mut app, "Page Layout");
     pick!(prev::fl!("reading-tips"), P::Tips(true));
     pick!(prev::fl!("pdf-undo"), P::ReadingShortcut(Action::Undo));

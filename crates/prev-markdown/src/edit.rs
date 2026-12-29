@@ -15,8 +15,8 @@ use prev_store::atomic::{self, FileIdentity};
 use crate::shortcuts;
 use crate::ui::Scheme;
 
-/// The byte order mark Notepad and PowerShell may begin a file with. It is
-/// kept in the file and out of the text.
+/// The byte order mark a file may begin with. It is kept in the file and out
+/// of the text.
 pub(super) const MARK: &str = "\u{feff}";
 
 mod changes;
@@ -37,6 +37,16 @@ struct Lit {
     at: Option<(text_editor::Cursor, Option<String>)>,
     selected: Range<usize>,
     formats: Vec<(shortcuts::Format, bool)>,
+}
+
+/// Showing the file's version instead of the text typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShowTheirs {
+    No,
+    /// The question is open: the typing stays whatever is read meanwhile.
+    Asking,
+    /// The next read of the file replaces the text.
+    Agreed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,8 +172,7 @@ pub struct EditState {
     pub external_change: bool,
     /// True while showing the external-conflict sheet (`Save as Copy…` / `Show Their Version` / `Cancel`).
     pub conflict_sheet: bool,
-    /// True while confirming discard of edits before reloading the external version.
-    pub confirm_show_theirs: bool,
+    pub(super) show_theirs: ShowTheirs,
     /// Pending close / link navigation waiting on the 3-button `Save / Don't Save / Cancel` sheet.
     pub pending_leave: Option<PendingLeave>,
     /// True once the user chose `Save` in `pending_leave` and we are awaiting save completion.
@@ -202,7 +211,7 @@ impl Default for EditState {
             saving: false,
             external_change: false,
             conflict_sheet: false,
-            confirm_show_theirs: false,
+            show_theirs: ShowTheirs::No,
             pending_leave: None,
             finish_leave_after_save: false,
             discarded_for_close: false,
@@ -231,7 +240,7 @@ impl EditState {
         }
         self.external_change = false;
         self.conflict_sheet = false;
-        self.confirm_show_theirs = false;
+        self.show_theirs = ShowTheirs::No;
         self.saving = false;
         self.last_save_failed = false;
         self.typing = None;
@@ -340,14 +349,25 @@ pub fn atomic_save_markdown(
     expected_identity: Option<&FileIdentity>,
     expected_saved_text: &str,
 ) -> SaveOutcome {
-    let mut marked = false;
+    save_marked(path, contents, None, expected_identity, expected_saved_text)
+}
+
+/// The same, with the mark `marked` says rather than the one the file has.
+pub(super) fn save_marked(
+    path: &Path,
+    contents: &str,
+    marked: Option<bool>,
+    expected_identity: Option<&FileIdentity>,
+    expected_saved_text: &str,
+) -> SaveOutcome {
+    let mut has_mark = false;
     if let Some(expected) = expected_identity {
         match expected.read_current(path) {
             Ok(bytes) if bytes == expected_saved_text.as_bytes() => {}
             Ok(bytes)
                 if bytes.strip_prefix(MARK.as_bytes()) == Some(expected_saved_text.as_bytes()) =>
             {
-                marked = true;
+                has_mark = true;
             }
             Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
                 return SaveOutcome::Failed(crate::saving::save_error(path, e));
@@ -356,8 +376,8 @@ pub fn atomic_save_markdown(
         }
     }
 
-    let bytes = if marked {
-        std::borrow::Cow::Owned([MARK, contents].concat())
+    let bytes: std::borrow::Cow<'_, str> = if marked.unwrap_or(has_mark) {
+        [MARK, contents].concat().into()
     } else {
         contents.into()
     };

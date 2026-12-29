@@ -899,7 +899,7 @@ fn ui_invariant_every_right_click_menu_fits_keeps_commands_and_shows_no_ellipsis
     assert_y_order(
         &mut photo,
         &[
-            "Ask Assistant",
+            "Ask AI App",
             "Copy Image",
             "Markup",
             "Crop",
@@ -935,7 +935,7 @@ fn ui_invariant_every_right_click_menu_fits_keeps_commands_and_shows_no_ellipsis
     assert_y_order(
         &mut svg,
         &[
-            "Ask Assistant",
+            "Ask AI App",
             "Copy as PNG @2x",
             "Copy SVG Source",
             "Markup",

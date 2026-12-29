@@ -183,6 +183,15 @@ pub mod picture {
     #[derive(Debug, Clone)]
     pub struct Revision(Arc<std::sync::Mutex<prev_store::atomic::FileIdentity>>);
 
+    /// What stands at a photo's path now, against the file it was read from.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum OnDisk {
+        Same,
+        Changed,
+        /// Cove is reading or writing it, so nobody can tell yet.
+        Busy,
+    }
+
     impl Revision {
         pub fn new(identity: prev_store::atomic::FileIdentity) -> Self {
             Self(Arc::new(std::sync::Mutex::new(identity)))
@@ -192,10 +201,17 @@ pub mod picture {
             self.0.try_lock().ok().map(|identity| identity.clone())
         }
 
+        pub fn on_disk(&self, path: &Path) -> OnDisk {
+            match self.0.try_lock() {
+                Ok(identity) if identity.seems_at(path) => OnDisk::Same,
+                Err(std::sync::TryLockError::WouldBlock) => OnDisk::Busy,
+                _ => OnDisk::Changed,
+            }
+        }
+
+        /// A guard asks this. It must not go on before the file is known.
         pub fn matches(&self, path: &Path) -> bool {
-            self.0
-                .try_lock()
-                .is_ok_and(|identity| identity.seems_at(path))
+            self.on_disk(path) == OnDisk::Same
         }
 
         /// Read metadata only from the file the pixels came from, even

@@ -224,7 +224,7 @@ impl ImageWindow {
         edge: Option<(f32, f32)>,
         tabs: bool,
     ) -> Element<'_, Message> {
-        let bar = container(bar::responsive(move |size| {
+        let bar = container(ui::responsive(move |size| {
             self.toolbar_at(size.width, edge, tabs)
         }))
         .width(Fill)
@@ -356,16 +356,16 @@ impl ImageWindow {
         let name = bar::rename::anchor_popover(
             name,
             self.chrome.name.as_ref().map(|name| {
-                self.folder.menu(
+                let panel = ui::in_front(|| {
                     name.panel(
                         self.current_path(),
                         self.chrome.name_id.clone(),
                         Message::ImageNamed,
                         Message::ImageRename,
                         Message::RevealFile,
-                    ),
-                    Message::Side,
-                )
+                    )
+                });
+                self.folder.menu(panel, Message::Side)
             }),
             doc::HEIGHT,
             true,

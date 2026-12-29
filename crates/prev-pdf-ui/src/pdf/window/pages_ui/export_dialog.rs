@@ -1,4 +1,5 @@
 use super::{column, *};
+use crate::pdf::window::leaving::Leaving;
 
 impl ExportDialog {
     fn password_error(&self) -> Option<String> {
@@ -101,12 +102,38 @@ impl PdfWindow {
             return Task::none();
         };
         let target = prev_store::atomic::ExportTarget::capture(target);
-        if self.pending_note_colors > 0 {
-            self.pending_exports_after_note_colors
-                .push((export, target));
-            return self.commit_typing();
+        self.leave(Leaving::Export(Box::new(export), target))
+    }
+
+    /// Follows the pages chosen for an export to their new places. One with
+    /// none of them left is given up.
+    pub(in crate::pdf::window) fn renumber_exports(
+        &mut self,
+        new_of: &std::collections::HashMap<usize, usize>,
+    ) {
+        let shown = self.viewer().map(PdfViewer::target_pages);
+        let mut lost = false;
+        let mut follow = |export: &mut ExportDialog| {
+            export.pages.retain_mut(|page| {
+                let new = new_of.get(page);
+                *page = new.copied().unwrap_or_default();
+                new.is_some()
+            });
+            export.pages.sort_unstable();
+            if export.pages.is_empty() && !export.selected_only {
+                export.pages = shown.clone().unwrap_or_default();
+            }
+            lost |= export.pages.is_empty();
+            !export.pages.is_empty()
+        };
+        self.leaving.retain_mut(|way| match way {
+            Leaving::Export(export, _) => follow(export),
+            Leaving::Print | Leaving::Copy(..) => true,
+        });
+        self.export_dialog.take_if(|export| !follow(export));
+        if lost {
+            self.notice = Some(crate::fl!("pages-export-pages-gone"));
         }
-        self.run_export_with(export, target)
     }
 
     pub(in crate::pdf::window) fn run_export_with(
@@ -131,7 +158,7 @@ impl PdfWindow {
             return save;
         };
         let pages = if export.selected_only {
-            viewer.target_pages()
+            export.pages.clone()
         } else {
             (0..viewer.page_count()).collect()
         };
@@ -229,7 +256,7 @@ impl PdfWindow {
         let State::Ready(viewer) = &self.state else {
             return base;
         };
-        let selected = viewer.target_pages().len();
+        let selected = export.pages.len();
         let pages_label = crate::fl!("pages-export-selected-only", count = selected);
         let overlay = iced::widget::responsive(move |bounds| {
             let send = |message: ExportMessage| Message::Export(message);

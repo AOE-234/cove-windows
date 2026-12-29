@@ -6,7 +6,7 @@ impl PdfViewer {
         self.edits_shown.insert(page, order);
         self.edit
             .sent_marks
-            .retain(|(on, sent, _)| *on != page || *sent > order);
+            .retain(|sent| sent.page != page || sent.order > order);
     }
 
     /// Selects the mark an answered edit asks for, unless something else was
@@ -44,6 +44,7 @@ impl PdfViewer {
             self.ocr_pages.remove(&page);
             self.ocr_patches.remove(&page);
             self.ocr_attempted.remove(&page);
+            self.ocr_wordless.remove(&page);
             self.ocr_in_flight.remove(&page);
             self.ocr_manual_waiting.remove(&page);
         }
@@ -70,11 +71,28 @@ impl PdfViewer {
         page: usize,
         shown: &'a Annotation,
     ) -> &'a Annotation {
-        self.edit
-            .sent_marks
-            .iter()
-            .find(|(on, _, sent)| *on == page && sent.id == shown.id)
-            .map_or(shown, |(_, _, sent)| sent)
+        self.sent_mark(page, &shown.id)
+            .and_then(|sent| sent.mark.as_ref())
+            .unwrap_or(shown)
+    }
+
+    pub(in crate::pdf::viewer::editing) fn sent_mark(
+        &self,
+        page: usize,
+        id: &str,
+    ) -> Option<&SentMark> {
+        let mut sent = self.edit.sent_marks.iter();
+        sent.find(|sent| sent.page == page && sent.id == id)
+    }
+
+    /// The marks put on or changed on `page` that it does not show yet.
+    pub(in crate::pdf::viewer::editing) fn sent_on(
+        &self,
+        page: usize,
+    ) -> impl DoubleEndedIterator<Item = &Annotation> {
+        let sent = self.edit.sent_marks.iter();
+        sent.filter(move |sent| sent.page == page)
+            .filter_map(|sent| sent.mark.as_ref())
     }
 
     pub fn selected_annotation(&self) -> Option<(usize, &Annotation)> {

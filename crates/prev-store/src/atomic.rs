@@ -204,14 +204,6 @@ pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
     write_with(path, contents, None).map(|_| ())
 }
 
-/// As [`write`], but the new file is read back once it is written and
-/// synced, beside `path`, and must hold `contents` exactly before it
-/// replaces anything; otherwise it is removed and `path` is untouched.
-/// For exports, which may go over a file the reader chose to replace.
-pub fn write_checked(path: &Path, contents: &[u8]) -> io::Result<()> {
-    ExportTarget::capture(path.to_owned()).write(contents)
-}
-
 /// The name and revision agreed to at the picker. A lookup error never
 /// authorizes overwriting a file that happens to be there later.
 #[derive(Debug)]
@@ -347,6 +339,24 @@ pub fn take_back(path: &Path, written: &FileIdentity) -> io::Result<()> {
     prev_windows::files::remove_export(path, &written.facts())
 }
 
+/// Has the drive finish what was written. A drive that does not know how, as
+/// some on a network, says so with ERROR_INVALID_FUNCTION (1) or
+/// ERROR_NOT_SUPPORTED (50), and has done what it can; real trouble stays an
+/// error.
+pub(crate) fn flush(file: &fs::File) -> io::Result<()> {
+    #[cfg(not(test))]
+    let full = file.sync_all();
+    #[cfg(test)]
+    let full = match tests::FULL_FLUSH.get() {
+        0 => file.sync_all(),
+        refusal => Err(io::Error::from_raw_os_error(refusal)),
+    };
+    match full {
+        Err(error) if matches!(error.raw_os_error(), Some(1 | 50)) => Ok(()),
+        answer => answer,
+    }
+}
+
 type Validator<'a> = &'a dyn Fn(&[u8]) -> io::Result<()>;
 fn create_new(
     path: &Path,
@@ -359,7 +369,7 @@ fn create_new(
     let mut file = fs::File::create_new(&temp_path)?;
     let result = (|| {
         file.write_all(contents)?;
-        file.sync_all()?;
+        flush(&file)?;
         let identity = written(&file)?;
         drop(file);
         if let Some(validate) = validate {
@@ -412,7 +422,7 @@ fn write_stream(
             keep_created(&file, &existing)?;
             prev_windows::files::copy_streams(path, &temp_path)?;
         }
-        file.sync_all()?;
+        flush(&file)?;
         let identity = written(&file)?;
         drop(file);
         contents.rewind()?;

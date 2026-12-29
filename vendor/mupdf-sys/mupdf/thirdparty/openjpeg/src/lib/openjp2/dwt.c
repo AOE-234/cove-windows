@@ -2535,6 +2535,19 @@ static OPJ_BOOL opj_dwt_decode_partial_tile(
     return OPJ_TRUE;
 }
 
+
+/** Writes eight finished rows of n values, which are w apart */
+static void opj_v8dwt_store_rows(const opj_v8_t* OPJ_RESTRICT wavelet,
+                                 OPJ_UINT32 n, OPJ_FLOAT32* OPJ_RESTRICT a, OPJ_SIZE_T w)
+{
+    OPJ_UINT32 k = 0, i;
+    for (; k < n; k++) {
+        for (i = 0; i < NB_ELTS_V8; i++) {
+            a[k + i * w] = wavelet[k].f[i];
+        }
+    }
+}
+
 static void opj_v8dwt_interleave_h(opj_v8dwt_t* OPJ_RESTRICT dwt,
                                    OPJ_FLOAT32* OPJ_RESTRICT a,
                                    OPJ_UINT32 width,
@@ -2549,7 +2562,8 @@ static void opj_v8dwt_interleave_h(opj_v8dwt_t* OPJ_RESTRICT dwt,
         if (remaining_height >= NB_ELTS_V8 && ((OPJ_SIZE_T) a & 0x0f) == 0 &&
                 ((OPJ_SIZE_T) bi & 0x0f) == 0) {
             /* Fast code path */
-            for (i = x0; i < x1; ++i) {
+            i = x0;
+            for (; i < x1; ++i) {
                 OPJ_UINT32 j = i;
                 OPJ_FLOAT32* OPJ_RESTRICT dst = bi + i * 2 * NB_ELTS_V8;
                 dst[0] = a[j];
@@ -2815,24 +2829,10 @@ static void opj_dwt97_decode_h_func(void* user_data, opj_tls_t* tls)
 
     aj = job->aj;
     for (j = 0; j + NB_ELTS_V8 <= job->nb_rows; j += NB_ELTS_V8) {
-        OPJ_UINT32 k;
         opj_v8dwt_interleave_h(&job->h, aj, job->w, NB_ELTS_V8);
         opj_v8dwt_decode(&job->h);
 
-        /* To be adapted if NB_ELTS_V8 changes */
-        for (k = 0; k < job->rw; k++) {
-            aj[k      ] = job->h.wavelet[k].f[0];
-            aj[k + (OPJ_SIZE_T)w  ] = job->h.wavelet[k].f[1];
-            aj[k + (OPJ_SIZE_T)w * 2] = job->h.wavelet[k].f[2];
-            aj[k + (OPJ_SIZE_T)w * 3] = job->h.wavelet[k].f[3];
-        }
-        for (k = 0; k < job->rw; k++) {
-            aj[k + (OPJ_SIZE_T)w * 4] = job->h.wavelet[k].f[4];
-            aj[k + (OPJ_SIZE_T)w * 5] = job->h.wavelet[k].f[5];
-            aj[k + (OPJ_SIZE_T)w * 6] = job->h.wavelet[k].f[6];
-            aj[k + (OPJ_SIZE_T)w * 7] = job->h.wavelet[k].f[7];
-        }
-
+        opj_v8dwt_store_rows(job->h.wavelet, job->rw, aj, w);
         aj += w * NB_ELTS_V8;
     }
 
@@ -2945,24 +2945,10 @@ OPJ_BOOL opj_dwt_decode_tile_97(opj_thread_pool_t* tp,
 
         if (num_threads <= 1 || rh < 2 * NB_ELTS_V8) {
             for (j = 0; j + (NB_ELTS_V8 - 1) < rh; j += NB_ELTS_V8) {
-                OPJ_UINT32 k;
                 opj_v8dwt_interleave_h(&h, aj, w, NB_ELTS_V8);
                 opj_v8dwt_decode(&h);
 
-                /* To be adapted if NB_ELTS_V8 changes */
-                for (k = 0; k < rw; k++) {
-                    aj[k      ] = h.wavelet[k].f[0];
-                    aj[k + (OPJ_SIZE_T)w  ] = h.wavelet[k].f[1];
-                    aj[k + (OPJ_SIZE_T)w * 2] = h.wavelet[k].f[2];
-                    aj[k + (OPJ_SIZE_T)w * 3] = h.wavelet[k].f[3];
-                }
-                for (k = 0; k < rw; k++) {
-                    aj[k + (OPJ_SIZE_T)w * 4] = h.wavelet[k].f[4];
-                    aj[k + (OPJ_SIZE_T)w * 5] = h.wavelet[k].f[5];
-                    aj[k + (OPJ_SIZE_T)w * 6] = h.wavelet[k].f[6];
-                    aj[k + (OPJ_SIZE_T)w * 7] = h.wavelet[k].f[7];
-                }
-
+                opj_v8dwt_store_rows(h.wavelet, rw, aj, w);
                 aj += w * NB_ELTS_V8;
             }
         } else {

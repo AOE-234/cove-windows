@@ -424,3 +424,34 @@ fn default_paper_and_pdf_layout_survive_a_reload_and_older_files_keep_today() {
         assert!(!read.open_in_tabs);
     }
 }
+
+#[test]
+fn settings_that_were_read_stay_when_the_file_cannot_be_completed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Cove.toml");
+    let chosen = dir.path().join("my versions");
+    let text = format!("open-in-tabs = false\nversions = {chosen:?}\n");
+    std::fs::write(&path, &text).unwrap();
+    // Marked Read-only, no program may write over it.
+    let mut allowed = std::fs::metadata(&path).unwrap().permissions();
+    allowed.set_readonly(true);
+    std::fs::set_permissions(&path, allowed.clone()).unwrap();
+    let loaded = Settings::load_or_create(&path);
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "one attribute, for everyone"
+    )]
+    allowed.set_readonly(false);
+    std::fs::set_permissions(&path, allowed).unwrap();
+    let loaded = loaded.unwrap();
+    assert!(!loaded.open_in_tabs);
+    assert_eq!(loaded.locations().versions, chosen);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+
+    // A folder that cannot be made there: Cove starts with its defaults.
+    let nowhere = path.join("Cove.toml");
+    assert_eq!(
+        Settings::load_or_create(&nowhere).unwrap(),
+        Settings::default()
+    );
+}

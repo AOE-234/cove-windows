@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] পৃষ্ঠা পেস্ট করুন
    *[other] { $count }টি পৃষ্ঠা পেস্ট করুন
 }
-pages-crop = নির্বাচন অনুযায়ী ক্রপ করুন
 pages-select-all = সব পৃষ্ঠা নির্বাচন করুন
 pages-delete = { $count ->
     [one] পৃষ্ঠা মুছুন

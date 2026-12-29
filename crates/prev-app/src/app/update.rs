@@ -130,12 +130,15 @@ impl Prev {
         // Windows waiting to close, or prev to quit, look again now that
         // something may have been written.
         let sync = self.sync_duplicate_tabs();
-        let task = Task::batch([task, sync, self.settle_closing(confirm_system_quit)]);
+        let left = self.leave_once_arrived();
+        let task = Task::batch([task, sync, left, self.settle_closing(confirm_system_quit)]);
+        let task = Task::batch([task, self.open_held_probes()]);
         // Files waiting to go to the Recycle Bin, once their tabs have closed.
         let task = Task::batch([task, self.settle_trash()]);
         let task = Task::batch([task, self.settle_renames()]);
         let task = Task::batch([task, self.sync_folders()]);
         let task = self.wake_session_tabs(task);
+        self.close_paste_menus(true);
         for window in self
             .windows
             .values_mut()

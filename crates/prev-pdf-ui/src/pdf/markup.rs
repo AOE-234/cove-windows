@@ -244,9 +244,12 @@ pub fn clip_segment(rect: Rect, a: Point, b: Point) -> Option<(Point, Point)> {
     Some((at(enter), at(leave)))
 }
 
-/// Whether a sweep from `a` to `b` touches the annotation, including strokes
-/// the pointer jumped across between events. Thin strokes use their path
-/// rather than their box.
+/// Tests the whole sweep, including strokes the pointer jumped across
+/// between events. Thin strokes use their path rather than their box.
+pub fn eraser_hits(annotation: &Annotation, a: Point, b: Point, slop: f32) -> bool {
+    eraser_hits_in(annotation, frame(annotation), a, b, slop)
+}
+
 fn eraser_hits_in(annotation: &Annotation, bounds: Rect, a: Point, b: Point, slop: f32) -> bool {
     let reach = slop + annotation.style.line_width / 2.0;
     if !annotation.kind.is_editable() || clip_segment(expand(bounds, reach), a, b).is_none() {
@@ -882,10 +885,6 @@ mod tests {
 
     fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
         Rect::new(x0, y0, x1, y1)
-    }
-
-    fn eraser_hits(annotation: &Annotation, a: Point, b: Point, slop: f32) -> bool {
-        eraser_hits_in(annotation, frame(annotation), a, b, slop)
     }
 
     /// Drops points closer than `min_gap` to the previous one, as [`LiveStroke`]

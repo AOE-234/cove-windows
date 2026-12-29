@@ -41,6 +41,33 @@ impl PdfWindow {
         self.notes_current_at = Some(edits);
     }
 
+    /// Each card keeps naming its own note until the list is read again.
+    pub(in crate::pdf::window) fn renumber_notes(
+        &mut self,
+        new_of: &std::collections::HashMap<usize, usize>,
+    ) {
+        for (page, notes) in std::mem::take(&mut self.notes) {
+            match new_of.get(&page) {
+                Some(&page) => self.notes.push((page, notes)),
+                None => self.redaction_marks -= redactions(&notes),
+            }
+        }
+        self.notes.sort_unstable_by_key(|(page, _)| *page);
+        self.expanded_notes = std::mem::take(&mut self.expanded_notes)
+            .into_iter()
+            .filter_map(|(page, id)| Some((*new_of.get(&page)?, id)))
+            .collect();
+        self.note_color_strip = self
+            .note_color_strip
+            .take()
+            .and_then(|(page, id)| Some((*new_of.get(&page)?, id)));
+        self.note_custom_picker = self
+            .note_custom_picker
+            .take()
+            .and_then(|(page, id, state)| Some((*new_of.get(&page)?, id, state)));
+        self.results.note_heights.take();
+    }
+
     /// Patch a complete, consecutive snapshot. With a gap, a page command
     /// or a shared history, ask the worker for the complete list as usual.
     pub(in crate::pdf::window) fn notes_after_edit(

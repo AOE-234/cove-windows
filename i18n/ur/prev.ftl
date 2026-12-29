@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] صفحہ چسپاں کریں
    *[other] { $count } صفحات چسپاں کریں
 }
-pages-crop = انتخاب تک تراشیں
 pages-select-all = تمام صفحات منتخب کریں
 pages-delete = { $count ->
     [one] صفحہ حذف کریں

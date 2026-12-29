@@ -30,8 +30,7 @@ pub(crate) const IMAGE_TYPES: [(&str, ImageFormat); 3] = [
 pub(crate) const TEXT_TYPE: &str = "text/plain;charset=utf-8";
 
 pub fn decode(bytes: &[u8], format: ImageFormat) -> Option<Bitmap> {
-    let decoded = prev_image::decode::decode(bytes, format).ok()?;
-    let frame = decoded.frames.into_iter().next()?;
+    let frame = prev_image::decode::first_frame(bytes, format).ok()?;
     Some(Bitmap {
         width: frame.width,
         height: frame.height,
@@ -48,9 +47,10 @@ fn photo_file(path: &Path) -> Option<Bitmap> {
     decode(&std::fs::read(path).ok()?, format)
 }
 
-/// The pixels as a PNG.
-fn png_bytes(bitmap: &Bitmap) -> Result<Vec<u8>, String> {
-    let image = image::RgbaImage::from_raw(bitmap.width, bitmap.height, bitmap.pixels.clone())
+/// RGBA pixels as a PNG. A large photo takes seconds, so this belongs on a
+/// worker.
+pub fn png_bytes(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, String> {
+    let image = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(width, height, pixels)
         .ok_or_else(|| crate::fl!("app-copy-no-pixels"))?;
     let mut png = Vec::new();
     image
@@ -83,7 +83,7 @@ impl FigureData {
                 pixel[3] = 255;
             }
         }
-        let png = png_bytes(&bitmap)?.into();
+        let png = png_bytes(bitmap.width, bitmap.height, &bitmap.pixels)?.into();
         let expected = usize::try_from(bitmap.width)
             .ok()
             .and_then(|w| {
@@ -104,12 +104,11 @@ impl FigureData {
 
 mod system;
 
-pub(crate) use system::{bmp_file, dib};
 pub use system::{
-    can_paste_markup, copy_ask, copy_figure, copy_image, copy_image_file, mark_pages, read,
+    CopiedFiles, CopyTurn, can_paste_markup, copied_files, copy_ask, copy_figure, copy_image,
+    copy_png, mark_pages, read,
 };
+pub(crate) use system::{bmp_file, dib};
 
 #[cfg(any(test, feature = "test-support"))]
-pub use system::test_board;
-#[cfg(any(test, feature = "test-support"))]
-pub use system::test_copies;
+pub use system::{copy_test_files, test_board, test_copies};

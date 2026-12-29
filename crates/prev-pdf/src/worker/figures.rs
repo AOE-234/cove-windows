@@ -10,6 +10,31 @@ pub(super) struct Shared {
     pub saved: Arc<Mutex<Enhancements>>,
     pub revision: Arc<AtomicU64>,
     pub access: Arc<OnceLock<(bool, bool)>>,
+    pub filed: Arc<AtomicU64>,
+}
+
+impl DocumentHandle {
+    /// Whether the last save wrote the change the document thread numbered
+    /// `revision`. The answer to a save can be heard before the change's own.
+    pub fn file_holds(&self, revision: u64) -> bool {
+        revision <= self.figures.filed.load(Ordering::Acquire)
+    }
+}
+
+impl DocumentThread {
+    pub(super) fn changed(&mut self) -> u64 {
+        self.revision += 1;
+        self.revision
+    }
+
+    pub(super) fn edited(&self) -> bool {
+        self.revision > self.figures.shared.filed.load(Ordering::Acquire)
+    }
+
+    pub(super) fn filed(&self) {
+        let filed = &self.figures.shared.filed;
+        filed.store(self.revision, Ordering::Release);
+    }
 }
 
 #[derive(Default)]

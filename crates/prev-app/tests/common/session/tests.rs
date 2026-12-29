@@ -699,6 +699,36 @@ fn session_lifecycle_corrupt_store_rapid_quit_fullscreen_and_pair_wake() {
 
 #[cfg(feature = "public-updates")]
 #[test]
+fn a_restart_reopens_files_whose_recents_were_cleared_and_an_ordinary_quit_does_not() {
+    use prev::app::updates::Event;
+    for restart in [true, false] {
+        let (dir, mut d, first, files) = three_tabs();
+        let store = enable(&mut d, dir.path());
+        let other = dir.path().join("second window.pdf");
+        fs::write(&other, form_pdf()).unwrap();
+        d.open(&other);
+        d.send(Message::External(External::RecentsCleared));
+        if !restart {
+            quit(&mut d, first);
+            assert!(!fs::read_to_string(&store).unwrap().contains(".pdf"));
+            continue;
+        }
+        d.prev.updates.fixture(dir.path());
+        d.send(Message::Updates(Event::Act));
+        assert!(d.run_until(LIMIT, |d| d.exited));
+        let plan = fs::read_to_string(d.prev.updates.restart_path().unwrap()).unwrap();
+        for file in files.iter().chain([&other]) {
+            assert!(
+                plan.contains(file.file_name().unwrap().to_str().unwrap()),
+                "{file:?} is not in {plan}"
+            );
+        }
+        assert!(!fs::read_to_string(&store).unwrap().contains(".pdf"));
+    }
+}
+
+#[cfg(feature = "public-updates")]
+#[test]
 fn update_311_two_windows_one_time_restore_with_history_off_and_explorer_open() {
     use prev::app::updates::Event;
     let (dir, mut d, first, files) = three_tabs();

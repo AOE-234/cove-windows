@@ -2,6 +2,8 @@
 use super::*;
 use iced::widget::column;
 
+mod size_field;
+
 impl MarkdownWindow {
     pub(crate) fn toolbar(&self, width: f32, tabs: bool) -> Element<'_, Message> {
         let has_headings = self.headings().next().is_some();
@@ -320,7 +322,7 @@ impl MarkdownWindow {
         controls = controls.push(doc::tool(
             Glyph::Edit,
             crate::shortcuts::hint(crate::fl!("markdown-edit"), Action::EditMarkdown),
-            Some(Message::ToggleEdit),
+            self.error.is_none().then_some(Message::ToggleEdit),
             self.edit.active,
             doc::PITCH,
         ));
@@ -533,20 +535,7 @@ impl MarkdownWindow {
         };
         let size = if menu { 13. } else { 12.5 };
         let edit: Element<'_, Message> = if let Some(draft) = &self.chrome.font_draft {
-            text_input("", draft)
-                .id(self.chrome.font_id.clone())
-                .width(22)
-                .align_x(Center)
-                .size(size)
-                .font(digit_font)
-                .padding(0)
-                .on_input(Message::TextSizeInput)
-                .on_submit(Message::TextSizeCommit)
-                .style(|t, status| text_input::Style {
-                    selection: bar::selection_fill(t),
-                    ..bar::search_input_style(t, status)
-                })
-                .into()
+            self.size_field(draft, size, digit_font)
         } else {
             button(
                 text(self.pointed_layout().0.to_string())

@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Colar página
    *[other] Colar { $count } páginas
 }
-pages-crop = Recortar à seleção
 pages-select-all = Selecionar todas as páginas
 pages-delete = { $count ->
     [one] Eliminar página

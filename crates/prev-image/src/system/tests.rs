@@ -65,6 +65,22 @@ fn a_turned_heic_opens_upright() {
 }
 
 #[test]
+fn a_heic_that_states_a_huge_size_gives_no_small_copy() {
+    let mut bytes = encode_heic(&whole(photo(64, 64)), None).unwrap();
+    assert!(copy(&bytes, |_| 32).is_some());
+    let sizes: Vec<_> = (0..bytes.len() - 16)
+        .filter(|at| bytes[*at..].starts_with(b"ispe"))
+        .collect();
+    assert!(!sizes.is_empty());
+    for at in sizes {
+        for side in [at + 8, at + 12] {
+            bytes[side..side + 4].copy_from_slice(&20_000u32.to_be_bytes());
+        }
+    }
+    assert!(copy(&bytes, |_| 32).is_none());
+}
+
+#[test]
 fn turned_photos_come_out_the_same_way_up() {
     let photo = photo(800, 600);
     for orientation in [1, 3, 6, 8] {

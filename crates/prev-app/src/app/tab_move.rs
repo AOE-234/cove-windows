@@ -79,17 +79,18 @@ impl Prev {
             if self.locate(doc).is_none_or(|(owner, _)| owner != id) || self.window_busy(id) {
                 return Task::none();
             }
-            if let Some(hold) = indicated {
-                let edge = self.own_split_edge(id, doc, to);
-                if let Some(edge) = edge
-                    && hold.ready(Some(edge), Some(doc), paired::edge_now())
-                {
-                    return self.split_carried_tab(id, doc, edge);
-                }
-            } else if let Some(ticket) = vacant {
+            if let Some(ticket) = vacant {
                 return self.fill_pane(ticket, doc);
             }
-            return Task::none();
+            return match self.own_split_edge(id, doc, to) {
+                Some(edge)
+                    if indicated
+                        .is_some_and(|h| h.ready(Some(edge), Some(doc), paired::edge_now())) =>
+                {
+                    self.split_carried_tab(id, doc, edge)
+                }
+                _ => Task::none(),
+            };
         }
         // Let go on a card another PDF window shows for it: it
         // does what the card says.
@@ -412,6 +413,9 @@ impl Prev {
         let mut tasks = Vec::new();
         let shown = self.active(target);
         for source in windows.into_iter().filter(|&id| id != target) {
+            if self.combine_list_on(source) {
+                continue;
+            }
             let docs: Vec<_> = self.windows[&source]
                 .tabs
                 .iter()
@@ -601,10 +605,7 @@ impl Prev {
         match destination {
             Destination::Companion(target) => {
                 let window = self.windows.get_mut(&target).unwrap();
-                tab.set_fullscreen(window.fullscreen);
-                tab.set_pointer_inside(window.pointer_inside);
-                tab.set_modifiers(window.modifiers);
-                tab.set_pdf_active(true);
+                tab.enter(window.fullscreen, window.pointer_inside, window.modifiers);
                 window.tabs.push(tab);
                 if window.tabs.len() == 2 {
                     window.strip.reveal();
@@ -628,10 +629,7 @@ impl Prev {
                 }
                 let one = window.tabs.len() == 1;
                 let at = at.unwrap_or(window.tabs.len()).min(window.tabs.len());
-                tab.set_fullscreen(window.fullscreen);
-                tab.set_pointer_inside(window.pointer_inside);
-                tab.set_modifiers(window.modifiers);
-                tab.set_pdf_active(true);
+                tab.enter(window.fullscreen, window.pointer_inside, window.modifiers);
                 window.tabs.insert(at, tab);
                 window.active = at;
                 if one {
@@ -646,10 +644,7 @@ impl Prev {
                 }
             }
             Destination::NewWindow(corner) => {
-                tab.set_fullscreen(false);
-                tab.set_pointer_inside(true);
-                tab.set_modifiers(Modifiers::empty());
-                tab.set_pdf_active(true);
+                tab.enter(false, true, Modifiers::empty());
                 let (_, min_size) = window_sizes(&tab.content, self.recent().len());
                 let mut window = Window::new(tab, size);
                 window.position = corner;

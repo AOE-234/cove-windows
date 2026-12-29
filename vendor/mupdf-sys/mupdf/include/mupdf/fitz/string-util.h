@@ -308,7 +308,6 @@ char *fz_utf8_from_wchar(fz_context *ctx, const wchar_t *s);
 */
 wchar_t *fz_wchar_from_utf8(fz_context *ctx, const char *path);
 
-
 /**
 	Locale-independent decimal to binary conversion. On overflow
 	return (-)INFINITY and set errno to ERANGE. On underflow return

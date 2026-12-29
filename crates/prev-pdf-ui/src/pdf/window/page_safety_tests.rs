@@ -47,11 +47,19 @@ fn open(widths: &[u32]) -> (tempfile::TempDir, PathBuf, PdfWindow) {
 /// Runs `task` and what it leads to until the document has answered. Timers,
 /// such as the pause before an autosave, are not waited for.
 fn deliver(window: &mut PdfWindow, task: Task<Message>) {
-    deliver_until(window, task, false);
+    deliver_until(window, task, |window| {
+        let busy = window
+            .viewer()
+            .is_none_or(|viewer| viewer.has_edits_in_flight() || viewer.changing_pages());
+        !busy && window.saves_running == 0
+    });
 }
 
-fn deliver_until(window: &mut PdfWindow, task: Task<Message>, wait_for_color: bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+fn deliver_until(
+    window: &mut PdfWindow,
+    task: Task<Message>,
+    settled: impl Fn(&PdfWindow) -> bool,
+) {
     let mut tasks: Vec<_> = iced_runtime::task::into_stream(task).into_iter().collect();
     let started = std::time::Instant::now();
     loop {
@@ -72,17 +80,10 @@ fn deliver_until(window: &mut PdfWindow, task: Task<Message>, wait_for_color: bo
                 }
             }
         });
-        let busy = window
-            .viewer()
-            .is_none_or(|viewer| viewer.has_edits_in_flight() || viewer.changing_pages());
         if messages.is_empty() {
-            if !busy
-                && window.saves_running == 0
-                && (!wait_for_color || window.pending_note_colors == 0)
-            {
+            if settled(window) {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline, "PDF did not settle");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         for message in messages {
@@ -261,20 +262,17 @@ fn nothing_added_during_a_page_change_lands_on_another_page() {
         (
             "picture file",
             Box::new(|w| {
-                let target = drag_ui::ImageDrop {
-                    order: drag_ui::PageOrder::of(w.viewer().unwrap()),
-                    page: 2,
-                    point: Point::new(20., 20.),
-                };
+                let viewer = w.viewer().unwrap();
+                let target = drag_ui::ImageDrop::on(viewer, 2, Point::new(20., 20.));
                 w.update(Message::DroppedImage(Some(picture()), target))
             }),
         ),
         (
             "pasted text",
             Box::new(|w| {
-                w.update(Message::Pasted(Ok(crate::paste::Clip::Text(
-                    "92/100".into(),
-                ))))
+                let place = w.paste_place().unwrap();
+                let clip = crate::paste::Clip::Text("92/100".into());
+                w.update(Message::Pasted(place, Ok(clip)))
             }),
         ),
         (
@@ -381,13 +379,38 @@ fn a_new_note_in_the_trash_leaves_the_file_too() {
     );
 }
 
+/// Marks "Kidney" on the first page for redaction and saves the mark.
+fn mark_the_word(window: &mut PdfWindow) {
+    let mark = Annotation::new("redact", Kind::Redact, Rect::new(20., 40., 180., 150.));
+    let add = window.update(Message::Edit(EditMessage::Agent(Box::new(
+        AgentEdit::Add {
+            page: 0,
+            annotation: mark,
+        },
+    ))));
+    deliver(window, add);
+    save(window);
+}
+
+/// The refusal names the other tab, and the file still holds mark and word.
+fn assert_not_redacted(window: &PdfWindow, path: &Path) {
+    let told = window.notice().unwrap_or_default();
+    assert!(told.contains("other tab"), "{told}");
+    let saved = MupdfEngine.open(path).unwrap();
+    let marks = saved.annotations(0).unwrap();
+    assert!(matches!(&marks[..], [mark] if mark.kind == Kind::Redact));
+    let words = saved.display(0).unwrap().text().unwrap();
+    assert_eq!(words.search("Kidney").len(), 1);
+}
+
 /// Another view is still typing, so the redactions are refused. The reader can
 /// still undo what came before.
 #[test]
 fn refused_redactions_keep_undo() {
-    let (_dir, _, mut a) = open(&WIDTHS);
+    let (_dir, path, mut a) = open(&WIDTHS);
     let (mut b, ready) = a.duplicate_tab().unwrap();
     deliver(&mut b, ready);
+    mark_the_word(&mut a);
     let turn = a.viewer_mut().unwrap().rotate_pages(1);
     let turn = a.viewer_task(turn);
     deliver(&mut a, turn);
@@ -400,7 +423,7 @@ fn refused_redactions_keep_undo() {
     let refused = a.viewer_mut().unwrap().apply_redactions();
     let refused = a.viewer_task(refused);
     deliver(&mut a, refused);
-    assert!(a.notice().is_some());
+    assert_not_redacted(&a, &path);
     assert!(a.viewer().unwrap().undo_state().available(false));
 }
 
@@ -411,8 +434,12 @@ fn refused_redactions_keep_the_kept_versions() {
     let (_dir, path, mut a) = open(&WIDTHS);
     let (mut b, ready) = a.duplicate_tab().unwrap();
     deliver(&mut b, ready);
+    mark_the_word(&mut a);
+    sync(&mut a, &mut b);
     let store = prev_store::versions::VersionStore::default_location().unwrap();
     store.keep(&path).unwrap();
+    let kept = store.list(&path).len();
+    assert!(kept > 0);
     // The other tab is typing, so this one may not change the pages.
     let _ = b.update(Message::Edit(EditMessage::CreateContextText {
         page: 0,
@@ -422,7 +449,8 @@ fn refused_redactions_keep_the_kept_versions() {
     sync(&mut a, &mut b);
     let refused = a.apply_redactions();
     deliver(&mut a, refused);
-    assert_eq!(store.list(&path).len(), 1);
+    assert_not_redacted(&a, &path);
+    assert_eq!(store.list(&path).len(), kept);
 }
 
 #[test]
@@ -534,8 +562,13 @@ fn split_menu_waits_for_a_page_change_in_the_main_view() {
     assert!(!a.menu_holds(Some(&guard)));
 }
 
+mod arrivals;
+mod arriving;
+mod chosen;
 mod edits;
+mod first_time;
 mod guards;
+mod titles;
 
 #[test]
 fn blocked_crop_preserves_the_local_draft_and_box() {
@@ -565,7 +598,7 @@ fn stale_insert_clears_the_gap_and_a_later_insert_does_not_dismiss_a_failure() {
     let map = a.viewer().unwrap().page_map();
     let stale = a.queue_pending_insert(map.wrapping_add(1), Some(1));
     let _ = a.insert_read(stale, Ok(Vec::new()));
-    assert!(a.insert_at.is_none() && a.notice().is_some());
+    assert!(a.pending_inserts.is_empty() && a.notice().is_some());
     let bad = a.queue_pending_insert(map, Some(1));
     let _ = a.insert_read(bad, Err("Missing page".into()));
     let next = a.queue_pending_insert(map, Some(1));

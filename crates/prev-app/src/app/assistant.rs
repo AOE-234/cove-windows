@@ -218,10 +218,24 @@ impl Prev {
         let Some(path) = &self.models_path else {
             return;
         };
+        self.models_stamp = prev::ui::assistant::stamp(path);
         match prev::ui::assistant::load(path) {
             Ok(models) => self.assistant_models = models,
             Err(error) => self.settings_error = Some(error),
         }
+    }
+
+    /// Reads the models again when another app has changed them.
+    pub(super) fn look_for_models(&mut self) -> Task<Message> {
+        let Some(path) = &self.models_path else {
+            return Task::none();
+        };
+        let now = prev::ui::assistant::stamp(path);
+        if now == self.models_stamp {
+            return Task::none();
+        }
+        self.models_stamp = now;
+        Task::done(Message::Models(prev::ui::assistant::load(path)))
     }
 
     pub(super) fn models_loaded(&mut self, models: Result<Vec<AssistantModel>, String>) {

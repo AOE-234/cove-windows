@@ -55,6 +55,35 @@ fn filename_key(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Whether `path` is a link, or a file with more than one, or cannot say.
+fn may_have_another_name(path: &Path) -> bool {
+    !prev_windows::files::at(path).is_ok_and(|(facts, seen)| facts.links == 1 && !seen.is_symlink())
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOOKED_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether another path leads to the file at `opened`. Its number tells
+/// another name for it. A link has none of its own to ask, and a drive that
+/// does not number its files would read each one to answer: there, only the
+/// place itself counts.
+fn same_file(opened: &Path) -> impl Fn(&Path) -> bool {
+    let place = |path: &Path| std::fs::canonicalize(path).ok();
+    let identity = |path: &Path| prev_store::atomic::FileIdentity::of_path(path).ok();
+    let opened_identity = identity(opened).filter(|identity| identity.dev != 0);
+    let opened_place = place(opened);
+    move |path| {
+        #[cfg(test)]
+        LOOKED_UP.set(LOOKED_UP.get() + 1);
+        match &opened_identity {
+            Some(opened) => identity(path).is_some_and(|found| opened.same_file(&found)),
+            None => opened_place.is_some() && place(path) == opened_place,
+        }
+    }
+}
+
 /// Lists immediate non-hidden image files in `opened_path`'s parent directory
 /// in File Explorer name order, always keeping `opened_path` in its sorted position.
 /// Returns `None` if the directory cannot be read, exceeds
@@ -65,18 +94,8 @@ pub fn discover_siblings(
 ) -> Option<Vec<(PathBuf, Source)>> {
     let dir = opened_path.parent()?;
     let read_dir = std::fs::read_dir(dir).ok()?;
-    // Its number tells another name for the opened file. A link has none of
-    // its own to ask, and a drive that does not number its files would read
-    // each one to answer: there, only the place itself counts.
-    let identity = |path: &Path| prev_store::atomic::FileIdentity::of_path(path).ok();
-    let opened_identity = identity(opened_path).filter(|identity| identity.dev != 0);
-    let opened_canonical = std::fs::canonicalize(opened_path).ok();
-    let same_file = |path: &Path| match &opened_identity {
-        Some(opened) => identity(path).is_some_and(|found| opened.same_file(&found)),
-        None => opened_canonical.is_some() && std::fs::canonicalize(path).ok() == opened_canonical,
-    };
-    let mut entries = vec![(opened_path.to_path_buf(), opened_source)];
-    let mut listed = false;
+    let mut listed = Vec::new();
+    let mut found_opened = false;
 
     for (seen, entry) in read_dir.enumerate() {
         if seen >= MAX_FOLDER_ENTRIES {
@@ -86,27 +105,29 @@ pub fn discover_siblings(
             continue;
         };
         let path = entry.path();
-        let Some(source) = image_source_by_extension(&path) else {
-            continue;
-        };
         if path == opened_path {
-            listed = true;
+            found_opened = true;
             continue;
         }
-        // Only regular files: skip directories and unrequested links.
-        if !entry.file_type().is_ok_and(|kind| kind.is_file()) || is_hidden(&entry) {
-            continue;
-        }
-        entries.push((path, source));
-    }
-    // Asking whether another name is the opened file opens each file, which
-    // takes long in a big folder on a server. A file listed under the very
-    // name it was opened by, and with no second one, needs no asking.
-    let one_name = prev_windows::files::at(opened_path).is_ok_and(|(facts, _)| facts.links == 1);
-    if !(listed && one_name) {
-        entries.retain(|(path, _)| path == opened_path || !same_file(path));
+        // Skip folders, links and other files without a disk read.
+        let source = image_source_by_extension(&path)
+            .filter(|_| entry.file_type().is_ok_and(|kind| kind.is_file()));
+        listed.extend(source.map(|source| (entry, path, source)));
     }
 
+    // Only a photo with a second name can be listed as another one. Asking
+    // about every file opens it, which takes long in a big folder on a server.
+    if !found_opened || may_have_another_name(opened_path) {
+        let same = same_file(opened_path);
+        listed.retain(|(_, path, _)| !same(path));
+    }
+    let mut entries = vec![(opened_path.to_path_buf(), opened_source)];
+    entries.extend(
+        listed
+            .into_iter()
+            .filter(|(entry, ..)| !is_hidden(entry))
+            .map(|(_, path, source)| (path, source)),
+    );
     if entries.len() <= 1 {
         return None;
     }
@@ -158,6 +179,54 @@ mod tests {
         assert_eq!(ordered, vec!["IMG_1.png", "IMG_2.jpg", "IMG_10.jpg"]);
     }
 
+    fn names_beside(opened: &Path) -> Vec<String> {
+        discover_siblings(opened, Source::Raster(ImageFormat::Jpeg))
+            .unwrap()
+            .iter()
+            .map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_folder_is_listed_without_looking_every_photo_up() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 1..=9 {
+            std::fs::write(dir.path().join(format!("IMG_{n}.jpg")), b"stub").unwrap();
+        }
+        let hidden = dir.path().join("IMG_4.jpg");
+        let marked = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(&hidden)
+            .status();
+        assert!(marked.unwrap().success());
+        LOOKED_UP.set(0);
+        for n in [1, 9] {
+            let names = names_beside(&dir.path().join(format!("IMG_{n}.jpg")));
+            assert_eq!(names.len(), 8);
+            assert!(!names.contains(&"IMG_4.jpg".to_owned()));
+        }
+        assert_eq!(LOOKED_UP.get(), 0);
+    }
+
+    #[test]
+    fn a_photo_with_a_second_name_is_listed_once_under_the_name_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for name in ["IMG_1.jpg", "IMG_2.jpg", "IMG_10.jpg"] {
+            std::fs::write(at(name), b"stub").unwrap();
+        }
+        std::fs::hard_link(at("IMG_2.jpg"), at("IMG_3.jpg")).unwrap();
+        std::os::windows::fs::symlink_file(at("IMG_1.jpg"), at("link.jpg")).unwrap();
+        assert_eq!(
+            names_beside(&at("IMG_2.jpg")),
+            ["IMG_1.jpg", "IMG_2.jpg", "IMG_10.jpg"]
+        );
+        assert_eq!(
+            names_beside(&at("link.jpg")),
+            ["IMG_2.jpg", "IMG_3.jpg", "IMG_10.jpg", "link.jpg"]
+        );
+    }
+
     #[test]
     fn single_image_folder_returns_none() {
         let dir = tempfile::tempdir().unwrap();
@@ -200,6 +269,31 @@ mod tests {
         let discover = window.discover_folder();
         drain_window(&mut window, iced::Task::batch([open_task, discover]));
         window
+    }
+
+    #[test]
+    fn a_photo_renamed_while_its_folder_is_read_can_still_browse_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for name in ["IMG_1.png", "IMG_2.png"] {
+            write_png(&at(name), 8, 6, [40, 200, 40, 255]);
+        }
+        let mut window = open_folder(&at("IMG_2.png"));
+        window.items.truncate(1);
+        let earlier = discover_siblings(&at("IMG_2.png"), Source::Raster(ImageFormat::Png));
+        std::fs::rename(at("IMG_2.png"), at("Best.png")).unwrap();
+        window.items[0].path = at("Best.png");
+        window.order = vec![0];
+        window.folder_browsing = false;
+        let again = window.update(super::super::Message::FolderDiscovered(
+            window.folder_discovery,
+            earlier,
+        ));
+        assert!(!window.folder_browsing());
+        drain_window(&mut window, again);
+        assert!(window.folder_browsing());
+        assert_eq!(window.items.len(), 2);
+        assert_eq!(window.current_path(), at("Best.png"));
     }
 
     #[test]

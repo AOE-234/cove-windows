@@ -67,7 +67,6 @@ fn only_a_newer_cove_signed_by_us_and_whole_is_offered() {
         ("tag", serde_json::json!("v0.15.1")),
         ("file", serde_json::json!("../Cove.exe")),
         ("channel", serde_json::json!("beta")),
-        ("expires", serde_json::json!(now() - 1)),
         ("minimum", serde_json::json!(999_999)),
         // A newer version whose build number goes back is a mix-up.
         ("build", serde_json::json!("14.1")),
@@ -81,7 +80,15 @@ fn only_a_newer_cove_signed_by_us_and_whole_is_offered() {
             "{name}"
         );
     }
-    let mut same = good.clone();
+    // A list nobody renewed offers nothing. It is no failure for a Cove that
+    // is as new as it says.
+    let mut late = good.clone();
+    late["expires"] = (now() - 1).into();
+    assert_eq!(
+        offered(root.path(), &late, 1, new),
+        Err(Failure::Unavailable)
+    );
+    let mut same = late;
     for (name, value) in [
         ("version", "0.14.9"),
         ("build", "14.30"),
@@ -96,6 +103,35 @@ fn only_a_newer_cove_signed_by_us_and_whole_is_offered() {
         offered(root.path(), &good, 1, new),
         Err(Failure::Unavailable)
     );
+}
+
+#[test]
+fn stages_that_nothing_needs_are_cleared() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, holds) in [
+        ("stage-old", CANDIDATE),
+        ("stage-offer", CANDIDATE),
+        ("stage-windows", "relaunch.toml"),
+        ("stage-tried", "relaunch-tried.toml"),
+        ("another", CANDIDATE),
+    ] {
+        std::fs::create_dir(root.path().join(name)).unwrap();
+        std::fs::write(root.path().join(name).join(holds), b"kept").unwrap();
+    }
+    let there = || {
+        let mut names: Vec<_> = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    tidy(root.path(), Some(&root.path().join("stage-offer")));
+    let left = ["another", "stage-offer", "stage-tried", "stage-windows"];
+    assert_eq!(there(), left);
+    assert!(root.path().join("stage-offer").join(CANDIDATE).exists());
+    tidy(root.path(), None);
+    assert_eq!(there(), ["another", "stage-tried", "stage-windows"]);
 }
 
 #[test]

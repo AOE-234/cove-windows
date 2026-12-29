@@ -120,6 +120,8 @@ pub(super) fn highlight_selection(
 
 pub struct State {
     pub font_draft: Option<String>,
+    /// The size the box showed, when it is for the note beside this one.
+    pub(super) font_beside: Option<u8>,
     font_id: Id,
     pub search: bool,
     /// Whether the search field has keyboard focus; only then does its
@@ -164,6 +166,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             font_draft: None,
+            font_beside: None,
             font_id: Id::unique(),
             search: false,
             search_focused: false,
@@ -536,6 +539,7 @@ impl MarkdownWindow {
                     let _ = self.reading.update(Control::Show(Group::Layout));
                 }
                 self.chrome.font_draft = Some(self.pointed_layout().0.to_string());
+                self.chrome.font_beside = self.peer_zoom.get().and_then(|peer| peer.text_size);
                 let id = self.chrome.font_id.clone();
                 Task::batch([operation::focus(id.clone()), operation::select_all(id)])
             }
@@ -545,9 +549,10 @@ impl MarkdownWindow {
                 }
                 Task::none()
             }
-            Message::TextSizeCommit => self.set_font(self.chrome.valid_size(self.font_size)),
+            Message::TextSizeCommit => self.commit_text_size(),
             Message::TextSizeCancel => {
                 self.chrome.font_draft = None;
+                self.chrome.font_beside = None;
                 unfocus()
             }
             Message::More(open) => {
@@ -885,7 +890,10 @@ impl MarkdownWindow {
                     Err(error) => self.notice = Some(error),
                 }
             }
-            Message::Renamed(from, RenameMove::Moved { path, .. }) => {
+            Message::Renamed(from, RenameMove::Moved { path, .. }, problem) => {
+                if problem.is_some() {
+                    self.notice = problem;
+                }
                 for stop in self.back.iter_mut().chain(&mut self.forward) {
                     if stop.path == from {
                         stop.path.clone_from(&path);
@@ -898,14 +906,11 @@ impl MarkdownWindow {
                 }
                 self.watching.store(false, Ordering::Relaxed);
                 self.watching = Arc::new(AtomicBool::new(true));
-                self.path = path.clone();
+                self.path = path;
                 self.chrome.name = None;
-                if let Some(problem) = super::revert::follow_rename(&from, &path) {
-                    self.notice = Some(problem);
-                }
                 return self.watch_changes();
             }
-            Message::Renamed(from, failed) => {
+            Message::Renamed(from, failed, _) => {
                 if self.path != from {
                     return Task::none();
                 }

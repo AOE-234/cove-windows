@@ -51,8 +51,9 @@ pub const SUPPORT: &str = r"AppData\Local";
 /// turn on. A test build keeps settings, version history, signatures,
 /// bookmarks, recents and caches in a folder of its own under the temporary
 /// folder, so no test can read or change the person's real ones, whether or
-/// not the test remembered to point the stores elsewhere. App builds
-/// (`cargo build`) never turn the feature on.
+/// not the test remembered to point the stores elsewhere. A build of the app
+/// alone never turns the feature on; `cargo build` with `--tests` or
+/// `--all-targets` does.
 pub const ISOLATED_FOR_TESTS: bool = cfg!(any(test, feature = "isolated-test-folders"));
 
 /// What a test build's own folder is called, before its process number.

@@ -1,4 +1,7 @@
+mod drawing;
 mod jumps;
+mod sharpening;
+mod two_pages;
 
 use super::*;
 use iced::futures::{StreamExt, executor::block_on};
@@ -718,10 +721,9 @@ fn real_worker_queue_ordering_and_ahead_memory_cap() {
     let tile_i = at((key.page, key.x, key.y)).unwrap();
     assert!(tile_i < log.iter().position(|r| r.0 == 99).unwrap());
     let text_i = log.iter().position(|r| r.0 == 98).unwrap();
+    assert!(!still_ahead.is_empty());
     for a in still_ahead {
-        if let Some(pos) = at((a.page, a.x, a.y)) {
-            assert!(pos > text_i);
-        }
+        assert!(at((a.page, a.x, a.y)).expect("drawn") > text_i);
     }
 
     // 2. Previews promote in visibility order; a page's preview is drawn before its tiles.

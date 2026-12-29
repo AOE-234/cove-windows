@@ -3,8 +3,7 @@ use prev_pdf::annotation::{Annotation, Kind, StampContent};
 use prev_pdf::geometry::{PixelRect, Rect};
 use prev_pdf::worker::Edit;
 
-/// A red stamp on the first page, saved in the document, and its picture.
-fn stamped(w: &mut PdfWindow) -> (Bitmap, Box<SidebarStamp>) {
+fn picture_mark(w: &mut PdfWindow) -> (Bitmap, Box<SidebarStamp>) {
     let pixels = Bitmap {
         width: 2,
         height: 2,
@@ -45,7 +44,7 @@ fn pages_waiting_behind_a_moved_stamp_still_go_in() {
     let (dir, mut w) = open_form(0);
     let dropped = dir.path().join("dropped.pdf");
     make_sized_pdf(&dropped, &[(300., 300.)]);
-    let (pixels, source) = stamped(&mut w);
+    let (pixels, source) = picture_mark(&mut w);
     let read = w.insert_files_at(vec![dropped], Some(3));
     let read = test_output(read);
     let prepared = w.annotation_rendered(Ok(pixels), 0, source, true);
@@ -64,7 +63,7 @@ fn sidebar_move_keeps_the_stamp_until_its_page_arrives() {
     crate::pdf::window::save_tests::isolate_stores();
     for success in [false, true] {
         let (_dir, mut w) = open_form(0);
-        let (pixels, source) = stamped(&mut w);
+        let (pixels, source) = picture_mark(&mut w);
         let prepared = w.annotation_rendered(Ok(pixels), 0, source, true);
         let Message::InsertRead(id, result) = test_output(prepared) else {
             panic!("no insertion")
@@ -116,4 +115,24 @@ fn sidebar_move_keeps_the_stamp_until_its_page_arrives() {
             );
         }
     }
+}
+
+#[test]
+fn a_picture_moved_to_the_pages_leaves_a_waiting_file_in_line() {
+    crate::pdf::window::save_tests::isolate_stores();
+    let (_dir, mut w) = open_form(0);
+    let file = std::fs::read(w.path()).unwrap();
+    let (pixels, source) = picture_mark(&mut w);
+    let prepared = w.annotation_rendered(Ok(pixels), 0, source, true);
+    let map = w.viewer().unwrap().page_map();
+    let waiting = w.queue_pending_insert(map, Some(SOURCE_PAGES));
+    let picture = w.update(test_output(prepared));
+    let queued = w.insert_read(waiting, Ok(vec![file]));
+    assert!(iced_runtime::task::into_stream(queued).is_none());
+    drain_tasks(&mut w, picture);
+    assert_eq!(w.notice(), None);
+    let viewer = w.viewer().unwrap();
+    assert_eq!(viewer.page_count(), 1 + 2 * SOURCE_PAGES);
+    let marks = flatten(block_on(viewer.handle.markup(1))).unwrap();
+    assert!(marks.annotations.iter().all(|mark| mark.id != "stamp"));
 }

@@ -122,12 +122,15 @@ impl Manifest {
 
     fn validate(&self) -> Result<()> {
         numbers::<3>(&self.version)?;
+        // The date guards an offer, and a list nobody renewed is no attack.
+        if self.expires <= now() {
+            return Err(Failure::Unavailable);
+        }
         require(
             self.channel == "stable"
                 && self.arch == "x64"
                 && self.tag == format!("v{}", self.version)
                 && self.file == format!("Cove-{}-x64.Setup.exe", self.version)
-                && self.expires > now()
                 && (1..=MOST).contains(&self.length)
                 && system::windows_build() >= self.minimum,
         )
@@ -227,11 +230,14 @@ fn keys(text: &str) -> Result<Vec<[u8; 32]>> {
 }
 
 /// Looks for a newer Cove and gets it ready in `stage`. Gives its version
-/// and what [`hand_off`] needs, or nothing when this is the newest.
+/// and what [`hand_off`] needs, or nothing when this is the newest. The daily
+/// check leaves a phone's connection alone; one the reader `clicked` for uses
+/// what there is.
 pub fn check(
     stage: &Path,
     running: &Release,
     signers: &str,
+    clicked: bool,
     enabled: &dyn Fn() -> bool,
     downloading: &dyn Fn(&str),
 ) -> Result<Option<(String, String)>> {
@@ -240,7 +246,7 @@ pub fn check(
     // The program is taken as it is on the disk now, which an update that
     // waits for this one to close may already have changed.
     let own = read_regular(&program, MOST)?;
-    if system::metered() {
+    if !clicked && system::metered() {
         return Err(Failure::Offline);
     }
     let old = Identity {
@@ -269,11 +275,11 @@ fn prepare(
     let list = fetch(&latest, 8192)?;
     let signature = fetch(&format!("{latest}.sig"), 64)?;
     let list = Manifest::verified(&list, &signature, keys)?;
-    list.validate()?;
     let release = list.release();
     if release == old.release || release.precedes(&old.release)? {
         return Ok(None);
     }
+    list.validate()?;
     require(old.release.precedes(&release)?)?;
     let root = stage.parent().ok_or(Failure::Invalid)?;
     if root.join(blocked(&release)).exists() {
@@ -502,9 +508,7 @@ pub fn run(words: &[std::ffi::OsString]) -> Result<()> {
     let root = stage.parent().ok_or(Failure::Invalid)?;
     let _lock = prev_store::catalog_lock(&root.join("install"))?;
     require(install::program().is_ok_and(|usual| prev_windows::files::same(&usual, program)))?;
-    // Long, as one that still writes would leave no Cove open when it ends.
-    require(cove.is_none_or(|cove| cove.ended(Duration::from_secs(600))))?;
-    let done = Exchange {
+    let exchange = Exchange {
         program,
         stage,
         ticket: &ticket,
@@ -522,8 +526,15 @@ pub fn run(words: &[std::ffi::OsString]) -> Result<()> {
                 Duration::from_secs(3),
             )
         },
+    };
+    // Cove has left its windows with this update alone. If the PC goes off
+    // now, or nothing comes of the update, the next start still finds them.
+    if exchange.restart {
+        let _ = exchange.expect(&ticket.old.release);
     }
-    .perform();
+    // Long, as one that still writes would leave no Cove open when it ends.
+    require(cove.is_none_or(|cove| cove.ended(Duration::from_secs(600))))?;
+    let done = exchange.perform();
     // The new program writes its own version into Settings' list of apps.
     if done == Ok(true) {
         let _ = std::process::Command::new(program)
@@ -553,15 +564,19 @@ pub fn at_work() -> bool {
 }
 
 /// Removes the stages of earlier updates, once nothing in them is wanted. A
-/// stage with windows still to reopen, or whose helper still runs, stays.
+/// stage with windows still to reopen, or whose helper still runs, stays, and
+/// so does the `offer` that is ready while Cove looks for a newer one.
 /// Only the one running Cove calls this, before it makes a stage of its own.
 #[expect(
     clippy::disallowed_methods,
     reason = "Removes Cove's own finished downloads"
 )]
-pub fn tidy(root: &Path) {
+pub fn tidy(root: &Path, offer: Option<&Path>) {
     for stage in stages(root) {
-        if !stage.join("relaunch.toml").exists() && !system::running(&stage.join(HELPER)) {
+        let reopens = ["relaunch.toml", "relaunch-tried.toml"]
+            .iter()
+            .any(|list| stage.join(list).exists());
+        if offer != Some(&stage) && !reopens && !system::running(&stage.join(HELPER)) {
             for name in [CANDIDATE, HELPER] {
                 let _ = std::fs::remove_file(stage.join(name));
             }

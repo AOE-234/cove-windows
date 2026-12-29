@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Incolla pagina
    *[other] Incolla { $count } pagine
 }
-pages-crop = Ritaglia alla selezione
 pages-select-all = Seleziona tutte le pagine
 pages-delete = { $count ->
     [one] Elimina pagina

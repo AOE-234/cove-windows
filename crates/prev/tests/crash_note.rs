@@ -47,6 +47,10 @@ fn crash(kind: &str) {
                 let _ = std::panic::catch_unwind(|| panic!("a fixed reason"));
             }
         }
+        "caught" => {
+            let bad = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><path transform-origin="-" transform="scale(2)" d="M0 0h9v9z"/></svg>"#;
+            assert!(prev_image::svg::Svg::parse(bad.as_bytes()).is_err());
+        }
         "worker" => {
             let worker = std::thread::Builder::new().name("grader".into());
             let ended = worker.spawn(|| panic!("a fixed reason")).unwrap().join();
@@ -70,6 +74,10 @@ fn run(kind: &str, notes: Option<&Path>) -> Output {
 }
 
 fn main() {
+    prev_test_kit::on_main_thread(all);
+}
+
+fn all() {
     if let Ok(kind) = std::env::var("CRASH") {
         if kind == "callback" {
             leave_before_the_abort();
@@ -104,6 +112,13 @@ fn main() {
         assert!(note.starts_with("unix 1") && note.contains(prev_app::COMMIT));
     }
 
+    // A damaged picture that only gives an error is no crash.
+    let folder = prev_test_kit::test_folder();
+    let output = run("caught", Some(folder.path()));
+    assert!(output.status.success());
+    let path = folder.path().join(prev::crash_note::FILE);
+    assert_eq!(std::fs::read(&path).unwrap(), b"");
+
     // Only the newest few stay, whatever happens in one run or over many.
     let folder = prev_test_kit::test_folder();
     let path = folder.path().join(prev::crash_note::FILE);
@@ -116,11 +131,16 @@ fn main() {
     assert_eq!(notes.lines().count(), 9);
     assert!(notes.lines().last().unwrap().contains("the index is 7"));
 
+    let fresh = folder.path().join("made/for it");
+    run("words", Some(&fresh));
+    let first = std::fs::read_to_string(fresh.join(prev::crash_note::FILE)).unwrap();
+    assert_eq!(first.lines().count(), 1);
+
     // A folder that cannot hold notes changes nothing.
-    let missing = folder.path().join("missing");
+    let blocked = path.join("beneath a file");
     assert_eq!(
-        run("words", Some(&missing)).status,
-        run("words", None).status
+        run("worker", Some(&blocked)).status,
+        run("worker", None).status
     );
-    assert!(!missing.exists());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), notes);
 }

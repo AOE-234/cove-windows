@@ -639,7 +639,7 @@ static _cmsMutex _cmsContextPoolHeadMutex = CMS_MUTEX_INITIALIZER;
 static struct _cmsContext_struct* _cmsContextPoolHead = NULL;
 
 
-// Make sure context is initialized (needed on windows)
+// Make sure context is initialized
 static
 cmsBool InitContextMutex(void)
 {
@@ -676,8 +676,6 @@ cmsBool InitContextMutex(void)
 
     return TRUE;
 }
-
-
 
 // Internal, get associated pointer, with guessing. Never returns NULL.
 struct _cmsContext_struct* _cmsGetContext(cmsContext ContextID)

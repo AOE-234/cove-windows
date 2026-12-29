@@ -1,5 +1,7 @@
 use super::*;
 
+const SOURCE_BUSY: &str = "No pages were added. The PDF you dragged is still finishing another change. Try again in a moment.";
+
 impl Prev {
     /// Esc: the cards go, and come up no more in this drag, which ends as
     /// a plain move.
@@ -345,7 +347,7 @@ impl Prev {
                 pdf.set_notice(if half_redacted {
                     prev::fl!("pages-insert-half-redacted")
                 } else {
-                    prev::fl!("pages-insert-busy")
+                    SOURCE_BUSY.to_owned()
                 });
             }
             return (commit_there, None);

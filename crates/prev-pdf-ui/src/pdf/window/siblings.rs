@@ -99,7 +99,7 @@ impl PdfWindow {
         let drafting = self.is_typing_pdf_edit()
             || self
                 .viewer()
-                .is_some_and(|viewer| viewer.circle_edit_owed() || viewer.dragging_mark())
+                .is_some_and(|v| v.circle_edit_owed() || v.dragging_mark() || v.mark_waits())
             || self.pending_note_colors > 0
             || self.active_insert.is_some()
             || !self.pending_inserts.is_empty();
@@ -203,7 +203,7 @@ impl PdfWindow {
             }
         }
         if refresh {
-            self.clear_redact_confirm();
+            tasks.push(self.recount_redactions());
             let requests = self.viewer_mut().unwrap().take_requests();
             tasks.extend(
                 requests

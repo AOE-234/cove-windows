@@ -40,6 +40,22 @@ pub(crate) fn number_marks(document: &mut PdfDocument, page: usize) -> Result<()
     Ok(())
 }
 
+/// Gives the marks of `copy`, made of marks of `page`, the names `ids` they
+/// have there: the numbers of a copy are its own.
+pub(crate) fn name_copies(copy: &PdfPage, ids: impl IntoIterator<Item = String>) -> Result<()> {
+    for (annot, id) in copy.annotations().zip(ids) {
+        annot.object().dict_put("NM", PdfObject::new_string(&id)?)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn mark_ids(page: &PdfPage) -> Vec<String> {
+    page.annotations()
+        .enumerate()
+        .map(|(place, annot)| annotation_id(&page.object(), place, &annot.object()))
+        .collect()
+}
+
 pub(crate) fn find(page: &PdfPage, id: &str) -> Result<PdfAnnotation> {
     page.annotations()
         .enumerate()

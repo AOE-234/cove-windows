@@ -468,6 +468,9 @@ cmsUInt32Number CubeSize(const cmsUInt32Number Dims[], cmsUInt32Number b)
         dim = Dims[b-1];
         if (dim <= 1) return 0;  // Error
 
+        // Cove: before the product, which may not fit.
+        if (rv > UINT_MAX / 15 / dim) return 0;
+
         rv *= dim;
 
         // Check for overflow

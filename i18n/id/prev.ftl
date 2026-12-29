@@ -200,7 +200,6 @@ pages-copy = { $count ->
 pages-paste = { $count ->
    *[other] Tempel { $count } Halaman
 }
-pages-crop = Pangkas ke Seleksi
 pages-select-all = Pilih Semua Halaman
 pages-delete = { $count ->
    *[other] Hapus Halaman

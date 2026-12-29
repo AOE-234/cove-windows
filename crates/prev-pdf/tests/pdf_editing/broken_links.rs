@@ -83,9 +83,13 @@ fn a_covered_fields_tag_is_emptied_under_a_missing_parent() {
                     "<< /S /Form /P {parent} /Alt (SECRETalt) /K << /Type /OBJR /Obj @covered@ >> >>"
                 ),
             ),
-            ("other", "<< /S /P /P @tree@ /Alt (KEPTalt) >>".into()),
+            (
+                "other",
+                "<< /S /P /P @tree@ /Alt (KEPTalt) /K << /Type /OBJR /Obj @beside@ >> >>".into(),
+            ),
+            ("beside", format!("<< {BESIDE} /FT /Tx /T (beside) >>")),
         ];
-        let (.., written) = redacted("/StructTreeRoot @tree@", "@covered@", &objects);
+        let (.., written) = redacted("/StructTreeRoot @tree@", "@covered@ @beside@", &objects);
         assert!(written.contains("KEPTalt"), "{parent}");
     }
 }

@@ -114,7 +114,11 @@ impl Window {
         }
         let at = cursor.position_over(bounds)?;
         let action = self.peer_press(d, event, keys, at)?;
-        let selects = matches!(action, PaneAction::Activate)
+        let activates = matches!(action, PaneAction::Activate);
+        if activates && (d.pdf.as_ref()).is_some_and(|pdf| pdf.opens_field(event, at, bounds)) {
+            return None;
+        }
+        let selects = activates
             && self.pointed.text_drag_takes(event, || {
                 let pdf = d.pdf.as_deref();
                 d.selects_text() && pdf.is_none_or(|pdf| pdf.starts_text_drag(at, bounds))
@@ -152,7 +156,8 @@ impl Window {
 impl Prev {
     /// The canvas not in use may change its view, select its text and peek at
     /// a link, never follow one or edit. Its page comes into use just before
-    /// the end of a text drag arrives, so that end counts either way.
+    /// the end of a text drag arrives, so that end counts either way, and
+    /// before a press that opens a field, so that the next key goes there.
     pub(in crate::app::paired) fn peer_message(
         &mut self,
         id: window::Id,
@@ -164,17 +169,23 @@ impl Prev {
         let in_use = self.active(id) == Some(active);
         let busy = self.window_busy(id) || self.quit_in_progress();
         let viewer = (self.tab(other).and_then(Tab::reading_pdf)).and_then(PdfWindow::viewer);
+        let mut activate = Task::none();
         let message = match message {
             Viewer(
                 PdfMessage::Drag { .. } | PdfMessage::Release { .. } | PdfMessage::CancelPress,
             ) if viewer.is_some_and(|v| v.is_dragging_selection()) => message,
             ContextMenu { .. } if in_use && !busy => {
-                let activate = self.select(id, other);
+                let activate = self.use_page(id, other);
                 return Task::batch([activate, self.on_pdf_context(other, message)]);
             }
             Viewer(PdfMessage::Press { x, y, clicks, .. })
-                if in_use && !busy && viewer.is_some_and(|v| v.starts_text_drag(x, y)) =>
+                if in_use
+                    && !busy
+                    && viewer.is_some_and(|v| v.starts_text_drag(x, y) || v.opens_field(x, y)) =>
             {
+                if viewer.is_some_and(|v| v.opens_field(x, y)) {
+                    activate = self.use_page(id, other);
+                }
                 Viewer(PdfMessage::Press {
                     x,
                     y,
@@ -186,7 +197,7 @@ impl Prev {
             _ if in_use && passive_view(&message) => message,
             _ => return Task::none(),
         };
-        self.update_inner(Message::Pdf(other, message))
+        Task::batch([activate, self.update_inner(Message::Pdf(other, message))])
     }
 
     pub(in crate::app::paired) fn peer_context(

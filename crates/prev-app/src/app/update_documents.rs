@@ -231,7 +231,11 @@ impl Prev {
             &message,
             image_window::Message::Laser(event) if is_laser_pref_event(event)
         );
-        let task = self.with_images(id, |images| images.update(message));
+        let destination = prev::ask::Destination::from_settings(&self.settings);
+        let task = self.with_images(id, |images| {
+            images.ask_destination = destination;
+            images.update(message)
+        });
         if let Some(orientation) = new_split_orientation {
             self.save_and_broadcast_split_orientation(orientation);
         }
@@ -248,13 +252,14 @@ impl Prev {
         id: DocId,
         from: PathBuf,
         result: prev_pdf::worker::RenameMove,
+        problem: Option<String>,
     ) -> Task<Message> {
         let moved = match &result {
             prev_pdf::worker::RenameMove::Moved { path, .. } => Some(path.clone()),
             _ => None,
         };
         let task = self.update_markdown(id, |md| {
-            md.update(markdown::Message::Renamed(from.clone(), result))
+            md.update(markdown::Message::Renamed(from.clone(), result, problem))
         });
         let refresh = moved.map_or_else(Task::none, |new| self.renamed_recent(id, &from, new));
         Task::batch([task, refresh])
@@ -291,6 +296,9 @@ impl Prev {
             &message,
             markdown::Message::Laser(event) if is_laser_pref_event(event)
         );
+        if matches!(message, markdown::Message::TextSizeBegin) {
+            self.open_size_box(id);
+        }
         let output = matches!(
             message,
             markdown::Message::ExportTarget(Ok(Some(_)))

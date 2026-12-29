@@ -637,6 +637,20 @@ static void check_allowed_subtypes(fz_context *ctx, pdf_annot *annot, pdf_obj *p
 		fz_throw(ctx, FZ_ERROR_ARGUMENT, "%s annotations have no %s property", pdf_to_name(ctx, subtype), pdf_to_name(ctx, property));
 }
 
+pdf_obj *
+pdf_cove_own_value(fz_context *ctx, pdf_obj *holder, pdf_obj *key)
+{
+	pdf_obj *value = pdf_dict_get(ctx, holder, key);
+	if (pdf_is_indirect(ctx, value) && (pdf_is_array(ctx, value) || pdf_is_dict(ctx, value)))
+	{
+		/* What is written inside it goes along, as it must not have two holders. */
+		value = pdf_deep_copy_obj(ctx, pdf_resolve_indirect_chain(ctx, value));
+		pdf_dict_put_drop(ctx, holder, key, value);
+		value = pdf_dict_get(ctx, holder, key);
+	}
+	return value;
+}
+
 pdf_annot *
 pdf_create_annot_raw(fz_context *ctx, pdf_page *page, enum pdf_annot_type type)
 {
@@ -644,11 +658,9 @@ pdf_create_annot_raw(fz_context *ctx, pdf_page *page, enum pdf_annot_type type)
 	pdf_document *doc = page->doc;
 	pdf_obj *annot_obj = pdf_new_dict(ctx, doc, 0);
 	pdf_obj *ind_obj = NULL;
-	pdf_obj *free_arr = NULL;
 
 	fz_var(annot);
 	fz_var(ind_obj);
-	fz_var(free_arr);
 	fz_try(ctx)
 	{
 		int ind_obj_num;
@@ -659,14 +671,9 @@ pdf_create_annot_raw(fz_context *ctx, pdf_page *page, enum pdf_annot_type type)
 		if (type == PDF_ANNOT_UNKNOWN)
 			fz_throw(ctx, FZ_ERROR_ARGUMENT, "cannot create unknown annotation");
 
-		annot_arr = pdf_dict_get(ctx, page->obj, PDF_NAME(Annots));
+		annot_arr = pdf_cove_own_value(ctx, page->obj, PDF_NAME(Annots));
 		if (!pdf_is_array(ctx, annot_arr))
 			annot_arr = pdf_dict_put_array(ctx, page->obj, PDF_NAME(Annots), 0);
-		else if (pdf_is_indirect(ctx, annot_arr))
-		{
-			free_arr = annot_arr = pdf_copy_array(ctx, annot_arr);
-			pdf_dict_put(ctx, page->obj, PDF_NAME(Annots), annot_arr);
-		}
 
 		pdf_dict_put(ctx, annot_obj, PDF_NAME(Type), PDF_NAME(Annot));
 		pdf_dict_put_name(ctx, annot_obj, PDF_NAME(Subtype), type_str);
@@ -701,7 +708,6 @@ pdf_create_annot_raw(fz_context *ctx, pdf_page *page, enum pdf_annot_type type)
 	}
 	fz_always(ctx)
 	{
-		pdf_drop_obj(ctx, free_arr);
 		pdf_drop_obj(ctx, annot_obj);
 		pdf_drop_obj(ctx, ind_obj);
 	}
@@ -779,6 +785,7 @@ pdf_create_link(fz_context *ctx, pdf_page *page, fz_rect bbox, const char *uri)
 
 		link = (fz_link *) pdf_new_link(ctx, page, bbox, uri, annot_obj);
 
+		pdf_read_pending_links(ctx, page);
 		linkp = &page->links;
 
 		while (*linkp != NULL)
@@ -1165,7 +1172,7 @@ pdf_delete_annot(fz_context *ctx, pdf_page *page, pdf_annot *annot)
 	fz_try(ctx)
 	{
 		/* Remove the annot from the "Annots" array. */
-		annot_arr = pdf_dict_get(ctx, page->obj, PDF_NAME(Annots));
+		annot_arr = pdf_cove_own_value(ctx, page->obj, PDF_NAME(Annots));
 		i = pdf_array_find(ctx, annot_arr, annot->obj);
 		if (i >= 0)
 			pdf_array_delete(ctx, annot_arr, i);
@@ -2034,7 +2041,7 @@ pdf_set_annot_border_width(fz_context *ctx, pdf_annot *annot, float width)
 	fz_try(ctx)
 	{
 		check_allowed_subtypes(ctx, annot, PDF_NAME(BS), border_style_subtypes);
-		bs = pdf_dict_get(ctx, annot->obj, PDF_NAME(BS));
+		bs = pdf_cove_own_value(ctx, annot->obj, PDF_NAME(BS));
 		if (!pdf_is_dict(ctx, bs))
 			bs = pdf_dict_put_dict(ctx, annot->obj, PDF_NAME(BS), 1);
 		pdf_dict_put(ctx, bs, PDF_NAME(Type), PDF_NAME(Border));
@@ -2093,7 +2100,7 @@ pdf_set_annot_border_style(fz_context *ctx, pdf_annot *annot, enum pdf_border_st
 	fz_try(ctx)
 	{
 		check_allowed_subtypes(ctx, annot, PDF_NAME(BS), border_style_subtypes);
-		bs = pdf_dict_get(ctx, annot->obj, PDF_NAME(BS));
+		bs = pdf_cove_own_value(ctx, annot->obj, PDF_NAME(BS));
 		if (!pdf_is_dict(ctx, bs))
 			bs = pdf_dict_put_dict(ctx, annot->obj, PDF_NAME(BS), 1);
 		pdf_dict_put(ctx, bs, PDF_NAME(Type), PDF_NAME(Border));
@@ -2128,12 +2135,12 @@ pdf_clear_annot_border_dash(fz_context *ctx, pdf_annot *annot)
 	fz_try(ctx)
 	{
 		check_allowed_subtypes(ctx, annot, PDF_NAME(BS), border_style_subtypes);
-		bs = pdf_dict_get(ctx, annot->obj, PDF_NAME(BS));
+		bs = pdf_cove_own_value(ctx, annot->obj, PDF_NAME(BS));
 		if (!pdf_is_dict(ctx, bs))
 			bs = pdf_dict_put_dict(ctx, annot->obj, PDF_NAME(BS), 1);
 		pdf_dict_del(ctx, bs, PDF_NAME(D));
 		/* Remove legacy dash pattern */
-		border = pdf_dict_get(ctx, annot->obj, PDF_NAME(Border));
+		border = pdf_cove_own_value(ctx, annot->obj, PDF_NAME(Border));
 		if (pdf_is_array(ctx, border))
 			pdf_array_delete(ctx, border, 3);
 		end_annot_op(ctx, annot);
@@ -2157,15 +2164,15 @@ pdf_add_annot_border_dash_item(fz_context *ctx, pdf_annot *annot, float length)
 	fz_try(ctx)
 	{
 		check_allowed_subtypes(ctx, annot, PDF_NAME(BS), border_style_subtypes);
-		bs = pdf_dict_get(ctx, annot->obj, PDF_NAME(BS));
+		bs = pdf_cove_own_value(ctx, annot->obj, PDF_NAME(BS));
 		if (!pdf_is_dict(ctx, bs))
 			bs = pdf_dict_put_dict(ctx, annot->obj, PDF_NAME(BS), 1);
-		d = pdf_dict_get(ctx, bs, PDF_NAME(D));
+		d = pdf_cove_own_value(ctx, bs, PDF_NAME(D));
 		if (!pdf_is_array(ctx, d))
 			d = pdf_dict_put_array(ctx, bs, PDF_NAME(D), 1);
 		pdf_array_push_real(ctx, d, length);
 		/* Remove legacy dash pattern */
-		border = pdf_dict_get(ctx, annot->obj, PDF_NAME(Border));
+		border = pdf_cove_own_value(ctx, annot->obj, PDF_NAME(Border));
 		if (pdf_is_array(ctx, border))
 			pdf_array_delete(ctx, border, 3);
 		end_annot_op(ctx, annot);
@@ -2258,23 +2265,24 @@ void pdf_set_document_language(fz_context *ctx, pdf_document *doc, fz_text_langu
 fz_text_language
 pdf_guess_text_language_from_font_name(fz_context *ctx, const char *name)
 {
-	if (!strstr(name, "SimFang")) return FZ_LANG_zh_Hans;
-	if (!strstr(name, "SimHei")) return FZ_LANG_zh_Hans;
-	if (!strstr(name, "SimKai")) return FZ_LANG_zh_Hans;
-	if (!strstr(name, "SimLi")) return FZ_LANG_zh_Hans;
-	if (!strstr(name, "SimSun")) return FZ_LANG_zh_Hans;
-	if (!strstr(name, "Song")) return FZ_LANG_zh_Hans;
+	/* Cove: tests for a match. The other way round, every font meant simplified Chinese, and any other still does. */
+	if (strstr(name, "SimFang")) return FZ_LANG_zh_Hans;
+	if (strstr(name, "SimHei")) return FZ_LANG_zh_Hans;
+	if (strstr(name, "SimKai")) return FZ_LANG_zh_Hans;
+	if (strstr(name, "SimLi")) return FZ_LANG_zh_Hans;
+	if (strstr(name, "SimSun")) return FZ_LANG_zh_Hans;
+	if (strstr(name, "Song")) return FZ_LANG_zh_Hans;
 
-	if (!strstr(name, "MingLiU")) return FZ_LANG_zh_Hant;
+	if (strstr(name, "MingLiU")) return FZ_LANG_zh_Hant;
 
-	if (!strstr(name, "Gothic")) return FZ_LANG_ja;
-	if (!strstr(name, "Mincho")) return FZ_LANG_ja;
+	if (strstr(name, "Gothic")) return FZ_LANG_ja;
+	if (strstr(name, "Mincho")) return FZ_LANG_ja;
 
-	if (!strstr(name, "Batang")) return FZ_LANG_ko;
-	if (!strstr(name, "Gulim")) return FZ_LANG_ko;
-	if (!strstr(name, "Dotum")) return FZ_LANG_ko;
+	if (strstr(name, "Batang")) return FZ_LANG_ko;
+	if (strstr(name, "Gulim")) return FZ_LANG_ko;
+	if (strstr(name, "Dotum")) return FZ_LANG_ko;
 
-	return FZ_LANG_UNSET;
+	return FZ_LANG_zh_Hans;
 }
 
 fz_text_language
@@ -4251,14 +4259,14 @@ int pdf_annot_field_flags(fz_context *ctx, pdf_annot *annot)
 	return ret;
 }
 
-const char *pdf_annot_field_value(fz_context *ctx, pdf_annot *widget)
+char *pdf_load_annot_field_value(fz_context *ctx, pdf_annot *widget)
 {
-	const char *ret;
+	char *ret;
 
 	pdf_annot_push_local_xref(ctx, widget);
 
 	fz_try(ctx)
-		ret = pdf_field_value(ctx, widget->obj);
+		ret = pdf_load_field_value(ctx, widget->obj);
 	fz_always(ctx)
 		pdf_annot_pop_local_xref(ctx, widget);
 	fz_catch(ctx)

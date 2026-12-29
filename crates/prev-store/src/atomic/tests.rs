@@ -133,6 +133,37 @@ fn a_change_of_the_same_length_is_never_overwritten() {
     assert_eq!(fs::read(&path).unwrap(), b"grade 99");
 }
 
+fn export(path: &Path, contents: &[u8]) -> io::Result<()> {
+    ExportTarget::capture(path.to_owned()).write(contents)
+}
+
+thread_local! { pub(super) static FULL_FLUSH: std::cell::Cell<i32> = const { std::cell::Cell::new(0) }; }
+
+#[test]
+fn a_drive_that_cannot_flush_still_saves_and_real_trouble_still_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("grade.pdf");
+    for (answer, saves) in [(1, true), (50, true), (5, false), (1117, false)] {
+        FULL_FLUSH.set(0);
+        fs::write(&path, b"original").unwrap();
+        let before = FileIdentity::of_path(&path).unwrap();
+        let new = dir.path().join(format!("copy-{answer}.pdf"));
+        FULL_FLUSH.set(answer);
+        let replaced = write_if_unchanged(&path, b"grade", Some(&before));
+        let created = write_create_new(&new, b"grade");
+        FULL_FLUSH.set(0);
+        assert_eq!(
+            (replaced.is_ok(), created.is_ok()),
+            (saves, saves),
+            "{answer}"
+        );
+        let expected: &[u8] = if saves { b"grade" } else { b"original" };
+        assert_eq!(fs::read(&path).unwrap(), expected, "{answer}");
+        assert_eq!(fs::remove_file(new).is_ok(), saves);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "{answer}");
+    }
+}
+
 #[test]
 fn checked_export_refuses_a_replacement_while_staging() {
     let dir = tempfile::tempdir().unwrap();
@@ -142,7 +173,7 @@ fn checked_export_refuses_a_replacement_while_staging() {
         fs::rename(path, path.with_file_name("kept.pdf")).unwrap();
         fs::write(path, b"other").unwrap();
     }));
-    let result = write_checked(&path, b"edited");
+    let result = export(&path, b"edited");
     assert_eq!(fs::read(&path).unwrap(), b"other");
     assert_eq!(fs::read(dir.path().join("kept.pdf")).unwrap(), b"original");
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
@@ -297,11 +328,11 @@ fn quick_saves_apart_only_in_the_middle_are_all_known() {
 fn checked_writes_replace_or_leave_the_file_alone() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("copy.png");
-    write_checked(&path, b"first").unwrap();
-    write_checked(&path, b"second").unwrap();
+    export(&path, b"first").unwrap();
+    export(&path, b"second").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"second");
     let held = held(&path);
-    let error = write_checked(&path, b"third").unwrap_err();
+    let error = export(&path, b"third").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
     assert!(
         error
@@ -331,7 +362,7 @@ fn the_longest_names_save_and_still_protect_another_files_revision() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(name);
-        write_checked(&path, b"first").unwrap();
+        export(&path, b"first").unwrap();
         write(&path, b"second").unwrap();
         let opened = FileIdentity::of_path(&path).unwrap();
         let saved = write_if_unchanged(&path, b"grade", Some(&opened)).unwrap();
@@ -397,7 +428,7 @@ fn failure_leaves_original_intact() {
         write(&target, b"data").is_err(),
         "cannot replace a directory"
     );
-    assert!(write_checked(&target, b"export").is_err());
+    assert!(export(&target, b"export").is_err());
     assert!(target.is_dir());
     assert_eq!(
         fs::read_dir(dir.path()).unwrap().count(),

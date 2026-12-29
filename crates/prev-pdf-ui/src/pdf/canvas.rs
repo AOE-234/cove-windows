@@ -30,10 +30,12 @@ use super::layout::{Area, visible_tiles};
 use super::live_text;
 use super::markup::{self, Handle, Tool};
 use super::overlay::{self, Mapping};
+use super::viewer::editing::MOVE_SLOP;
 use super::viewer::{PdfMessage, PdfViewer, Zoom};
 use crate::ui::reading::find_marks;
 use glide::Placed;
 use prev_pdf::annotation::{FieldKind, Kind, TextMarkup};
+use winit::platform::buttons::press_raised_window;
 
 mod glide;
 pub(in crate::pdf) mod ink;
@@ -99,8 +101,6 @@ fn visible_area(bounds: Rectangle, viewport: &Rectangle) -> Area {
     }
 }
 
-pub use crate::ui::reading::left_mouse_button_down;
-
 impl<'a, Message: 'a> From<PageCanvas<'a, Message>> for Element<'a, Message> {
     fn from(canvas: PageCanvas<'a, Message>) -> Self {
         Element::new(canvas)
@@ -118,6 +118,14 @@ pub fn handle_interaction(handle: Handle) -> mouse::Interaction {
     }
 }
 
+/// How far left and right a peek may start. `clamp` ends Cove when the first is
+/// past the last, which rounding alone does in a narrow view.
+fn peek_sides(viewport: &Rectangle, width: f32) -> (f32, f32) {
+    let first = viewport.x + 12.0;
+    let last = viewport.x + viewport.width - width - 12.0;
+    (first, last.max(first))
+}
+
 /// Where a link's peek shows: under the clicked point, or above it when there
 /// is no room below, kept inside the view.
 fn peek_rect(viewer: &PdfViewer, bounds: Rectangle, viewport: &Rectangle) -> Option<Rectangle> {
@@ -129,10 +137,8 @@ fn peek_rect(viewer: &PdfViewer, bounds: Rectangle, viewport: &Rectangle) -> Opt
         .max(80.0);
     let height = width * depth / page_width.max(1.0);
     let (x, y) = (bounds.x + peek.anchor.0, bounds.y + peek.anchor.1);
-    let left = (x - 40.0).clamp(
-        viewport.x + 12.0,
-        (viewport.x + viewport.width - width - 12.0).max(viewport.x + 12.0),
-    );
+    let (first, last) = peek_sides(viewport, width);
+    let left = (x - 40.0).clamp(first, last);
     let below = y + 16.0;
     let top = if below + height <= viewport.y + viewport.height - 12.0 {
         below
@@ -175,5 +181,7 @@ fn snapped_page(
 mod ink_tests;
 #[cfg(test)]
 mod note_preview_tests;
+#[cfg(test)]
+mod peek_tests;
 #[cfg(test)]
 mod tests;

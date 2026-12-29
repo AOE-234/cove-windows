@@ -211,7 +211,6 @@ pages-paste = { $count ->
     [many] Вставить { $count } страниц
    *[other] Вставить { $count } страницы
 }
-pages-crop = Обрезать по выделению
 pages-select-all = Выбрать все страницы
 pages-delete = { $count ->
     [1] Удалить страницу

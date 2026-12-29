@@ -107,9 +107,18 @@ impl Places {
         self.path.is_some()
     }
 
-    fn read_disk(path: &Path) -> Option<Entries> {
-        let text = std::fs::read_to_string(path).ok()?;
-        let mut catalog: toml::Table = toml::from_str(&text).ok()?;
+    /// `None` for a file that is missing or damaged, which may be replaced.
+    /// One that could not be read may hold every place, and is an error.
+    fn read_disk(path: &Path) -> io::Result<Option<Entries>> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(std::str::from_utf8(&bytes).ok().and_then(Self::parse)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn parse(text: &str) -> Option<Entries> {
+        let mut catalog: toml::Table = toml::from_str(text).ok()?;
         let Some(value) = catalog.remove("document") else {
             return Some(Entries::default());
         };
@@ -131,7 +140,7 @@ impl Places {
         self.cached.get_or_insert_with(|| {
             self.path
                 .as_deref()
-                .and_then(Self::read_disk)
+                .and_then(|path| Self::read_disk(path).ok().flatten())
                 .unwrap_or_default()
         })
     }
@@ -202,7 +211,7 @@ impl Places {
             let _lock = crate::catalog_lock(&path)?;
             // An empty file written by Clear is authoritative, even for a
             // second instance still showing older entries.
-            let entries = Self::read_disk(&path).map_or(fallback, |mut entries| {
+            let entries = Self::read_disk(&path)?.map_or(fallback, |mut entries| {
                 entries.merge(&unsaved);
                 entries
             });

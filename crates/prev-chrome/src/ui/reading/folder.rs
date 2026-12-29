@@ -12,6 +12,7 @@ use iced::widget::{
 use iced::{Center, Color, Element, Event, Fill, Theme, mouse};
 use page::DRAWER;
 pub use page::Trouble;
+pub use rows::show_focused;
 use rows::{ROW, Rows};
 use std::{
     cell::RefCell,
@@ -361,6 +362,7 @@ impl Folder {
             let rows = container(Rows::new(self, side, size.height, start))
                 .padding(iced::Padding::default().right(11));
             let scroll = reading_scroll::scroll(rows, Kind::Sidebar)
+                .id(rows::list())
                 .initial_offset(scrollable::AbsoluteOffset { x: 0., y: start })
                 .width(Fill)
                 .height(Fill);

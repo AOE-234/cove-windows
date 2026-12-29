@@ -22,6 +22,7 @@ trials = ["prev-windows/trials"]
 [dependencies]
 prev-app.workspace = true
 prev-frame-timing = { path = "../prev-frame-timing" }
+prev-image.workspace = true
 prev-store.workspace = true
 iced = { workspace = true, features = ["markdown"] }
 i18n-embed-fl = "0.10"

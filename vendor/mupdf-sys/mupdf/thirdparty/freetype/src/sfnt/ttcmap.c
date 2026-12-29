@@ -3021,6 +3021,9 @@
        */
       FT_ULong  n, lastVarSel = 1;
 
+      /* Cove: selectors may share tables, but only so many entries are read */
+      FT_ULong  entries = 0;
+
 
       for ( n = 0; n < num_selectors; n++ )
       {
@@ -3056,6 +3059,10 @@
           if ( numRanges > (FT_ULong)( valid->limit - defp ) / 4 )
             FT_INVALID_TOO_SHORT;
 
+          entries += numRanges;
+          if ( entries > length + 100000 )
+            FT_INVALID_DATA;
+
           for ( i = 0; i < numRanges; i++ )
           {
             FT_ULong  base = TT_NEXT_UINT24( defp );
@@ -3088,6 +3095,10 @@
           /* numMappings * 5 > (FT_ULong)( valid->limit - ndp ) ? */
           if ( numMappings > ( (FT_ULong)( valid->limit - ndp ) ) / 5 )
             FT_INVALID_TOO_SHORT;
+
+          entries += numMappings;
+          if ( entries > length + 100000 )
+            FT_INVALID_DATA;
 
           for ( i = 0; i < numMappings; i++ )
           {
@@ -3784,6 +3795,10 @@
 
     num_cmaps = TT_NEXT_USHORT( p );
     FT_TRACE4(( "tt_face_build_cmaps: %d cmaps\n", num_cmaps ));
+
+    /* Cove: real fonts have a handful of tables */
+    if ( num_cmaps > 64 )
+      num_cmaps = 64;
 
     limit = table + face->cmap_size;
     for ( ; num_cmaps > 0 && p + 8 <= limit; num_cmaps-- )

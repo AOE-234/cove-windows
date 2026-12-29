@@ -144,6 +144,37 @@ impl VersionStore {
         })
     }
 
+    /// Whether there is a list beside kept copies that could not be read, or
+    /// that names another document. A list that is not there is an empty one.
+    fn unread(&self, document: &Path) -> io::Result<bool> {
+        let folder = self.folder(document);
+        let read = || Self::read_index(&folder).is_some_and(|index| index.path == document);
+        if read() {
+            return Ok(false);
+        }
+        // Nothing is wrong with a list another program has to itself, as a
+        // virus scanner does for a moment.
+        if prev_windows::files::kept_open(&folder.join(INDEX)) {
+            return Err(io::Error::other(
+                "the version list is open in another program",
+            ));
+        }
+        // Once more, as trouble with a drive can pass.
+        Ok(folder.join(INDEX).try_exists()? && !read())
+    }
+
+    /// Keeps such a list beside the new one, which would take its name.
+    fn set_unread_aside(&self, document: &Path) -> io::Result<()> {
+        if !self.unread(document)? {
+            return Ok(());
+        }
+        let folder = self.folder(document);
+        let free = (now()..)
+            .map(|seconds| folder.join(format!("index-unreadable-{seconds}.toml")))
+            .find(|aside| !aside.exists());
+        prev_windows::files::move_new(&folder.join(INDEX), &free.expect("a free name"))
+    }
+
     fn save_index(&self, document: &Path, index: &Index) -> io::Result<()> {
         let text = toml::to_string(index).map_err(io::Error::other)?;
         atomic::write(&self.folder(document).join(INDEX), text.as_bytes())
@@ -245,6 +276,7 @@ impl VersionStore {
         let _ = self.move_late(document);
         let folder = self.folder(document);
         std::fs::create_dir_all(&folder)?;
+        self.set_unread_aside(document)?;
         let mut index = self.load_index(document);
         let saved_at = now();
         let extension = document
@@ -270,7 +302,13 @@ impl VersionStore {
         };
         index.versions.push(version.clone());
         index.holder = Some(found.as_ref().map_or_else(|| UNKNOWN.to_owned(), mark));
-        self.save_index(document, &index)?;
+        // A copy no list names could not be offered or found again.
+        let kept = folder.join(&version.file);
+        let copied = FileIdentity::of_path(&kept);
+        if let Err(error) = self.save_index(document, &index) {
+            let _ = copied.and_then(|copied| atomic::take_back(&kept, &copied));
+            return Err(error);
+        }
         Ok(version)
     }
 
@@ -369,6 +407,10 @@ impl VersionStore {
     fn move_late(&self, document: &Path) -> io::Result<()> {
         let mut pending = self.pending(document)?;
         if pending.unmoved_paths.is_empty() || !pending.previous_paths.is_empty() {
+            return Ok(());
+        }
+        // Copies whose list cannot be read now would be deleted by the move.
+        if self.unread(document)? {
             return Ok(());
         }
         let own = self.load_index(document);

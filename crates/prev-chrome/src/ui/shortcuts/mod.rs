@@ -565,6 +565,14 @@ pub fn binding(action: Action) -> Option<Binding> {
 }
 
 impl Action {
+    /// These go on past a sheet, to the app.
+    pub fn is_window_action(self) -> bool {
+        matches!(
+            self,
+            Self::Open | Self::CloseWindow | Self::Quit | Self::Settings | Self::ToggleFullscreen
+        )
+    }
+
     pub fn switches_tabs(self) -> bool {
         matches!(self, Self::NextTab | Self::PreviousTab | Self::SelectTab(_))
     }

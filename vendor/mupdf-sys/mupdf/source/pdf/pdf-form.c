@@ -40,24 +40,14 @@ enum
 	SigFlag_AppendOnly = 2
 };
 
-const char *pdf_field_value(fz_context *ctx, pdf_obj *field)
+/* Cove: MuPDF put an answer kept as a stream back into the field as text, so
+ * only reading a form counted as editing it. */
+char *pdf_load_field_value(fz_context *ctx, pdf_obj *field)
 {
 	pdf_obj *v = pdf_dict_get_inheritable(ctx, field, PDF_NAME(V));
-	if (pdf_is_name(ctx, v))
-		return pdf_to_name(ctx, v);
 	if (pdf_is_stream(ctx, v))
-	{
-		// FIXME: pdf_dict_put_inheritable...
-		char *str = pdf_new_utf8_from_pdf_stream_obj(ctx, v);
-		fz_try(ctx)
-			pdf_dict_put_text_string(ctx, field, PDF_NAME(V), str);
-		fz_always(ctx)
-			fz_free(ctx, str);
-		fz_catch(ctx)
-			fz_rethrow(ctx);
-		v = pdf_dict_get(ctx, field, PDF_NAME(V));
-	}
-	return pdf_to_text_string(ctx, v);
+		return pdf_new_utf8_from_pdf_stream_obj(ctx, v);
+	return fz_strdup(ctx, pdf_is_name(ctx, v) ? pdf_to_name(ctx, v) : pdf_to_text_string(ctx, v));
 }
 
 int pdf_field_flags(fz_context *ctx, pdf_obj *obj)
@@ -163,7 +153,7 @@ static void pdf_field_mark_dirty(fz_context *ctx, pdf_obj *field)
 
 static void update_field_value(fz_context *ctx, pdf_document *doc, pdf_obj *obj, const char *text)
 {
-	const char *old_text;
+	pdf_obj *old;
 	pdf_obj *grp;
 
 	if (!text)
@@ -176,8 +166,9 @@ static void update_field_value(fz_context *ctx, pdf_document *doc, pdf_obj *obj,
 		obj = grp;
 
 	/* Only update if we change the actual value. */
-	old_text = pdf_dict_get_text_string(ctx, obj, PDF_NAME(V));
-	if (old_text && !strcmp(old_text, text))
+	/* Cove: a stream, a name and a list all read as an empty text here. */
+	old = pdf_dict_get_inheritable(ctx, obj, PDF_NAME(V));
+	if ((!old || pdf_is_string(ctx, old)) && !strcmp(pdf_to_text_string(ctx, old), text))
 		return;
 
 	// TODO: if field is a checkbox, V should be a name and not a string!
@@ -1209,6 +1200,7 @@ int pdf_set_text_field_value(fz_context *ctx, pdf_annot *widget, const char *upd
 {
 	pdf_document *doc;
 	pdf_keystroke_event evt = { 0 };
+	char *old_value = NULL;
 	char *new_change = NULL;
 	char *new_value = NULL;
 	char *merged_value = NULL;
@@ -1217,6 +1209,7 @@ int pdf_set_text_field_value(fz_context *ctx, pdf_annot *widget, const char *upd
 	begin_annot_op(ctx, widget, "Edit text field");
 	doc = widget->page->doc;
 
+	fz_var(old_value);
 	fz_var(new_value);
 	fz_var(new_change);
 	fz_var(merged_value);
@@ -1224,7 +1217,7 @@ int pdf_set_text_field_value(fz_context *ctx, pdf_annot *widget, const char *upd
 	{
 		if (!widget->ignore_trigger_events)
 		{
-			evt.value = pdf_annot_field_value(ctx, widget);
+			evt.value = old_value = pdf_load_annot_field_value(ctx, widget);
 			evt.change = update;
 			evt.selStart = 0;
 			evt.selEnd = (int)strlen(evt.value);
@@ -1260,6 +1253,7 @@ int pdf_set_text_field_value(fz_context *ctx, pdf_annot *widget, const char *upd
 		fz_free(ctx, new_change);
 		fz_free(ctx, evt.newChange);
 		fz_free(ctx, merged_value);
+		fz_free(ctx, old_value);
 	}
 	fz_catch(ctx)
 	{
@@ -2318,9 +2312,16 @@ char *pdf_field_event_format(fz_context *ctx, pdf_document *doc, pdf_obj *field)
 		pdf_obj *action = pdf_dict_getp_inheritable(ctx, field, "AA/F/JS");
 		if (action)
 		{
-			const char *value = pdf_field_value(ctx, field);
-			pdf_js_event_init(js, field, value, 1);
-			pdf_execute_js_action(ctx, doc, field, "AA/F/JS", action);
+			char *value = pdf_load_field_value(ctx, field);
+			fz_try(ctx)
+			{
+				pdf_js_event_init(js, field, value, 1);
+				pdf_execute_js_action(ctx, doc, field, "AA/F/JS", action);
+			}
+			fz_always(ctx)
+				fz_free(ctx, value);
+			fz_catch(ctx)
+				fz_rethrow(ctx);
 			return pdf_js_event_value(js);
 		}
 	}
@@ -2353,7 +2354,7 @@ void pdf_field_event_calculate(fz_context *ctx, pdf_document *doc, pdf_obj *fiel
 		pdf_obj *action = pdf_dict_getp_inheritable(ctx, field, "AA/C/JS");
 		if (action)
 		{
-			char *old_value = fz_strdup(ctx, pdf_field_value(ctx, field));
+			char *old_value = pdf_load_field_value(ctx, field);
 			char *new_value = NULL;
 			fz_var(new_value);
 			fz_try(ctx)
@@ -2443,10 +2444,17 @@ static fz_matrix get_annot_transform(fz_context *ctx, pdf_obj *annot, pdf_obj *a
 	return fz_make_matrix(w, 0, 0, h, x, y);
 }
 
+/* Cove: obj for a second holder: a copy, unless it has a number. Writing would
+ * renumber what is inside one with two holders twice. */
+static pdf_obj *pdf_unshared_obj(fz_context *ctx, pdf_obj *obj)
+{
+	return pdf_is_indirect(ctx, obj) ? pdf_keep_obj(ctx, obj) : pdf_deep_copy_obj(ctx, obj);
+}
+
 static void pdf_bake_annot(fz_context *ctx, fz_buffer *buf, pdf_document *doc, pdf_obj *page, pdf_obj *res_xobj, pdf_obj *annot)
 {
 	fz_matrix m;
-	pdf_obj *ap;
+	pdf_obj *ap, *oc;
 	char name[20];
 
 	int flags = pdf_dict_get_int(ctx, annot, PDF_NAME(F));
@@ -2466,11 +2474,24 @@ static void pdf_bake_annot(fz_context *ctx, fz_buffer *buf, pdf_document *doc, p
 		pdf_dict_put(ctx, ap, PDF_NAME(Type), PDF_NAME(XObject));
 		pdf_dict_put(ctx, ap, PDF_NAME(Subtype), PDF_NAME(Form));
 		m = get_annot_transform(ctx, annot, ap);
+		/* Cove: a mark on a layer stays on it. The layer goes around the drawing, which another mark can share. */
+		oc = pdf_dict_get(ctx, annot, PDF_NAME(OC));
+		if (oc)
+		{
+			pdf_obj *res = pdf_dict_get(ctx, page, PDF_NAME(Resources));
+			pdf_obj *layers = pdf_cove_own_value(ctx, res, PDF_NAME(Properties));
+			if (!pdf_is_dict(ctx, layers))
+				layers = pdf_dict_put_dict(ctx, res, PDF_NAME(Properties), 1);
+			pdf_dict_puts_drop(ctx, layers, name, pdf_unshared_obj(ctx, oc));
+			fz_append_printf(ctx, buf, "/OC /%s BDC\n", name);
+		}
 		fz_append_printf(ctx, buf,
 			"q\n%g %g %g %g %g %g cm\n/%s Do\nQ\n",
 			m.a, m.b, m.c, m.d, m.e, m.f,
 			name
 		);
+		if (oc)
+			fz_append_string(ctx, buf, "EMC\n");
 	}
 }
 
@@ -2492,22 +2513,27 @@ static void pdf_bake_page(fz_context *ctx, pdf_document *doc, pdf_obj *page, int
 	fz_var(prologue);
 	fz_var(new_contents);
 
-	annots = pdf_dict_get(ctx, page, PDF_NAME(Annots));
+	/* Cove: the marks leave this page's list and their pictures go into its
+	 * other ones. Another page can share any of these. */
+	annots = pdf_cove_own_value(ctx, page, PDF_NAME(Annots));
 	if (pdf_array_len(ctx, annots) == 0)
 		return;
 
 	/* Cove: a damaged file can name a list that it lacks. */
-	res = pdf_dict_get(ctx, page, PDF_NAME(Resources));
+	res = pdf_cove_own_value(ctx, page, PDF_NAME(Resources));
 	if (!pdf_is_dict(ctx, res))
 	{
 		res = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
 		if (pdf_is_dict(ctx, res))
-			pdf_dict_put(ctx, page, PDF_NAME(Resources), res);
+		{
+			pdf_dict_put_drop(ctx, page, PDF_NAME(Resources), pdf_unshared_obj(ctx, res));
+			res = pdf_cove_own_value(ctx, page, PDF_NAME(Resources));
+		}
 		else
 			res = pdf_dict_put_dict(ctx, page, PDF_NAME(Resources), 4);
 	}
 
-	res_xobj = pdf_dict_get(ctx, res, PDF_NAME(XObject));
+	res_xobj = pdf_cove_own_value(ctx, res, PDF_NAME(XObject));
 	if (!pdf_is_dict(ctx, res_xobj))
 		res_xobj = pdf_dict_put_dict(ctx, res, PDF_NAME(XObject), 8);
 

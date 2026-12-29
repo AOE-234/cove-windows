@@ -643,6 +643,11 @@ fn ui_invariant_385_markdown_editor_and_compact_find() {
         finish(&mut app);
         assert!(label_bounds(&mut app, "2 of 2").is_some(), "{width}");
         app.shortcut(Action::Undo);
+        assert!(app.prev.markdown_mut(id).unwrap().has_unsaved_edits());
+        toolbar_click(&mut app, iced::Point::new(width - 60., 400.));
+        finish(&mut app);
+        assert!(app.prev.markdown_mut(id).unwrap().has_unsaved_edits());
+        app.shortcut(Action::Undo);
         assert!(!app.prev.markdown_mut(id).unwrap().has_unsaved_edits());
     }
 }

@@ -205,7 +205,6 @@ pages-paste = { $count ->
     [few] Lipește { $count } pagini
    *[other] Lipește { $count } de pagini
 }
-pages-crop = Decupează la selecție
 pages-select-all = Selectează toate paginile
 pages-delete = { $count ->
     [one] Șterge pagina

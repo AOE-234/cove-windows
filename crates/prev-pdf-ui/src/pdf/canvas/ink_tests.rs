@@ -313,8 +313,9 @@ fn recorded_path(shape: usize, speed: f32) -> (Trace, Trace) {
 }
 
 #[test]
-fn recorded_pen_paths_stay_on_the_pointers_path() {
-    // The pointer itself reports whole points, up to 0.71 pt off.
+fn recorded_pen_paths_replay_through_the_canvas() {
+    // Each stroke stays on the pointer's path, which the pointer itself
+    // reports up to 0.71 pt off in whole points.
     for zoom in [1.0, 2.0] {
         for speed in [300., 700.] {
             let (_dir, mut v, _) = zoomed_pen(zoom);

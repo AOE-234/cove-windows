@@ -537,7 +537,8 @@ fn copy_pages_includes_the_open_field() {
     let pages = pdf.viewer().unwrap().page_count();
     for clip in [Clip::Nothing, Clip::Pages] {
         let paste = matches!(clip, Clip::Pages);
-        let mut tasks = vec![pdf.update(Message::Pasted(Ok(clip)))];
+        let place = pdf.paste_place().unwrap();
+        let mut tasks = vec![pdf.update(Message::Pasted(place, Ok(clip)))];
         while let Some(task) = tasks.pop() {
             for message in super::tests::all_outputs(task) {
                 tasks.push(pdf.update(message));

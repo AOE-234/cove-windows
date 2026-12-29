@@ -85,6 +85,7 @@ pub struct Pointed {
     over: Cell<Option<controls::Pane>>,
     last: Cell<Option<controls::Pane>>,
     held: Cell<bool>,
+    held_key: Cell<bool>,
 }
 
 impl Pointed {
@@ -120,6 +121,21 @@ impl Pointed {
         ) && self.held.take()
     }
 
+    /// A press brought another page into use. A key still held from before it
+    /// must not type over a grade there.
+    pub fn ignore_held_key(&self) {
+        self.held_key.set(true);
+    }
+
+    /// Whether `event` only repeats such a key.
+    fn ignores(&self, event: &Event) -> bool {
+        let Event::Keyboard(iced::keyboard::Event::KeyPressed { repeat, .. }) = event else {
+            return false;
+        };
+        self.held_key.set(self.held_key.get() && *repeat);
+        self.held_key.get()
+    }
+
     /// `at` is `None` where something else lies over the pages.
     pub(crate) fn note(&self, event: &Event, at: Option<Point>) {
         if left_press(event) {
@@ -144,7 +160,7 @@ impl Pointed {
     }
 }
 
-fn left_press(event: &Event) -> bool {
+pub fn left_press(event: &Event) -> bool {
     let left = mouse::Event::ButtonPressed(mouse::Button::Left);
     matches!(event, Event::Mouse(press) if *press == left)
 }

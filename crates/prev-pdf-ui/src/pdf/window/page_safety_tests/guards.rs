@@ -2,7 +2,7 @@ use super::*;
 use crate::shortcuts::Action;
 use crate::ui::reading::actions::PageAction;
 
-fn add(window: &mut PdfWindow, page: usize, id: &str, kind: Kind) {
+pub(super) fn add(window: &mut PdfWindow, page: usize, id: &str, kind: Kind) {
     let annotation = Annotation::new(id, kind, Rect::new(0., 0., 24., 24.));
     let add = AgentEdit::Add { page, annotation };
     let task = window.update(Message::Edit(EditMessage::Agent(Box::new(add))));
@@ -41,6 +41,44 @@ fn a_late_note_color_never_lands_on_another_page() {
     save(&mut a);
     assert_eq!(read(0)[0].style.color, Some(Rgb::BLACK));
     assert!(read(3).is_empty());
+}
+
+#[test]
+fn a_note_that_cannot_be_read_gets_its_own_color_back_with_a_notice() {
+    let (_dir, path, mut a) = open(&WIDTHS);
+    add(&mut a, 3, "late", Kind::Note);
+    save(&mut a);
+    a.sidebar = Some(Sidebar::Notes);
+    let notes = a.load_notes();
+    deliver_until(&mut a, notes, |a| !a.notes.is_empty());
+    let card = |a: &PdfWindow| {
+        let (_, notes) = a.notes.iter().find(|(page, _)| *page == 3).unwrap();
+        notes[0].style.color
+    };
+    let own = card(&a);
+    a.viewer_mut().unwrap().markup.remove(&3);
+    let late = a.update(Message::SetNoteColor(3, "late".into(), Rgb::BLACK));
+    assert_eq!(card(&a), Some(Rgb::BLACK));
+    let unread = |message| match message {
+        Message::NoteColorReady {
+            id, color, ticket, ..
+        } => Message::NoteColorReady {
+            id,
+            color,
+            ticket,
+            annotation: None,
+        },
+        other => other,
+    };
+    let answers = super::super::tests::all_outputs(late).into_iter();
+    let next: Vec<_> = answers.map(|message| a.update(unread(message))).collect();
+    deliver_until(&mut a, Task::batch(next), |a| card(a) == own);
+    assert_eq!(a.pending_note_colors, 0);
+    let failed = crate::fl!("markup-note-color-failed");
+    assert_eq!(a.notice(), Some(failed.as_str()));
+    save(&mut a);
+    let notes = MupdfEngine.open(&path).unwrap().annotations(3).unwrap();
+    assert_eq!(notes[0].style.color, own);
 }
 
 #[test]
@@ -208,6 +246,29 @@ fn a_shorter_file_drops_the_bookmarks_it_has_no_pages_for() {
     assert_eq!(a.viewer().unwrap().page_count(), 2);
     let pages: Vec<_> = a.bookmarks().iter().map(|b| b.page).collect();
     assert_eq!(pages, [1]);
+}
+
+#[test]
+fn moving_pages_never_drops_bookmarks_that_could_not_be_read_at_opening() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let store = bookmarks::default_path().unwrap();
+    let mut alone = std::fs::File::options();
+    alone.read(true).share_mode(0);
+    for (readable_again, expected) in [(true, vec![0]), (false, vec![3])] {
+        let (_dir, _path, mut a) = open(&WIDTHS);
+        let _ = a.toggle_bookmark(3);
+        *a.bookmarks.borrow_mut() = Default::default();
+        a.bookmarks.borrow_mut().unread = true;
+        let held = (!readable_again).then(|| alone.open(&store).unwrap());
+        let moved = a.viewer_mut().unwrap().move_pages(&[3], 0);
+        let moved = a.viewer_task(moved);
+        deliver(&mut a, moved);
+        save(&mut a);
+        drop(held);
+        let all = BookmarkStore::read_for_update(&store).unwrap();
+        let pages: Vec<_> = all.get(&a.path).iter().map(|b| b.page).collect();
+        assert_eq!(pages, expected);
+    }
 }
 
 #[test]

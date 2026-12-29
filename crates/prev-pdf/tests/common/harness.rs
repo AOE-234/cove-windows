@@ -248,6 +248,102 @@ pub fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> 
         .expect("ends in time")
 }
 
+#[allow(unsafe_code, reason = "Asks Windows how much memory was in use")]
+pub fn most_memory_so_far() -> i64 {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Counters {
+        size: u32,
+        faults: u32,
+        working_sets_and_pools: [usize; 6],
+        committed: usize,
+        most_committed: usize,
+    }
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn K32GetProcessMemoryInfo(
+            process: *mut std::ffi::c_void,
+            counters: *mut Counters,
+            size: u32,
+        ) -> i32;
+    }
+    let size = size_of::<Counters>() as u32;
+    let mut counters = Counters {
+        size,
+        ..Default::default()
+    };
+    // SAFETY: Windows fills in no more than the size it is told.
+    let told = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, size) };
+    assert_ne!(told, 0, "{}", std::io::Error::last_os_error());
+    counters.most_committed as i64
+}
+
+/// Bytes the whole program holds. MuPDF and Rust both take theirs from the
+/// program's own heap.
+#[allow(unsafe_code, reason = "Asks Windows how much memory is in use")]
+pub fn in_use() -> usize {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Summary {
+        size: u32,
+        allocated: usize,
+        committed: usize,
+        reserved: usize,
+        most_reserved: usize,
+    }
+    unsafe extern "system" {
+        fn GetProcessHeap() -> *mut std::ffi::c_void;
+        fn HeapSummary(heap: *mut std::ffi::c_void, flags: u32, summary: *mut Summary) -> i32;
+    }
+    let mut summary = Summary {
+        size: size_of::<Summary>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the program's heap always exists, and `summary` tells its size.
+    let told = unsafe { HeapSummary(GetProcessHeap(), 0, &raw mut summary) };
+    assert_ne!(told, 0, "{}", std::io::Error::last_os_error());
+    summary.allocated
+}
+
+/// How many MB `show` takes for each file, in a process of its own: the most a
+/// process has held only grows. `test` is the test that calls this.
+pub fn megabytes_for(
+    test: &str,
+    files: impl FnOnce() -> Vec<Vec<u8>>,
+    show: fn(usize, &[u8]),
+) -> Vec<i64> {
+    if let Ok(file) = std::env::var("SHOW_FILE") {
+        let bytes = std::fs::read(&file).unwrap();
+        let which = std::env::var("SHOW_WHICH").unwrap().parse().unwrap();
+        // As much stack as Cove's own threads have, for deeply nested files.
+        let show = move || {
+            let before = most_memory_so_far();
+            show(which, &bytes);
+            println!("\nMB {}", (most_memory_so_far() - before) >> 20);
+        };
+        let thread = std::thread::Builder::new().stack_size(16 << 20);
+        thread.spawn(show).unwrap().join().unwrap();
+        return vec![];
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let run = |(which, bytes): (usize, Vec<u8>)| {
+        let file = dir.path().join(which.to_string());
+        std::fs::write(&file, bytes).unwrap();
+        let run = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env("SHOW_FILE", &file)
+            .env("SHOW_WHICH", which.to_string())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        let error = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "file {which}: {said}{error}");
+        let taken = said.lines().find_map(|line| line.strip_prefix("MB "));
+        taken.unwrap().parse().unwrap()
+    };
+    files().into_iter().enumerate().map(run).collect()
+}
+
 pub fn render_page(bytes: &[u8], width: u32, height: u32) -> Vec<[u8; 4]> {
     let (_dir, document) = open_doc(bytes);
     let area = PixelRect {

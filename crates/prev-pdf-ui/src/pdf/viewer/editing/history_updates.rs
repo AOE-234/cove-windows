@@ -154,10 +154,16 @@ impl PdfViewer {
         if let Some(id) = id {
             self.edit
                 .sent_marks
-                .retain(|(on, _, mark)| *on != page || mark.id != *id);
-            if let Edit::Add(mark, _) | Edit::Update(mark, _) = &edit {
-                self.edit.sent_marks.push((page, sent.order, mark.clone()));
-            }
+                .retain(|sent| sent.page != page || sent.id != *id);
+            self.edit.sent_marks.push(SentMark {
+                page,
+                order: sent.order,
+                id: id.clone(),
+                mark: match &edit {
+                    Edit::Add(mark, _) | Edit::Update(mark, _) => Some(mark.clone()),
+                    _ => None,
+                },
+            });
             self.edit
                 .pending_annotations
                 .insert(sent.order, (page, id.clone()));
@@ -171,6 +177,7 @@ impl PdfViewer {
             self.edit
                 .pending_fields
                 .insert(owner, (sent.order, value.clone()));
+            sent.field = Some(owner);
         }
         self.preview_change(page, &edit, &sent);
         #[cfg(test)]
@@ -210,6 +217,11 @@ impl PdfViewer {
                     source: last.generation - 1,
                     order: sent.order,
                 });
+        if let Edit::Remove(id) | Edit::RemoveForUndo(id, _) = edit {
+            self.edit
+                .pending_overlays
+                .retain(|o| o.page != page || o.annotation.id != *id);
+        }
         if undo {
             return;
         }
@@ -217,10 +229,13 @@ impl PdfViewer {
             Edit::Add(a, content) | Edit::Update(a, content) => (a, content),
             _ => return,
         };
-        // Moving and trimming already have their own background and draft.
+        // Moving and trimming already have their own background and draft,
+        // except for a mark the page does not show yet.
+        let waiting = |o: &PendingOverlay| o.page == page && o.annotation.id == a.id;
         if self
             .placed_lift(page, &a.id)
             .is_some_and(|l| l.images.is_some() || l.circle.is_some())
+            && !self.edit.pending_overlays.iter().any(waiting)
         {
             return;
         }
@@ -271,9 +286,7 @@ impl PdfViewer {
             .retain(|_, (order, _)| *order != sent.order);
         let removed_pending = self.edit.pending_annotations.remove(&sent.order);
         if result.is_err() {
-            self.edit
-                .sent_marks
-                .retain(|(_, order, _)| *order != sent.order);
+            self.edit.sent_marks.retain(|mark| mark.order != sent.order);
         }
         let edited = match result {
             Ok(edited) => edited,
@@ -313,6 +326,9 @@ impl PdfViewer {
                         *shown = before;
                     }
                     self.edit.history.failed(entry, sent.replay);
+                }
+                if let Some(owner) = sent.field {
+                    self.reread_field(owner);
                 }
                 self.requests.push(Request::Notice(crate::fl!(
                     "markup-change-failed",

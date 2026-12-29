@@ -1,0 +1,43 @@
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [14 0 R] /DA (/F 12 Tf) >> /Outlines 12 0 R /Names << /Dests 15 0 R >> /OCProperties << /OCGs [16 0 R] /D << /Order [16 0 R [16 0 R]] >> >> >>
+
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [13 0 R 14 0 R] /Resources << /Font << /F 5 0 R /T 8 0 R >> /XObject << /X 7 0 R /I 10 0 R >> /Shading << /S 11 0 R >> >> >>
+
+|q BT /F 12 Tf 20 200 Td (Grade 92) Tj ET Q q 9 0 0 9 20 20 cm /X Do /I Do Q [3 2] 0 d 2 w 5 5 m 90 90 l S
+BT /T 9 Tf 50 50 Td (a) Tj ET /S sh /Span << /ActualText (x) >> BDC EMC BI /W 2 /H 2 /CS /G /BPC 8 ID abcd EI
+
+<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 9 0 R >>
+
+<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /W [65 90 500 97 [500 600]] /DW 1000 >>
+
+/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << /XObject << /I 10 0 R >> >>|0 0 5 5 re f /I Do
+
+<< /Type /Font /Subtype /Type3 /FontBBox [0 0 750 750] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar 97 /LastChar 97 /Widths [1000] /Encoding << /Differences [97 /a] >> /CharProcs << /a 17 0 R >> /Resources << >> >>
+
+|/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+1 begincodespacerange <00> <FF> endcodespacerange
+1 beginbfrange <41> <5A> <0041> endbfrange
+1 beginbfchar <20> <0020> endbfchar endcmap end end
+
+/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceGray 3 <004080FF>]|abcd
+
+/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 /VerticesPerRow 2 /Decode [0 90 0 90 0 1]|abcdefghijkl
+
+<< /Type /Outlines /First 18 0 R /Last 18 0 R /Count 1 >>
+
+<< /Type /Annot /Subtype /FreeText /Rect [100 100 250 200] /DA (/Helv 12 Tf) /Contents (One) /RC (<body xmlns="http://www.w3.org/1999/xhtml"><style>div p { color: red }</style><p style="font-size:12pt">One
+<b><i>bold</i></b><span style="font-variant:small-caps">caps</span></p>
+<table><col span="2"/><tr><td colspan="2" rowspan="1">Cell</td></tr></table></body>) >>
+
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /V (Ada) /Rect [100 20 200 40] /MaxLen 40 /DA (/F 12 Tf) >>
+
+<< /Kids [19 0 R] >>
+
+<< /Type /OCG /Name (Layer) >>
+
+|1000 0 0 0 750 750 d1 0 0 750 750 re f
+
+<< /Title (Start) /Parent 12 0 R /Dest (here) >>
+
+<< /Names [(here) [3 0 R /XYZ 0 90 1]] /Limits [(here) (here)] >>

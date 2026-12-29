@@ -126,18 +126,10 @@ typedef jmp_buf fz_jmp_buf;
 void *fz_fopen_utf8(const char *name, const char *mode);
 int fz_remove_utf8(const char *name);
 
-char **fz_argv_from_wargv(int argc, wchar_t **wargv);
-void fz_free_argv(int argc, char **argv);
-
-
 /* Cope with systems (such as Windows) with no S_ISDIR */
 #ifndef S_ISDIR
 #define S_ISDIR(mode) ((mode) & S_IFDIR)
 #endif
-
-int64_t fz_stat_ctime(const char *path);
-int64_t fz_stat_mtime(const char *path);
-int fz_mkdir(char *path);
 
 
 /* inline is standard in C++. For some compilers we can enable it within

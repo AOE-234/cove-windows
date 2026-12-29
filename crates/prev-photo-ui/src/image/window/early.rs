@@ -121,9 +121,11 @@ impl ImageWindow {
                     let _ = sender.unbounded_send(Message::Early(index, load, false, made));
                 }
                 let result = std::panic::catch_unwind(|| {
+                    let copy_only = prev_image::decode::copy_only(&bytes, format);
                     let decoded = prev_image::decode::decode_owned(bytes, format)
                         .map_err(|error| error.describe())?;
                     let mut image = super::loaded_raster(decoded, Some(screen));
+                    image.copy_only = copy_only;
                     image.revision = Some(super::editor::Revision::new(identity));
                     Ok(image)
                 })

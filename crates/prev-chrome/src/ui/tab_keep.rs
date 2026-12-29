@@ -24,27 +24,32 @@ pub struct Kept<'a, Key, Message, Theme, Renderer> {
     pub content: Element<'a, Message, Theme, Renderer>,
     pub next: Option<(Key, Element<'a, Message, Theme, Renderer>)>,
     pub handed_over: bool,
+    /// The keys held, as the app knows them, a moment after the window does.
+    pub keys: Modifiers,
 }
 
 /// What a page was last told of the window's focus and the keys held down.
 #[derive(Clone, Copy)]
 struct Heard {
     focused: bool,
-    keys: Modifiers,
+    /// `None` before it was told of any.
+    keys: Option<Modifiers>,
 }
 
 impl Heard {
-    /// As freshly built pages (`PageCanvas`, `ReadingScroll`, `text_field`) take it.
+    /// As freshly built pages (`PageCanvas`, `ReadingScroll`, `text_field`)
+    /// take it. Some start with the keys of the shortcut that showed them,
+    /// which may be up by then.
     const NEW: Self = Self {
         focused: true,
-        keys: Modifiers::empty(),
+        keys: None,
     };
 
     fn hear(&mut self, event: &Event) {
         match event {
             Event::Window(window::Event::Focused) => self.focused = true,
             Event::Window(window::Event::Unfocused) => self.focused = false,
-            Event::Keyboard(keyboard::Event::ModifiersChanged(keys)) => self.keys = *keys,
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keys)) => self.keys = Some(*keys),
             _ => {}
         }
     }
@@ -56,10 +61,10 @@ impl Heard {
         } else {
             window::Event::Unfocused
         });
-        let keys = Event::Keyboard(keyboard::Event::ModifiersChanged(now.keys));
+        let keys = now.keys.filter(|_| self.keys != now.keys);
         [
             (self.focused != now.focused).then_some(focus),
-            (self.keys != now.keys).then_some(keys),
+            keys.map(|keys| Event::Keyboard(keyboard::Event::ModifiersChanged(keys))),
         ]
         .into_iter()
         .flatten()
@@ -75,6 +80,10 @@ struct Memory<Key> {
     shown: Heard,
     /// Each hidden tab's widget tree, and what it last heard.
     stash: HashMap<Key, (Tree, Heard)>,
+    /// The keys the app took to be held as this was built.
+    held: Modifiers,
+    /// `page_area::BUILT` when the pages were last told.
+    built: usize,
     next: layout::Node,
 }
 
@@ -123,6 +132,8 @@ where
             window: Heard::NEW,
             shown: Heard::NEW,
             stash: HashMap::new(),
+            held: self.keys,
+            built: 0,
             next: layout::Node::default(),
         })
     }
@@ -229,6 +240,13 @@ where
     ) {
         let memory = tree.state.downcast_mut::<Memory<Key>>();
         memory.window.hear(event);
+        let built = crate::page_area::BUILT.get();
+        if std::mem::replace(&mut memory.built, built) != built {
+            memory.shown.keys = None;
+            for (_, heard) in memory.stash.values_mut() {
+                heard.keys = None;
+            }
+        }
         let quiet = matches!(
             event,
             Event::Window(
@@ -257,8 +275,13 @@ where
             );
         }
         if quiet || !over {
-            let missed = memory.shown.missed(memory.window);
-            memory.shown = memory.window;
+            let mut now = memory.window;
+            // A key let go just before this was built: the app hears of it now.
+            if !memory.held.is_empty() && self.keys != memory.held {
+                now.keys = now.keys.or(Some(self.keys));
+            }
+            let missed = memory.shown.missed(now);
+            memory.shown = now;
             for missed in missed.filter(|missed| missed != event) {
                 self.content.as_widget_mut().update(
                     &mut tree.children[0],

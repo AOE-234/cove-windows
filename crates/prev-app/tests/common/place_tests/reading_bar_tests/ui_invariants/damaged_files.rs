@@ -58,8 +58,8 @@ fn rejected(name: &str, bytes: &[u8], heading: &str) {
         "{name}: invisible error"
     );
     app.shortcut(Action::Save);
-    app.shortcut(Action::Export);
-    pump(&mut app);
+    let doc = app.doc();
+    wait(&mut app, |a| a.prev.save_state(doc) == SaveState::Saved);
     assert!(
         label_bounds(&mut app, heading).is_some(),
         "{name}: error lost"

@@ -224,7 +224,7 @@ impl MarkdownWindow {
             ui::key_button::button(face, msg)
         };
 
-        if self.edit.confirm_show_theirs {
+        if self.edit.show_theirs != crate::edit::ShowTheirs::No {
             let sheet = sheet_card(
                 format!("Discard your changes to “{}”?", self.filename()),
                 "Loading the version from disk will discard the edits you haven’t saved yet."

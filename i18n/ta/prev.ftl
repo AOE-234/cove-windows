@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] பக்கத்தை ஒட்டு
    *[other] { $count } பக்கங்களை ஒட்டு
 }
-pages-crop = தேர்வுக்கேற்பச் செதுக்கு
 pages-select-all = எல்லாப் பக்கங்களையும் தேர்ந்தெடு
 pages-delete = { $count ->
     [one] பக்கத்தை நீக்கு

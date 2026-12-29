@@ -77,6 +77,7 @@ pub(super) fn run(dir: PathBuf, build: &str, session: u64, rx: Receiver<Row>) {
 }
 
 const LOCK: &str = "scroll-frames-v3.lock";
+const BUILD_LINE: &[u8] = b"# prev-frame-v3 build=";
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -170,9 +171,9 @@ impl Log {
         (&mut *f)
             .take((FIELDS.len() + 80) as u64)
             .read_to_end(&mut prefix)?;
-        if cut_off(&prefix) {
-            f.rewind()?;
+        if size == prefix.len() as u64 && begins_header(&prefix) {
             f.set_len(0)?;
+            f.rewind()?;
             f.write_all(header.as_bytes())?;
             f.write_all(rows)?;
             return f.flush();
@@ -180,7 +181,7 @@ impl Log {
         let mut lines = prefix.split_inclusive(|b| *b == b'\n');
         let recorded = lines
             .next()
-            .and_then(|l| l.strip_prefix(b"# prev-frame-v3 build="))
+            .and_then(|l| l.strip_prefix(BUILD_LINE))
             .and_then(|l| l.strip_suffix(b"\n"));
         if !recorded.is_some_and(valid_build)
             || lines.next().and_then(|l| l.strip_suffix(b"\n")) != Some(FIELDS.as_bytes())
@@ -224,28 +225,33 @@ impl Log {
     }
 }
 
-/// Whether a file that holds just `text` is new, or stopped inside its header
-/// when Cove or the computer did.
-fn cut_off(text: &[u8]) -> bool {
-    const START: &[u8] = b"# prev-frame-v3 build=";
-    let Some(rest) = text.strip_prefix(START) else {
-        return START.starts_with(text);
-    };
-    match rest.iter().position(|b| *b == b'\n') {
-        Some(at) => valid_build(&rest[..at]) && FIELDS.as_bytes().starts_with(&rest[at + 1..]),
-        None => {
-            b"unknown".starts_with(rest)
-                || rest.len() <= 41 && rest.iter().all(|b| b.is_ascii_hexdigit() || *b == b'+')
-        }
-    }
-}
-
 /// The build, then a number in every other field.
 fn valid_row(body: &[u8]) -> bool {
     let mut fields = body.split(|b| *b == b',');
     fields.next().is_some_and(valid_build)
         && fields.clone().count() == FIELDS.split(',').count() - 1
         && fields.all(|field| !field.is_empty() && field.iter().all(u8::is_ascii_digit))
+}
+
+/// Whether a file has nothing in it yet, or only the beginning of its first two
+/// lines: Cove ended or the disk was full while it was being written.
+fn begins_header(content: &[u8]) -> bool {
+    let Some(rest) = content.strip_prefix(BUILD_LINE) else {
+        return BUILD_LINE.starts_with(content);
+    };
+    match rest.iter().position(|b| *b == b'\n') {
+        Some(end) => {
+            let fields = &rest[end + 1..];
+            valid_build(&rest[..end])
+                && (FIELDS.as_bytes().starts_with(fields)
+                    || fields.strip_suffix(b"\n") == Some(FIELDS.as_bytes()))
+        }
+        None => {
+            b"unknown".starts_with(rest)
+                || valid_build(rest)
+                || rest.len() < 7 && rest.iter().all(u8::is_ascii_hexdigit)
+        }
+    }
 }
 
 fn valid_build(value: &[u8]) -> bool {
@@ -545,11 +551,34 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_or_cut_off_recording_starts_again() {
+        let whole = header("abc1234");
+        let unknown = header("unknown");
+        let mut left = vec![&unknown[..25], &unknown[..]];
+        left.extend([0, 1, 25, 29, 30, 40, whole.len() - 1].map(|end| &whole[..end]));
+        for left in left {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(FILE);
+            fs::write(&path, left).unwrap();
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            tx.try_send(row(1)).unwrap();
+            drop(tx);
+            run(dir.path().into(), "abc1234", 7, rx);
+            let logged = fs::read_to_string(&path).unwrap();
+            let rows = logged.strip_prefix(&whole);
+            let rows = rows.unwrap_or_else(|| panic!("{left:?} gave {logged:?}"));
+            assert_eq!(rows.lines().count(), 1, "{left:?}");
+            assert!(valid_row(rows.trim_end().as_bytes()), "{left:?}");
+        }
+    }
+
+    #[test]
     fn unsafe_existing_logs_are_left_alone() {
-        for kind in ["unrelated", "hardlinked"] {
+        for kind in ["unrelated", "almost", "hardlinked"] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join(FILE);
             let content = match kind {
+                "almost" => "# prev-frame-v3 notes".into(),
                 "unrelated" => "# prev-frame-v3 build=abc1234\nprivate notes\n".into(),
                 _ => header("abc1234"),
             };
@@ -563,28 +592,6 @@ mod tests {
                 content.as_bytes(),
                 "expected unchanged {kind} file"
             );
-        }
-    }
-
-    #[test]
-    fn a_file_cut_off_inside_its_header_starts_anew() {
-        let (mine, unknown) = (header("abc1234"), header("unknown"));
-        for left in [
-            "",
-            &mine[..9],
-            &mine[..26],
-            &mine[..60],
-            &unknown[..27],
-            &unknown[..unknown.len() - 1],
-        ] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join(FILE);
-            fs::write(&path, left).unwrap();
-            let batch = data("abc1234", 1);
-            let mut log = Log::open(dir.path()).unwrap();
-            log.append(&mine, batch.as_bytes(), CAP).unwrap();
-            let now = fs::read_to_string(&path).unwrap();
-            assert_eq!(now, mine.clone() + &batch, "after {left:?}");
         }
     }
 

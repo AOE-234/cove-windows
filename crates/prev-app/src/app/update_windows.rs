@@ -18,7 +18,6 @@ impl Prev {
         };
         if self.focused == Some(id) {
             self.control = false;
-            prev::dnd::set_prefer_move(false);
         }
         let window = self.windows.get_mut(&id).unwrap();
         window.set_modifiers(Modifiers::empty());
@@ -77,8 +76,16 @@ impl Prev {
         } else {
             Task::none()
         };
-        let refreshed = Task::batch([refreshed, chrome]);
+        let refreshed = Task::batch([refreshed, chrome, self.look_for_models()]);
         let refreshed = Task::batch([refreshed, self.focus_start(id, false)]);
+        // A picture of a note may have been put in its place meanwhile.
+        let refreshed = match self.active(id) {
+            Some(doc) => {
+                let pictures = self.update_markdown(doc, |note| note.refresh_linked_images());
+                Task::batch([refreshed, pictures])
+            }
+            None => refreshed,
+        };
         // Back from the system's own dialogs or settings, where the
         // default app may have changed.
         if self
@@ -339,9 +346,8 @@ impl Prev {
 
     fn recover_closed_tab(&mut self, mut tab: Tab) -> Task<Message> {
         self.stop_closing(tab.id);
-        tab.set_fullscreen(false);
-        tab.set_pointer_inside(true);
-        tab.set_pdf_active(true);
+        // The keys of the shortcut that closed it were let go of over nothing.
+        tab.enter(false, true, Modifiers::empty());
         let doc = tab.id;
         let opened = self.open_window_with_tab(tab);
         if self.save_state(doc) == SaveState::Failed {
@@ -444,7 +450,7 @@ impl Prev {
                     self.finish_share();
                 } else {
                     self.share_wait = None;
-                    prev::share::drop_pending();
+                    self.refuse_share(id, &path, true);
                 }
             }
         }
@@ -499,6 +505,10 @@ impl Prev {
             };
             return self.with_pdf(doc, |pdf| pdf.update(focus));
         }
+        let shown = operate(operation::scope(
+            scope.clone(),
+            ui::reading::folder::show_focused(),
+        ));
         if modifiers.shift() {
             operate(operation::scope(
                 scope,
@@ -507,6 +517,7 @@ impl Prev {
         } else {
             operate(operation::scope(scope, operation::focusable::focus_next()))
         }
+        .chain(shown)
     }
 
     pub(super) fn on_key(
@@ -515,6 +526,16 @@ impl Prev {
         key: Key,
         modifiers: Modifiers,
     ) -> Task<Message> {
+        // The safe answer has the keyboard once the question can be read.
+        if modifiers.is_empty()
+            && matches!(
+                key,
+                Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space)
+            )
+            && let Some(doc) = self.late_question(id)
+        {
+            return self.shortcut(doc, Action::Escape);
+        }
         if shortcuts::typing_key(&key, modifiers) && self.blocks_shortcut_input(id) {
             return Task::none();
         }
@@ -562,10 +583,9 @@ impl Prev {
         if !self.windows.contains_key(&id) {
             return Task::none();
         }
-        // Shift moves dropped pages instead of copying them; Ctrl puts
-        // drops in the sidebar.
+        // Ctrl puts drops in the sidebar. Whether dropped pages move is asked
+        // of the keyboard as they are let go.
         self.control = prev::dnd::sidebar_shortcut(modifiers);
-        prev::dnd::set_prefer_move(modifiers.shift());
         self.windows.get_mut(&id).unwrap().set_modifiers(modifiers);
         Task::none()
     }

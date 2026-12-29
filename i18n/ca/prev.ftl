@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Enganxa la pàgina
    *[other] Enganxa { $count } pàgines
 }
-pages-crop = Retalla a la selecció
 pages-select-all = Selecciona totes les pàgines
 pages-delete = { $count ->
     [one] Suprimeix la pàgina

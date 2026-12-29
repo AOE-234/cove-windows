@@ -31,7 +31,10 @@ double press goes on by whole words.
 **Markdown** (`markdown.rs`) is Cove's own reader over `pulldown-cmark`: every word is
 shown, indented passages, text inside HTML and words beside a picture too; simple formulas
 are written in ordinary characters, in Cambria; replies that stream in reuse what is finished; and
-nesting without end stays shallow.
+nesting without end stays shallow. HTML gives raised, lowered and struck out words, pictures,
+lists and check boxes. Words between angle brackets that are no HTML are shown as they are
+written; a tag of one letter is hidden also with a bare word HTML knows, as in
+`<a href="x" download>`, and `a <b and c> d` stays.
 
 **Scrolling** (`scrollable.rs`, `scrollable/hand.rs`): the reader can lock an axis, set the
 wheel's speed, drag the page by hand, and give a new view its offset before the first

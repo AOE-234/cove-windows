@@ -153,6 +153,23 @@ impl OpenText {
     }
 }
 
+impl TextEdit {
+    /// Whether the open note or text box is as it was opened, so that
+    /// neither leaving it nor saving meanwhile has anything to write.
+    fn unchanged(&self, open: &OpenText) -> bool {
+        let color = self.annotation.style.color;
+        !self.fresh
+            && open.color_before.is_none_or(|before| before == color)
+            && !self.title_changed()
+            && open.clean.as_deref() == Some(self.content.text().as_str())
+            && self.runs == self.annotation.runs
+    }
+
+    fn title_changed(&self) -> bool {
+        self.annotation.kind == Kind::Note && self.title.trim() != note_title(&self.annotation)
+    }
+}
+
 impl PdfViewer {
     pub(super) fn open_new_note(&mut self, page: usize, rect: Rect) {
         let mut annotation = Annotation::new(new_id(), Kind::Note, rect);
@@ -623,6 +640,9 @@ impl PdfViewer {
             });
         }
         let edit = self.edit.text.as_ref()?;
+        if edit.unchanged(&self.edit.open) {
+            return None;
+        }
         let mut mark = edit.annotation.clone();
         let body = edit.content.text();
         if mark.kind == Kind::FreeText {
@@ -660,24 +680,14 @@ impl PdfViewer {
         let Some(edit) = self.edit.text.take() else {
             return Task::none();
         };
-        let chosen_color = edit.annotation.style.color;
-        let color_changed = open
-            .color_before
-            .is_some_and(|before| before != chosen_color);
-        let title = edit.title.trim();
-        let body = edit.content.text();
-        let title_changed =
-            edit.annotation.kind == Kind::Note && title != note_title(&edit.annotation);
-        let content_changed = open.clean.as_deref() != Some(body.as_str());
-        if !edit.fresh
-            && !color_changed
-            && !title_changed
-            && !content_changed
-            && edit.runs == edit.annotation.runs
-        {
+        if edit.unchanged(&open) {
             self.drop_typed_lift(&edit.annotation);
             return Task::none();
         }
+        let title = edit.title.trim();
+        let body = edit.content.text();
+        let title_changed = edit.title_changed();
+        let content_changed = open.clean.as_deref() != Some(body.as_str());
         if edit.annotation.kind == Kind::FreeText {
             return self.commit_box(edit, open, body);
         }
@@ -710,32 +720,35 @@ impl PdfViewer {
         self.change(edit.page, before, after, None, None)
     }
 
-    /// The page something pasted at `at`, in document space, goes on: the
-    /// one nearest it, or the current page.
-    fn paste_page(&self, at: Option<(f32, f32)>) -> usize {
-        at.and_then(|(x, y)| self.layout.hit_nearest(x, y))
-            .map_or(self.current, |(page, _)| page)
+    /// The page something pasted at `at` goes on: that one, or the current.
+    fn paste_page(&self, at: Option<(usize, Point)>) -> usize {
+        at.map_or(self.current, |(page, _)| page)
             .min(self.page_count().saturating_sub(1))
     }
 
-    /// A `width` by `height` rect on `page` centered on `at`, in document
-    /// space, or in the middle of what is visible, kept on the page.
-    pub(super) fn placed(
-        &self,
-        page: usize,
-        width: f32,
-        height: f32,
-        at: Option<(f32, f32)>,
-    ) -> Rect {
+    /// The middle of what is visible, on the current page.
+    pub(in crate::pdf) fn middle_shown(&self) -> Option<(usize, Point)> {
+        let page = self.paste_page(None);
+        (page < self.page_count()).then(|| (page, self.middle_of(page)))
+    }
+
+    /// The point of `page` in the middle of what is visible.
+    fn middle_of(&self, page: usize) -> Point {
         let size = self.info.page_sizes[page];
-        let (x, y) = at.unwrap_or((
-            self.view.x + self.view.width / 2.0,
-            self.view.y + self.view.height / 2.0,
-        ));
-        let center = self
-            .layout
-            .to_page(page, x, y)
-            .unwrap_or(Point::new(size.width / 2.0, size.height / 2.0));
+        self.layout
+            .to_page(
+                page,
+                self.view.x + self.view.width / 2.0,
+                self.view.y + self.view.height / 2.0,
+            )
+            .unwrap_or(Point::new(size.width / 2.0, size.height / 2.0))
+    }
+
+    /// A `width` by `height` rect on `page` centered on `at`, or in the
+    /// middle of what is visible, kept on the page.
+    pub(super) fn placed(&self, page: usize, width: f32, height: f32, at: Option<Point>) -> Rect {
+        let size = self.info.page_sizes[page];
+        let center = at.unwrap_or_else(|| self.middle_of(page));
         let x = center
             .x
             .clamp(width / 2.0, (size.width - width / 2.0).max(width / 2.0));
@@ -750,25 +763,19 @@ impl PdfViewer {
         )
     }
 
-    /// Pasted annotations from the context menu have an explicit page and
-    /// page-space anchor. Ordinary keyboard Paste keeps its existing layout.
     pub(super) fn paste_image(
         &mut self,
         image: Arc<Bitmap>,
-        at: Option<(f32, f32)>,
-        exact: Option<(usize, Point)>,
+        at: Option<(usize, Point)>,
     ) -> Task<PdfMessage> {
-        let page = exact.map_or_else(|| self.paste_page(at), |(page, _)| page);
+        let page = self.paste_page(at);
         let size = self.info.page_sizes[page];
         let (width, height) = (image.width as f32 * 0.75, image.height as f32 * 0.75);
         let fit = (size.width * 0.8 / width.max(1.0))
             .min(size.height * 0.8 / height.max(1.0))
             .min(1.0);
         let (width, height) = (width * fit, height * fit);
-        let rect = exact.map_or_else(
-            || self.placed(page, width, height, at),
-            |(_, point)| centered(point, width, height),
-        );
+        let rect = self.placed(page, width, height, at.map(|(_, point)| point));
         let mut annotation = Annotation::new(new_id(), Kind::Stamp, rect);
         annotation.subject = Some("Image".into());
         self.edit.tool = Tool::Select;
@@ -783,20 +790,16 @@ impl PdfViewer {
     pub(super) fn paste_text(
         &mut self,
         text: String,
-        at: Option<(f32, f32)>,
-        exact: Option<(usize, Point)>,
+        at: Option<(usize, Point)>,
     ) -> Task<PdfMessage> {
-        let page = exact.map_or_else(|| self.paste_page(at), |(page, _)| page);
+        let page = self.paste_page(at);
         let mut annotation = self.new_text(Rect::default());
         annotation.contents = text.replace("\r\n", "\n").trim_end().to_owned();
         let fitted = annotation.fitted_text(self.info.page_sizes[page]);
         let size = self.info.page_sizes[page];
         let width = fitted.width().min(size.width * 0.9);
         let height = fitted.height().min(size.height * 0.9);
-        annotation.rect = exact.map_or_else(
-            || self.placed(page, width, height, at),
-            |(_, point)| centered(point, width, height),
-        );
+        annotation.rect = self.placed(page, width, height, at.map(|(_, point)| point));
         annotation.rect = annotation.fitted_text(size);
         self.edit.tool = Tool::Select;
         self.add(page, annotation, None)

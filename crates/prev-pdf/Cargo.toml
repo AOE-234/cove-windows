@@ -25,3 +25,8 @@ futures = "0.3"
 # The cache ownership check calls MuPDF directly (tests/mupdf_cache_ownership.rs).
 mupdf-sys = "0.8"
 tempfile = "3"
+
+# Test code, but also a program: cargo run -p prev-pdf --example ways_out FILE FOLDER
+[[example]]
+name = "ways_out"
+path = "tests/common/ways_out.rs"

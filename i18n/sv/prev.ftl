@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Klistra in sida
    *[other] Klistra in { $count } sidor
 }
-pages-crop = Beskär till markering
 pages-select-all = Markera alla sidor
 pages-delete = { $count ->
     [one] Radera sida

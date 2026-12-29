@@ -293,11 +293,21 @@ impl Start {
     /// pointer, so the keys and the filter keep the ring where they put
     /// it until the pointer moves. While files are picked with Ctrl or Shift,
     /// their rings show instead and the pointer moves nothing, keeping the
-    /// Shift-click anchor where it was.
+    /// Shift-click anchor where it was. A file the arrow keys picked is let go
+    /// once the pointer comes onto another.
     pub(super) fn pointed(&mut self, path: PathBuf) {
-        if self.picked.is_empty() {
-            self.selected = Some(path);
+        if self.picking() || self.selected.as_ref() == Some(&path) {
+            return;
         }
+        self.picked.clear();
+        self.selected = Some(path);
+    }
+
+    /// Picks one file alone, as in File Explorer, without the selection circles.
+    pub(super) fn pick_one(&mut self, path: PathBuf) {
+        self.picked = vec![path.clone()];
+        self.by_arrow = true;
+        self.selected = Some(path);
     }
 
     /// Whether files are picked by click or Ctrl+A: every card then

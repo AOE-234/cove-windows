@@ -187,7 +187,7 @@ fn moving_a_window_over_pages_adds_nothing_unless_a_card_is_chosen() {
 fn window_drop_onto_add_card_or_pages_gap_copies_pages_with_grades() {
     // 1. Add card carries in-progress typing + undo restores 1 page
     let mut s = setup("Student A.pdf", None);
-    let source_fields = fields_on_disk(&s.source_path, 0);
+    let mut source_fields = fields_on_disk(&s.source_path, 0);
     click_field(&mut s.driver, s.source, "name");
     s.driver
         .send_edit(s.source_doc, EditMessage::FieldInput("A 95/100".into()));
@@ -204,15 +204,16 @@ fn window_drop_onto_add_card_or_pages_gap_copies_pages_with_grades() {
         (s.source, 1)
     );
     assert!(!s.driver.pdf(s.source).unwrap().is_typing());
+    s.driver.send(Message::Perform(s.source, Action::Save));
+    wait_saved(&mut s.driver, s.source_doc);
     assert_eq!(page_count_on_disk(&s.source_path), 1);
-    for ((name, value), (_, before)) in fields_on_disk(&s.source_path, 0).iter().zip(&source_fields)
-    {
+    for (name, value) in &mut source_fields {
         if name == "name" {
-            assert!(value == before || value == "A 95/100", "{name}={value}");
-        } else {
-            assert_eq!(value, before, "{name}");
+            *value = "A 95/100".into();
         }
     }
+    assert_eq!(fields_on_disk(&s.source_path, 0), source_fields);
+    assert!(has_grade(&s.source_path, 0, "A 95/100"));
     s.save_target();
     assert_eq!(page_count_on_disk(&s.target_path), 2);
     assert!(has_grade(&s.target_path, 1, "A 95/100") && fields_empty(&s.target_path, 0));
@@ -1434,6 +1435,13 @@ fn drops_382_markdown_editor_keeps_its_other_tabs_when_split() {
     let peer = s.driver.prev.tab_showing(&path).unwrap();
     s.driver
         .send(Message::Strip(s.source, StripMessage::Select(s.source_doc)));
+    let note = s.source_doc;
+    assert!(s.driver.run_until(LIMIT, |d| {
+        let Content::Document(doc) = &d.prev.tab(note).unwrap().content else {
+            return false;
+        };
+        (doc.markdown.as_ref()).is_some_and(|note| note.counts().0 > 0)
+    }));
     s.driver.send(Message::Markdown(
         s.source_doc,
         markdown::Message::ToggleEdit,

@@ -181,9 +181,7 @@ impl Prev {
         let picked = start.picked_shown(recent);
         let files = match clicked {
             Some(path) if !picked.contains(&path) => {
-                let start = self.start_mut(window).unwrap();
-                start.picked = vec![path.clone()];
-                start.selected = Some(path.clone());
+                self.start_mut(window).unwrap().pick_one(path.clone());
                 vec![path]
             }
             _ => picked,
@@ -214,6 +212,7 @@ impl Prev {
         // Use the same snapshot for this check and the eventual move.
         // A password prompt (or a delayed file watcher) can still show the
         // old file after something else has taken its place.
+        let mut left = Batch::default();
         question.files.retain(|(path, observed)| {
             let changed = all_showing(&self.windows, path).into_iter().any(|doc| {
                 let known = self.tab(doc).and_then(|tab| match &tab.content {
@@ -223,13 +222,14 @@ impl Prev {
                 known.is_some_and(|known| Some(&known) != observed.as_ref())
             });
             if changed {
-                self.trash_batches.push(Batch {
-                    stayed: vec![(path.clone(), refusal_words(&Refusal::Replaced))],
-                    ..Batch::default()
-                });
+                let why = refusal_words(&Refusal::Replaced);
+                left.stayed.push((path.clone(), why));
             }
             !changed
         });
+        if !left.stayed.is_empty() {
+            self.trash_batches.push(left);
+        }
         paths = question
             .files
             .iter()

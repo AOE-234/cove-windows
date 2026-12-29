@@ -455,6 +455,13 @@ impl Prev {
         body: Element<'a, Message>,
     ) -> Element<'a, Message> {
         use ui::reading::ContextRow;
+        if let Some(WindowMenu {
+            at,
+            target: WindowMenuTarget::Files(menu),
+        }) = &window.menu
+        {
+            return self.paste_menu(id, body, *at, menu);
+        }
         let item = |icon, label: String, hint: Option<String>, pick: Option<WindowPick>| {
             ContextRow::Item {
                 icon,
@@ -578,7 +585,7 @@ impl Prev {
                 }
                 rows
             }
-            None => Vec::new(),
+            Some(WindowMenuTarget::Files(_)) | None => Vec::new(),
         };
         ui::reading::context_menu_escape(
             body,
@@ -622,6 +629,7 @@ impl Prev {
         };
         let window = &self.windows[&id];
         match menu.target {
+            WindowMenuTarget::Files(menu) => self.paste_pick(menu, pick),
             WindowMenuTarget::Start(target) => {
                 if window.settings_open || !matches!(window.active_tab().content, Content::Start(_))
                 {
@@ -636,7 +644,12 @@ impl Prev {
                     }
                     WindowPick::Remove => self.forget_recents(&[target.path]),
                     WindowPick::Trash => self.trash_from_start(id, Some(target.path)),
-                    WindowPick::CloseTab | WindowPick::CloseOtherTabs => Task::none(),
+                    WindowPick::CloseTab
+                    | WindowPick::CloseOtherTabs
+                    | WindowPick::Paste
+                    | WindowPick::NewWindow
+                    | WindowPick::AddPages
+                    | WindowPick::Combine => Task::none(),
                 }
             }
             WindowMenuTarget::StartSeveral => match pick {
@@ -771,7 +784,7 @@ impl Prev {
         let task = update(markdown);
         if document.path != markdown.path() {
             let path = markdown.path().to_owned();
-            document.path.clone_from(&path);
+            let left = std::mem::replace(&mut document.path, path.clone());
             // Back or a link may return to a file still open in another tab.
             // Rejoin its writer before accepting further edits.
             let mut reader = document.markdown.take().unwrap();
@@ -789,9 +802,15 @@ impl Prev {
             if let Some(Content::Document(document)) = self.tab_mut(id).map(|t| &mut t.content) {
                 document.markdown = Some(reader);
             }
+            // A place still waiting to be written belongs to the note left.
+            self.queue_place(id, &left);
         }
         self.save_markdown_preferences(id, before);
-        task.map(move |message| Message::Markdown(id, message))
+        let task = task.map(move |message| Message::Markdown(id, message));
+        match self.hand_over_size(id) {
+            Some(beside) => Task::batch([task, beside]),
+            None => task,
+        }
     }
 
     pub(super) fn save_markdown_preferences(&mut self, id: DocId, before: (u8, bool)) {

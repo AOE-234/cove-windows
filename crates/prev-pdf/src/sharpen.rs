@@ -110,7 +110,7 @@ pub(crate) fn tells_apart(
     if shown.is_empty() {
         return Ok(true);
     }
-    let copy = crate::mupdf_pages::page_copy(document, index, &|_| false, false)?;
+    let copy = crate::mupdf_pages::page_copy(document, index, &|_| false, false, false)?;
     let mut page = copy.load_pdf_page(0)?;
     let page_ctm = page.ctm()?;
     let (mut seen, mut matched) = (0, true);

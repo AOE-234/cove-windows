@@ -281,3 +281,38 @@ fn a_file_on_its_way_to_the_trash_gets_there_before_a_restart() {
     reached_the_trash(&mut d, &path);
     assert_eq!(d.prev.updates.handoffs, [true]);
 }
+
+#[test]
+fn a_ready_update_stays_until_a_look_finds_a_better_answer() {
+    use std::time::SystemTime;
+    let (dir, a) = form_in_folder();
+    let (mut d, _) = Driver::new().with_file(&a);
+    d.prev.updates.fixture(dir.path());
+    let ready = |d: &Driver| match &d.prev.updates.state {
+        State::Ready(_, stage) => Some(stage.dir.clone()),
+        _ => None,
+    };
+    let offer = ready(&d);
+    let day = Duration::from_secs(86400);
+    for age in [day, 30 * day] {
+        d.prev.updates.offered = Some(SystemTime::now() - age);
+        let next = d.prev.update(Message::Updates(Event::Timer(0)));
+        assert!(next.units() > 0, "it looks again another day");
+        assert!(ready(&d).is_some());
+    }
+    for answer in [State::Offline, State::Failed, State::Download] {
+        let next = d.prev.update(Message::Updates(Event::Finished(0, answer)));
+        assert!(next.units() > 0);
+        d.send(Message::Updates(Event::Progress(0, "0.14.25".into())));
+        assert_eq!(ready(&d), offer);
+    }
+    assert!(offer.as_ref().unwrap().exists());
+
+    d.send(Message::Updates(Event::Button));
+    d.send(Message::Updates(Event::Finished(0, State::Current)));
+    assert_eq!(ready(&d), offer, "the question is about this one");
+    d.send(Message::Updates(Event::Answered(false)));
+    d.send(Message::Updates(Event::Finished(0, State::Current)));
+    assert!(matches!(d.prev.updates.state, State::Current));
+    assert!(!offer.unwrap().exists());
+}

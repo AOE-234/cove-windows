@@ -17,8 +17,8 @@ impl Font {
             .map(|inner| Self { inner })
     }
 
-    pub(crate) fn from_bytes(name: &CStr, index: i32, font_data: &[u8]) -> Result<Self, Error> {
-        let buffer = Buffer::from_bytes(font_data)?;
+    /// The font keeps the buffer, and reads it for as long as it lives.
+    pub(crate) fn from_buffer(name: &CStr, index: i32, buffer: &Buffer) -> Result<Self, Error> {
         unsafe {
             ffi_try!(mupdf_new_font_from_buffer(
                 context(),

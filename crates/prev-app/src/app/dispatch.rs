@@ -129,6 +129,15 @@ impl Prev {
             }
             Message::StartContext(id, target, at) => self.on_start_context(id, target, at),
             Message::WindowMenu(id, pick) => self.window_menu_pick(id, pick),
+            Message::Pdf(doc, pdf_window::Message::PasteFiles(files, spot, at)) => {
+                self.paste_files(doc, files, Some(paste_files::Spot::Page(spot)), at)
+            }
+            Message::Image(doc, image_window::Message::PasteFiles(files)) => {
+                let photo = self.images_mut(doc).map(|images| images.current_index());
+                self.paste_files(doc, files, photo.map(paste_files::Spot::Photo), None)
+            }
+            Message::FilesPasted(found) => self.files_pasted(found),
+            Message::PasteRefused(doc, why) => self.paste_refused(doc, why),
             Message::WindowMenuEscape(id) => {
                 if let Some(window) = self.windows.get_mut(&id) {
                     window.menu_escaped = true;
@@ -336,6 +345,12 @@ impl Prev {
             | Message::Image(id, image_window::Message::OpenFileRequest(request))
             | Message::Markdown(id, markdown::Message::OpenFileRequest(request)) => {
                 self.handle_open_file_request(id, request)
+            }
+            Message::Pdf(id, pdf_window::Message::OpenDropped(files, _held))
+            | Message::Image(id, image_window::Message::OpenDropped(files, _held)) => {
+                self.locate(id).map_or_else(Task::none, |(window, _)| {
+                    self.open_from(files, OpenFrom::Strip(window))
+                })
             }
             Message::Pdf(id, pdf_window::Message::CloseWindow) => self.begin_tab_close(id, false),
             Message::ToggleAssistant(id) => {
@@ -600,8 +615,8 @@ impl Prev {
                 self.on_image_renamed(id, message, index)
             }
             Message::Image(id, message) => self.on_image_message(id, message),
-            Message::Markdown(id, markdown::Message::Renamed(from, result)) => {
-                self.on_markdown_renamed(id, from, result)
+            Message::Markdown(id, markdown::Message::Renamed(from, result, problem)) => {
+                self.on_markdown_renamed(id, from, result, problem)
             }
             Message::Markdown(id, message) => self.on_markdown_message(id, message),
             Message::MarkdownOutputFinished(id) => {
@@ -629,8 +644,8 @@ impl Prev {
             Message::Resized(id, size) => self.on_resized(id, size),
             Message::ModeKnown(id, mode) => self.on_mode_known(id, mode),
             Message::PointerMoved(id, point) => self.on_pointer_moved(id, point),
-            Message::DropDecodedTargeted(id, x, y, action, dropped, to_panel, target) => {
-                self.drop_in_targeted(id, (x, y), action, dropped, to_panel, target)
+            Message::DropDecodedTargeted(id, place, action, dropped, to_panel, target) => {
+                self.drop_arrived(id, &place, action, dropped, to_panel, target)
             }
             Message::PagesArrived(from, pages, arrived) => {
                 self.with_pdf(from, |pdf| pdf.pages_arrived(pages, arrived))

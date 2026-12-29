@@ -200,7 +200,6 @@ pages-copy = { $count ->
 pages-paste = { $count ->
    *[other] Dán { $count } trang
 }
-pages-crop = Cắt theo vùng chọn
 pages-select-all = Chọn tất cả các trang
 pages-delete = { $count ->
    *[other] Xóa trang

@@ -44,14 +44,18 @@ impl MarkdownWindow {
                 self.update(Message::Loaded(result))
             }
             Message::Loaded(Ok((source, disk_id))) => {
-                // A watcher can echo our own save. Refresh the preview but preserve the editor.
-                let same = self.edit.disk_identity.as_ref() == Some(&disk_id)
-                    && *self.edit.saved_text == source
-                    && !self.edit.confirm_show_theirs;
                 // A file that could not be read for a moment, as while it is
                 // synced or scanned, is no change once it reads the same.
+                let agreed = self.edit.show_theirs == edit::ShowTheirs::Agreed;
+                let same = self.edit.disk_identity.as_ref() == Some(&disk_id)
+                    && *self.edit.saved_text == source
+                    && !agreed;
                 self.edit.external_change = !same;
-                if self.edit.is_dirty() && !self.edit.confirm_show_theirs {
+                if self.edit.is_dirty() && !agreed {
+                    if same {
+                        // Nothing is left to choose between.
+                        self.edit.show_theirs = edit::ShowTheirs::No;
+                    }
                     return Task::none();
                 }
                 // Cove's own save, read back. The page shows it already.
@@ -61,9 +65,7 @@ impl MarkdownWindow {
                 let anchor = self.geometry.anchor();
                 let old = anchor.block.and_then(|(index, _)| self.item_key(index));
                 self.content_revision += 1;
-                self.items = markdown::parse(&source).collect();
-                self.blocks.resize_with(self.items.len(), Id::unique);
-                self.matches.clear();
+                self.set_items(&source);
                 // Arc<String> moves the read buffer intact, even for large files.
                 let source = Arc::new(source);
                 if !same {
@@ -105,8 +107,8 @@ impl MarkdownWindow {
                 // A failed refresh must leave the last readable snapshot intact.
                 // A switch to another file clears the identity and old text first.
                 if self.edit.disk_identity.is_some() || self.edit.is_dirty() {
-                    if self.edit.confirm_show_theirs {
-                        self.edit.confirm_show_theirs = false;
+                    if self.edit.show_theirs == edit::ShowTheirs::Agreed {
+                        self.edit.show_theirs = edit::ShowTheirs::No;
                         self.notice = Some(error);
                     }
                     self.edit.external_change = true;
@@ -146,6 +148,11 @@ impl MarkdownWindow {
                 }
                 Task::none()
             }
+            Message::ToggleFront => self.toggle_front(),
+            Message::RichEnded(batch) => {
+                self.rich_ended(&batch);
+                Task::none()
+            }
             Message::ToggleMermaidSource(index) => {
                 self.chrome.context = None;
                 if !self.rich_show_source.remove(&index) {
@@ -169,10 +176,12 @@ impl MarkdownWindow {
                 match picture {
                     Some(picture) => {
                         self.admit_picture(&picture);
+                        self.images_failed.remove(&url);
                         self.images.insert(url, picture);
                     }
                     None => {
                         self.images.remove(&url);
+                        self.images_failed.insert(url);
                     }
                 }
                 Task::none()
@@ -291,6 +300,8 @@ impl MarkdownWindow {
                 ..
             }) => {
                 self.edit.saving = false;
+                // A read begun before this save holds an older text.
+                self.load_generation += 1;
                 // Clear only the matching failure notice.
                 if let Some(failed) = self.edit.save_failed_notice.take()
                     && self.notice.as_ref() == Some(&failed)
@@ -307,7 +318,7 @@ impl MarkdownWindow {
                 self.edit.external_change = false;
                 self.edit.last_save_failed = false;
                 self.edit.conflict_sheet = false;
-                self.edit.confirm_show_theirs = false;
+                self.edit.show_theirs = edit::ShowTheirs::No;
                 let preview =
                     Task::batch([self.sync_preview_from_buffer(), self.saved_to_revert()]);
                 if self.edit.is_dirty() {
@@ -401,22 +412,22 @@ impl MarkdownWindow {
             }
             Message::ShowTheirVersion(confirmed) => {
                 if !confirmed && self.edit.is_dirty() {
-                    self.edit.confirm_show_theirs = true;
+                    self.edit.show_theirs = edit::ShowTheirs::Asking;
                     return Task::none();
                 }
-                self.edit.confirm_show_theirs = true;
+                self.edit.show_theirs = edit::ShowTheirs::Agreed;
                 self.edit.conflict_sheet = false;
                 self.edit.external_change = false;
                 self.reload_from_disk()
             }
             Message::KeepEditing => {
                 self.edit.external_change = false;
-                self.edit.confirm_show_theirs = false;
+                self.edit.show_theirs = edit::ShowTheirs::No;
                 Task::none()
             }
             Message::DismissConflict => {
                 self.edit.conflict_sheet = false;
-                self.edit.confirm_show_theirs = false;
+                self.edit.show_theirs = edit::ShowTheirs::No;
                 Task::none()
             }
             Message::LeaveDecision(choice) => {
@@ -451,7 +462,9 @@ impl MarkdownWindow {
                 Task::none()
             }
             Message::UriOpened(result) => {
-                self.notice = result.err();
+                if let Err(error) = result {
+                    self.notice = Some(error);
+                }
                 Task::none()
             }
             Message::Paper(mode) => {
@@ -639,6 +652,11 @@ impl MarkdownWindow {
                 font_size,
                 pictures,
             } => {
+                let waited = |waiting: &Arc<String>| Arc::ptr_eq(waiting, &source);
+                let waited = print && self.pending_print.as_ref().is_some_and(waited);
+                if waited {
+                    self.pending_print = None;
+                }
                 // A delayed job must never open a sheet or send a printout for
                 // a different document or an earlier version of the text.
                 if self.edit.load != load
@@ -646,6 +664,12 @@ impl MarkdownWindow {
                     || *self.edit.text() != source
                     || self.font_size != font_size
                 {
+                    if waited && self.edit.load == load {
+                        self.notice = Some(crate::fl!("markdown-print-changed"));
+                    }
+                    return Task::none();
+                }
+                if print && !waited {
                     return Task::none();
                 }
                 let Some(pictures) = pictures else {

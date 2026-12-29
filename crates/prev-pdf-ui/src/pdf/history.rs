@@ -270,6 +270,7 @@ struct Changes {
     next: u64,
     last_edit: u64,
     group: Option<u64>,
+    arrivals: super::arrivals::Arrivals,
 }
 
 /// A change in the history, by number: what its edit answers goes to it,
@@ -311,6 +312,14 @@ pub(in crate::pdf) fn mark(a: &Annotation) -> &'static str {
 impl History {
     pub(in crate::pdf) fn shared(&self) -> bool {
         std::rc::Rc::strong_count(&self.0) > 1
+    }
+
+    pub(in crate::pdf) fn arrival(&self) -> super::arrivals::Arrival {
+        self.0.borrow().arrivals.begin()
+    }
+
+    pub(in crate::pdf) fn arriving(&self) -> bool {
+        self.0.borrow().arrivals.any()
     }
 
     /// One ordering for replies to edits made by any of the views.

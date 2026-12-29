@@ -74,6 +74,8 @@ BUNDLED = [
     ("iced_tiny_skia, iced_wgpu, iced_winit", "MIT", "with changes; see vendor/PATCHES.md", "https://github.com/iced-rs/iced"),
     ("wgpu-hal", "MIT OR Apache-2.0", "with changes; see vendor/PATCHES.md", "https://github.com/gfx-rs/wgpu"),
     ("winit", "Apache-2.0", "with changes; see vendor/PATCHES.md", "https://github.com/rust-windowing/winit"),
+    ("usvg, resvg, simplecss", "Apache-2.0 OR MIT", "SVG drawings, with changes; see vendor/PATCHES.md", "https://github.com/linebender/resvg"),
+    ("cosmic-text", "MIT OR Apache-2.0", "lays out text, with changes; see vendor/PATCHES.md", "https://github.com/pop-os/cosmic-text"),
 ]
 
 
@@ -182,6 +184,10 @@ def main():
         "again with a changed copy. All of Cove's source is open under the AGPL, and",
         "`packaging/windows/build-heif.zsh` builds these from their own, so they can.",
         "HEIC is covered by patents in some countries, whoever wrote the reader.",
+        "",
+        "This software is based in part on the work of the FreeType Team. Portions of",
+        "this software are copyright © 2024 The FreeType Project (www.freetype.org).",
+        "All rights reserved.",
         "",
         f"## Rust crates ({len(crates)})",
         "",

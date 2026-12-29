@@ -209,7 +209,6 @@ pages-paste = { $count ->
     [many] Vložit { $count } stránky
    *[other] Vložit { $count } stránek
 }
-pages-crop = Oříznout podle výběru
 pages-select-all = Vybrat všechny stránky
 pages-delete = { $count ->
     [one] Smazat stránku

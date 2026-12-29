@@ -72,13 +72,13 @@ catalog! {
         Action::Pointer(true), "pointer-hand", "Hand";
         Action::Pointer(false), "pointer-cursor", "Cursor";
         Action::LaserPointer, "laser-pointer", "Laser Pointer";
-        Action::Tool(ToolKey::Pen), "pen", "Pen (Freehand)";
+        Action::Tool(ToolKey::Pen), "pen", "Pen";
         Action::Tool(ToolKey::Highlight), "highlight", "Highlight";
         Action::Tool(ToolKey::Underline), "underline", "Underline";
         Action::Tool(ToolKey::Strike), "strikethrough", "Strikethrough";
         Action::Tool(ToolKey::Squiggly), "squiggly", "Squiggly Underline";
-        Action::Tool(ToolKey::Note), "add-note", "Add Note";
-        Action::Tool(ToolKey::Text), "text-box", "Text Box";
+        Action::Tool(ToolKey::Note), "add-note", "Note";
+        Action::Tool(ToolKey::Text), "text-box", "Text";
         Action::Tool(ToolKey::Eraser), "eraser", "Circle Eraser";
         Action::Tool(ToolKey::StrokeEraser), "stroke-eraser", "Stroke Eraser";
         Action::Tool(ToolKey::Shape), "shape", "Last Shape";
@@ -92,10 +92,10 @@ catalog! {
         Action::Tool(ToolKey::Draw(Shape::SpeechBubble)), "speech-bubble", "Speech Bubble";
         Action::Tool(ToolKey::Draw(Shape::Loupe)), "loupe", "Loupe";
         Action::Tool(ToolKey::Draw(Shape::Mask)), "mask", "Mask";
-        Action::Tool(ToolKey::Signature), "signature", "Signatures";
+        Action::Tool(ToolKey::Signature), "signature", "Sign";
         Action::Tool(ToolKey::Stamp), "stamp", "Paste Image Stamp";
         Action::Tool(ToolKey::Area), "select-area", "Select Area";
-        Action::Tool(ToolKey::Redact), "redact", "Mark for Redaction";
+        Action::Tool(ToolKey::Redact), "redact", "Redact";
         Action::Crop, "crop", "Crop";
         Action::ShowMarkup, "markup", "Show Markup Toolbar";
     ]
@@ -490,6 +490,23 @@ pub fn propose(
 mod tests {
     use super::*;
     use prev_store::settings::Settings;
+
+    #[test]
+    fn the_list_calls_the_markup_tools_and_crop_what_their_buttons_do() {
+        for (tool, name) in [
+            (ToolKey::Pen, crate::fl!("reading-pen")),
+            (ToolKey::Text, crate::fl!("reading-text")),
+            (ToolKey::Note, crate::fl!("markup-tool-note")),
+            (ToolKey::Signature, crate::fl!("markup-tool-sign")),
+            (ToolKey::Redact, crate::fl!("markup-tool-redact")),
+            (ToolKey::Area, crate::fl!("markup-tool-area")),
+        ] {
+            assert_eq!(title(Action::Tool(tool)), name);
+        }
+        for name in [crate::fl!("menu-crop"), crate::fl!("reading-crop")] {
+            assert_eq!(title(Action::Crop), name);
+        }
+    }
 
     const PEN: Action = Action::Tool(ToolKey::Pen);
     const ERASER: Action = Action::Tool(ToolKey::Eraser);

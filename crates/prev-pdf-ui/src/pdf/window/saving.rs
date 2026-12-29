@@ -1,5 +1,6 @@
 use super::*;
 use crate::pdf::viewer::Redaction;
+use ui::reading::versions::Sheet;
 
 fn write_document(
     path: &Path,
@@ -115,7 +116,7 @@ impl PdfWindow {
         if self.image_mode || self.discarded || self.save_failed {
             return commit;
         }
-        if self.pending_note_colors > 0 {
+        if self.pending_note_colors > 0 && !self.closes_without {
             self.pending_save_after_note_colors = true;
             return commit;
         }
@@ -179,7 +180,7 @@ impl PdfWindow {
         if self.revert.is_none() && !matches!(self.redaction(), Redaction::AfterSave(_)) {
             return task;
         }
-        Task::batch([task, self.list_versions(), self.redact_once_saved()])
+        Task::batch([task, self.revert_once_saved(), self.redact_once_saved()])
     }
 
     pub(super) fn redact_once_saved(&mut self) -> Task<Message> {
@@ -224,6 +225,16 @@ impl PdfWindow {
         self.viewer_task(task)
     }
 
+    /// Marks still on their way would be left out of the question and the
+    /// file, and dropped once the others are applied.
+    pub(super) fn redact_question_refused(&mut self) -> bool {
+        let waits = self.arriving() || self.page_commands_wait() || self.rename_in_progress();
+        if waits {
+            self.notice = Some(crate::fl!("pages-redact-wait"));
+        }
+        waits
+    }
+
     fn redacting_refused(&mut self) -> bool {
         if self.half_redacted() {
             self.show_half_redacted();
@@ -232,7 +243,7 @@ impl PdfWindow {
         } else if self.discarded
             || self.rename_in_progress()
             || self.live_reload_pending.is_some()
-            || self.pending_note_colors > 0
+            || self.arriving()
         {
             self.notice = Some(crate::fl!("pages-redact-wait"));
         } else {
@@ -261,22 +272,15 @@ impl PdfWindow {
 
     /// Commits any live typing/form entry and snapshots the open document's
     /// full in-memory PDF bytes (including all unsaved grades and edits) for
-    /// `File → Combine Files…`.
-    pub fn snapshot_for_combine(&mut self) -> Option<(Task<Message>, CombineSnapshot)> {
-        if self.image_mode {
+    /// `File → Combine Files…`, once nothing is on its way into it.
+    pub fn snapshot_for_combine(&mut self) -> Option<(Task<Message>, DocumentCopy)> {
+        if self.image_mode || self.viewer().is_none_or(|v| v.page_count() == 0) {
             return None;
         }
-        let commit = self.commit_typing();
-        let State::Ready(viewer) = &self.state else {
-            return None;
-        };
-        if viewer.page_count() == 0 {
-            return None;
-        }
-        let receiver = viewer.handle.print_copy();
-        let fut =
-            Box::pin(async move { flatten(receiver.await).map_err(|error| error.describe()) });
-        Some((commit, fut))
+        Some(self.leaving_copy(|handle| {
+            let copy = handle.print_copy();
+            Box::pin(async move { flatten(copy.await).map_err(|error| error.describe()) })
+        }))
     }
 
     /// How far the file is from holding every edit the window shows.
@@ -326,11 +330,8 @@ impl PdfWindow {
         if self.rename_in_progress()
             || self.saves_running > 0
             || viewer.page_change_pending()
-            || self.pages_leaving > 0
             || (self.has_sibling_tabs() && (self.peer_saving || viewer.has_edits_in_flight()))
-            || self.pending_note_colors > 0
-            || !self.pending_inserts.is_empty()
-            || self.active_insert.is_some()
+            || (self.arriving() && !self.closes_without)
         {
             return SaveState::Saving;
         }
@@ -363,19 +364,24 @@ impl PdfWindow {
     /// Printing writes nothing to the file.
     pub(super) fn print(&mut self) -> Task<Message> {
         self.close_overflow();
-        let commit = self.commit_typing();
-        if self.pending_note_colors > 0 {
-            self.pending_print_after_note_colors = true;
-            return commit;
+        // Pressed again before the panel is up: one press, one panel.
+        let waits = |way: &leaving::Leaving| matches!(way, leaving::Leaving::Print);
+        if self.printing.any() || self.leaving.iter().any(waits) {
+            return Task::none();
         }
+        self.leave(leaving::Leaving::Print)
+    }
+
+    pub(super) fn print_copy(&mut self) -> Task<Message> {
         let State::Ready(viewer) = &self.state else {
-            return commit;
+            return Task::none();
         };
         if viewer.page_count() == 0 {
-            return commit;
+            return Task::none();
         }
         let receiver = viewer.handle.print_copy();
-        let copy = Task::perform(
+        let printing = self.printing.begin();
+        Task::perform(
             async move {
                 let bytes = flatten(receiver.await)
                     .map_err(|error| crate::fl!("print-failed", error = error.describe()))?;
@@ -387,9 +393,8 @@ impl PdfWindow {
                 .await
                 .unwrap_or_else(|_| Err(crate::fl!("print-stopped")))
             },
-            Message::PrintReady,
-        );
-        Task::batch([commit, copy])
+            move |copy| Message::PrintReady(copy, printing),
+        )
     }
 
     /// Asks whether to close without the edits prev could not write,
@@ -461,7 +466,8 @@ impl PdfWindow {
         let State::Ready(viewer) = &self.state else {
             return Task::none();
         };
-        if self.live_reload_pending.is_some() {
+        // The file holds every edit before an older version is put back.
+        if self.live_reload_pending.is_some() || self.revert == Some(Sheet::Reverting) {
             return Task::none();
         }
         // After a failed write the document thread writes the file no

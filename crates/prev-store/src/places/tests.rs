@@ -316,3 +316,23 @@ fn markdown_outline_in_same_folder_never_overwrites_pdf_folder_zoom() {
     assert_eq!(inherited2.zoom, 1.5);
     assert_eq!(inherited2.layout, Layout::TwoPages);
 }
+
+#[test]
+fn a_file_that_cannot_be_read_for_a_moment_keeps_its_places() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("places.toml");
+    let mut before = Places::new(Some(path.clone()));
+    before.remember(Path::new("old"), place(1)).unwrap();
+    let mut alone = std::fs::File::options();
+    let held = alone.read(true).share_mode(0).open(&path).unwrap();
+    let mut store = Places::new(Some(path.clone()));
+    assert_eq!(store.get(Path::new("old")), None);
+    assert!(store.remember(Path::new("new"), place(2)).is_err());
+    drop(held);
+    store.remember(Path::new("next"), place(3)).unwrap();
+    let mut reopened = Places::new(Some(path.clone()));
+    for (name, page) in [("old", 1), ("new", 2), ("next", 3)] {
+        assert_eq!(reopened.get(Path::new(name)), Some(place(page)), "{name}");
+    }
+}

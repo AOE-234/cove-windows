@@ -2,6 +2,14 @@ use super::*;
 
 mod page_moves;
 
+/// What showed where a drop was let go. Its contents can take as long as a
+/// download, and the tab can show another page or photo by then.
+#[derive(Debug, Clone)]
+pub struct DropPlace {
+    pages: pdf_window::DropPlace,
+    photo: Option<prev::image::window::DropPhoto>,
+}
+
 /// Windows tells a window no keys while a file is dragged over it, so they
 /// are asked for at each use. Tests' drags bring their own.
 fn sidebar_held(control: bool) -> bool {
@@ -144,7 +152,7 @@ impl Prev {
         }
     }
 
-    fn say_on(&mut self, doc: DocId, text: String) {
+    pub(super) fn say_on(&mut self, doc: DocId, text: String) {
         if let Some(tab) = self.tab_mut(doc) {
             tab.notice = Some(text);
         }
@@ -325,15 +333,13 @@ impl Prev {
                     return Task::none();
                 }
                 DragEvent::Left { .. } => unreachable!("handled before routing the drag"),
-                DragEvent::Dropped {
-                    mime, data, action, ..
-                } => {
+                DragEvent::Dropped { mime, data, .. } => {
                     window.drag_accepted = false;
                     prev::dnd::clear_surface_drag(surface);
                     if let Some(dialog) = self.combine_dialog.as_mut() {
                         dialog.drag_hover = false;
                     }
-                    self.cancel_page_move(action == prev::drag::Action::Move);
+                    self.cancel_page_move(true);
                     if busy {
                         return Task::none();
                     }
@@ -574,7 +580,7 @@ impl Prev {
                 };
                 prev::dnd::clear_surface_drag(surface);
                 if drop_target == DropTarget::Cancel {
-                    self.cancel_page_move(action == prev::drag::Action::Move);
+                    self.cancel_page_move(true);
                     if stale_file || on_strip || outside_window || outside_start {
                         return Task::none();
                     }
@@ -657,6 +663,7 @@ impl Prev {
                     }) => images.takes_files(x, to_panel),
                     _ => false,
                 };
+                let place = self.drop_place(doc, x, y);
                 return Task::perform(
                     prev::bg::spawn(move || {
                         if as_file {
@@ -668,8 +675,7 @@ impl Prev {
                     move |dropped| {
                         Message::DropDecodedTargeted(
                             doc,
-                            x,
-                            y,
+                            place,
                             action,
                             dropped.unwrap_or(prev::drag::Dropped::Nothing),
                             to_panel,
@@ -704,7 +710,23 @@ impl Prev {
         )
     }
 
-    /// A page that has not shown yet takes nothing. Files open beside it.
+    /// Notes what shows where a drop at `x`, `y` in tab `doc` was let go.
+    pub fn drop_place(&self, doc: DocId, x: f32, y: f32) -> DropPlace {
+        let (pdf, images) = match self.tab(doc).map(|tab| &tab.content) {
+            Some(Content::Document(Document { pdf, images, .. })) => {
+                (pdf.as_ref(), images.as_ref())
+            }
+            _ => (None, None),
+        };
+        DropPlace {
+            pages: pdf.map_or_else(
+                || pdf_window::DropPlace::off_pages(x, y),
+                |pdf| pdf.drop_place(x, y),
+            ),
+            photo: images.map(|images| images.drop_photo()),
+        }
+    }
+
     pub fn drop_in_targeted(
         &mut self,
         doc: DocId,
@@ -714,8 +736,25 @@ impl Prev {
         to_panel: bool,
         target: pdf_window::DropTarget,
     ) -> Task<Message> {
+        let place = self.drop_place(doc, x, y);
+        self.drop_arrived(doc, &place, action, dropped, to_panel, target)
+    }
+
+    /// A page that has not shown yet takes nothing. Files open beside it.
+    pub fn drop_arrived(
+        &mut self,
+        doc: DocId,
+        place: &DropPlace,
+        action: prev::drag::Action,
+        dropped: prev::drag::Dropped,
+        to_panel: bool,
+        target: pdf_window::DropTarget,
+    ) -> Task<Message> {
+        let (x, y) = place.pages.point();
         let is_page_move =
             action == prev::drag::Action::Move && matches!(dropped, prev::drag::Dropped::Pages(_));
+        // Copied pages stay, even if the end of the drag then says they moved.
+        self.cancel_page_move(!is_page_move);
         let Some((id, _)) = self.locate(doc) else {
             self.cancel_page_move(is_page_move);
             return Task::none();
@@ -762,7 +801,7 @@ impl Prev {
         let (task, files, accepted) = match &mut self.tab_mut(doc).unwrap().content {
             Content::Document(Document { pdf: Some(pdf), .. }) => {
                 let (task, files, accepted) =
-                    pdf.drop_in_with_target(x, y, dropped, action, to_panel, target);
+                    pdf.drop_arrived(&place.pages, dropped, action, to_panel, target);
                 (
                     task.map(move |message| Message::Pdf(doc, message)),
                     files,
@@ -779,6 +818,9 @@ impl Prev {
                 images: Some(images),
                 ..
             }) => {
+                if images.drop_missed(place.photo.as_ref(), (x, y), &dropped, to_panel) {
+                    return Task::none();
+                }
                 let accepted = !matches!(dropped, prev::drag::Dropped::Pages(_));
                 let mut opened = Vec::new();
                 let (task, others) = images.drop_in(x, y, dropped, action, to_panel, |paths| {

@@ -612,6 +612,8 @@ pub struct PdfViewer {
     pub previews: HashMap<usize, Handle>,
     overviews: overview::Overviews,
     previews_requested: HashMap<usize, PendingPreview>,
+    /// The generation in which a page's sharpened pictures were last ready.
+    sharpened: HashMap<usize, u32>,
     /// Pages holding a rotated stand-in preview until the worker returns a fresh render.
     previews_stale: HashSet<usize>,
     /// Sidebar thumbnails waiting for their page to load.
@@ -669,6 +671,9 @@ pub struct PdfViewer {
     pub ocr_pages: HashSet<usize>,
     ocr_index: HashMap<(usize, bool), ocr::IndexedWords>,
     pub(super) ocr_attempted: HashSet<usize>,
+    /// Pages read in full without finding a word, so Find need not read them
+    /// again.
+    ocr_wordless: HashSet<usize>,
     pub(super) ocr_in_flight: HashSet<usize>,
     pub(super) ocr_forced_native: HashSet<usize>,
     /// Words read from the picture of a page where the file's own letters
@@ -693,8 +698,12 @@ pub struct PdfViewer {
     pressed_link: Option<LinkTarget>,
     dragged: std::cell::Cell<bool>,
     /// Keep the requested selection while its text loads, even if selection changes.
-    pending_copy: Option<(TextSelection, TextUse)>,
+    pending_uses: Vec<(TextSelection, TextUse)>,
     pub(super) place_to_restore: Option<prev_store::places::Place>,
+    /// Its tab shows again. Scrolls asked for just before or while it was
+    /// hidden never reached the scroller, so the first report from there is
+    /// compared with `view`.
+    pub(super) returning: bool,
     /// How the view fitted the page when its tab was moved to another
     /// window, put back once `place_to_restore` has been gone back to
     /// there.
@@ -751,6 +760,8 @@ pub struct PdfViewer {
     pub(super) redaction: Redaction,
     /// Pages chosen in the sidebar, for page edits.
     pub selected_pages: std::collections::BTreeSet<usize>,
+    /// Where a Shift-click in the sidebar starts, while it is still chosen.
+    page_anchor: Option<usize>,
     /// When true (e.g., secondary Split View reference pane), disables all
     /// annotation, form-field, and page mutations while keeping scroll, zoom,
     /// links, and text selection/copy fully active.

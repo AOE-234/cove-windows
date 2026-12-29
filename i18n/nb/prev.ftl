@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Lim inn side
    *[other] Lim inn { $count } sider
 }
-pages-crop = Beskjær til utvalg
 pages-select-all = Marker alle sider
 pages-delete = { $count ->
     [one] Slett side

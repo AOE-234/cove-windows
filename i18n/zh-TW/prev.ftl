@@ -194,7 +194,6 @@ pages-insert-blank = 插入空白頁面
 pages-insert-file = 從檔案插入…
 pages-copy = 複製頁面
 pages-paste = 貼上 { $count } 個頁面
-pages-crop = 裁切為選取範圍
 pages-select-all = 選取所有頁面
 pages-delete = 刪除頁面
 pages-apply-redactions = 套用塗黑…

@@ -23,6 +23,7 @@ mod words;
 mod write;
 
 pub(crate) use appearance::*;
+pub(crate) use forms::refresh_fields;
 pub(crate) use ids::*;
 pub(crate) use read::*;
 use words::*;

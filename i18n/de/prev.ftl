@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Seite einfügen
    *[other] { $count } Seiten einfügen
 }
-pages-crop = Auf Auswahl beschneiden
 pages-select-all = Alle Seiten auswählen
 pages-delete = { $count ->
     [one] Seite löschen

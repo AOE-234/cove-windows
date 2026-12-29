@@ -1016,6 +1016,35 @@ fn folder_bar_drags_to_each_edge_and_its_drawer_opens_away_from_it() {
 }
 
 #[test]
+fn escape_ends_a_drag_of_the_folder_bar_and_stays_in_full_screen() {
+    use iced::mouse::{Button, Event as Mouse};
+    use iced::{Point, Vector};
+    use reading::{label_bounds as label, move_pointer, strike};
+    let _guard = options();
+    prev_test_kit::load_test_fonts();
+    let mut app = reading::pdf_fixture_with(900., "First.pdf", |p| {
+        fs::write(p, form_pdf()).unwrap();
+        fs::write(p.with_file_name("Second.md"), "# Next").unwrap();
+    });
+    app.full_screen(true);
+    let from = label(&mut app, "1 of 2").unwrap().center();
+    let edge = app_folder(&app).prefs.edge;
+    move_pointer(&mut app, from);
+    app.mouse(Mouse::ButtonPressed(Button::Left));
+    move_pointer(&mut app, from + Vector::new(6., -6.));
+    let beside = Point::new(20., app.size.height / 2.);
+    move_pointer(&mut app, beside);
+    strike(&mut app, Key::Named(Named::Escape), Modifiers::empty());
+    assert!(app.window().fullscreen, "Escape only ended the drag");
+    app.mouse(Mouse::ButtonReleased(Button::Left));
+    reading::finish(&mut app);
+    assert_eq!(app_folder(&app).prefs.edge, edge);
+    assert!(!app_folder(&app).panel);
+    strike(&mut app, Key::Named(Named::Escape), Modifiers::empty());
+    assert!(!app.window().fullscreen, "the next one leaves full screen");
+}
+
+#[test]
 fn the_bar_is_slimmer_on_a_side_and_auto_hide_rests_as_a_handle_on_every_edge() {
     use iced::{Point, Vector};
     let _guard = options();
@@ -1459,6 +1488,8 @@ fn shrinking_folder_hides_stale_controls() {
             fs::write(p.with_file_name(name), "# Work").unwrap();
         }
     });
+    app.send_pdf(Pdf::Side(Outside::new(Action::Bar(Mode::Always))));
+    assert!(reading::label_bounds(&mut app, "3 of 3").is_some());
     let folder = &mut app.prev.pdf_mut(app.doc()).unwrap().folder;
     folder.files = folder.files[..2].into();
     folder.panel = true;
@@ -1712,22 +1743,24 @@ fn folder_reuses_only_unchanged_pictures_when_reopened() {
 }
 
 #[test]
-fn folder_disclosure_does_not_sync_before_a_checkmark() {
+fn folder_options_check_no_file_and_a_checkmark_is_on_disk() {
     let _guard = options();
     let (_dir, path) = form_in_folder();
     let (mut d, w) = Driver::new().with_file(&path);
     wait_at(&mut d, w, &path);
     let file = prev_store::paths::folder_choices_file().unwrap();
-    let lock = fs::File::create(file.with_extension("lock")).unwrap();
-    lock.try_lock().unwrap();
-    let old = fs::read(&file).ok();
+    let read = || serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap();
     choose(&mut d, w, Action::Options);
-    assert_eq!(fs::read(&file).ok(), old);
-    lock.unlock().unwrap();
+    d.prev.drain_preferences();
+    let disk = read();
+    assert_eq!(
+        (&disk["options"], &disk["checked"]),
+        (&true.into(), &serde_json::json!([]))
+    );
     choose(&mut d, w, Action::Options);
     choose(&mut d, w, Action::Checkmarks);
     choose(&mut d, w, Action::Tick(path.clone()));
-    let disk: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let disk = read();
     assert!(
         disk["checked"]
             .as_array()

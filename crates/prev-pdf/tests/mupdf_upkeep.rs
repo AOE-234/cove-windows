@@ -8,15 +8,16 @@ mod common;
 mod harness;
 
 use common::{assemble_pdf, stream_object};
-use harness::{open_doc, render_page, render_pixel};
+use harness::{in_use, open_doc, render_page, render_pixel};
 use mupdf_sys::{
-    fz_device_rgb, fz_drop_colorspace, fz_drop_context, fz_drop_page, fz_drop_stream,
-    fz_keep_colorspace, fz_open_memory, mupdf_drop_error, mupdf_load_page, mupdf_new_base_context,
-    mupdf_page_to_display_list, pdf_drop_document, pdf_open_document_with_stream,
+    fz_device_rgb, fz_drop_colorspace, fz_drop_context, fz_drop_display_list, fz_drop_page,
+    fz_drop_stream, fz_keep_colorspace, fz_open_memory, mupdf_drop_error, mupdf_load_page,
+    mupdf_new_base_context, mupdf_page_to_display_list, pdf_drop_document,
+    pdf_open_document_with_stream,
 };
 use prev_pdf::annotation::{Annotation, Kind};
 use prev_pdf::engine::Engine;
-use prev_pdf::geometry::Rect;
+use prev_pdf::geometry::{PixelRect, Rect};
 use prev_pdf::mupdf_engine::MupdfEngine;
 use std::ffi::CStr;
 
@@ -97,6 +98,41 @@ fn a_drawn_letter_shades_like_the_page_around_it() {
     assert!(at(&plain)[0][0] > at(&plain)[3][0]);
 }
 
+/// The screen has colors of its own.
+#[test]
+fn a_letter_drawn_for_the_screen_is_drawn_anew_for_an_export() {
+    let profile = include_bytes!("../../prev-pdf-ui/src/pdf/paper/wide.icc");
+    prev_pdf::use_screen_profile(profile).unwrap();
+    let bytes = assemble_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+/Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_vec(),
+        stream_object("", b"BT /F1 100 Tf (a) Tj ET"),
+        b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] \
+/CharProcs << /a 6 0 R >> /Encoding << /Type /Encoding /Differences [97 /a] >> \
+/FirstChar 97 /LastChar 97 /Widths [1] \
+/Resources << /ColorSpace << /Wide [/ICCBased 7 0 R] >> >> >>"
+            .to_vec(),
+        stream_object("", b"1 0 d0 /Wide cs 0.2 0.8 0.3 sc 0 0 1 1 re f"),
+        stream_object("/N 3", profile),
+    ]);
+    let area = PixelRect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+    };
+    let (_dir, document) = open_doc(&bytes);
+    let page = document.display(0).unwrap();
+    let screen = page.render_for_display(1., area).unwrap().pixels;
+    let export = page.render(1., area).unwrap().pixels;
+    assert_eq!(export, render_page(&bytes, 100, 100).as_flattened());
+    assert_ne!(screen, export);
+    assert_eq!(screen, page.render_for_display(1., area).unwrap().pixels);
+}
+
 fn small_page(contents: &str, resources: &str, extra: Vec<Vec<u8>>) -> Vec<u8> {
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
@@ -135,18 +171,7 @@ fn a_mask_turned_inside_out_stays_so_for_the_next_shape() {
     assert_eq!(first, second);
 }
 
-#[test]
-fn a_mask_on_a_page_that_fails_lets_go_of_its_colors_once() {
-    let clips = "/OC /L BDC 0 0 100 100 re W n ".repeat(511);
-    let bytes = small_page(
-        "/X Do",
-        "/XObject << /X 6 0 R >> /Properties << /L << /Type /OCG /Name (Layer) >> >> \
-/ExtGState << /Masked << /SMask << /S /Luminosity /G 6 0 R >> >> >>",
-        vec![group(
-            "/CS /DeviceRGB",
-            &format!("{clips} /OC /L BDC 0 0 1 1 re f /Masked gs 0 0 9 9 re W f"),
-        )],
-    );
+fn colors_left_held(bytes: &[u8]) -> (i32, Option<String>) {
     // SAFETY: `bytes` outlives the document, and the holds keep the color space.
     unsafe {
         let ctx = mupdf_new_base_context();
@@ -161,19 +186,49 @@ fn a_mask_on_a_page_that_fails_lets_go_of_its_colors_once() {
         let page = mupdf_load_page(ctx, document.cast(), 0, &raw mut error);
         assert!(error.is_null());
         let list = mupdf_page_to_display_list(ctx, page, true, &raw mut error);
-        assert!(list.is_null() && !error.is_null());
-        let words = CStr::from_ptr((*error).message).to_string_lossy();
-        assert!(words.contains("nesting too deep"), "{words}");
-        mupdf_drop_error(error);
+        assert_ne!(list.is_null(), error.is_null());
+        let words = (!error.is_null()).then(|| {
+            let words = CStr::from_ptr((*error).message)
+                .to_string_lossy()
+                .into_owned();
+            mupdf_drop_error(error);
+            words
+        });
+        fz_drop_display_list(ctx, list);
         fz_drop_page(ctx, page);
         pdf_drop_document(ctx, document);
         fz_drop_stream(ctx, file);
-        assert_eq!((*rgb).key_storable.storable.refs, before);
+        let left = (*rgb).key_storable.storable.refs - before;
         for _ in 0..10 {
             fz_drop_colorspace(ctx, rgb);
         }
         fz_drop_context(ctx);
+        (left, words)
     }
+}
+
+#[test]
+fn a_mask_lets_go_of_its_colors_once_on_a_page_that_ends_or_fails() {
+    let clips = "/OC /L BDC 0 0 100 100 re W n ".repeat(511);
+    let nested = small_page(
+        "/X Do",
+        "/XObject << /X 6 0 R >> /Properties << /L << /Type /OCG /Name (Layer) >> >> \
+/ExtGState << /Masked << /SMask << /S /Luminosity /G 6 0 R >> >> >>",
+        vec![group(
+            "/CS /DeviceRGB",
+            &format!("{clips} /OC /L BDC 0 0 1 1 re f /Masked gs 0 0 9 9 re W f"),
+        )],
+    );
+    assert_eq!(colors_left_held(&nested), (0, None));
+
+    let endless = small_page(
+        "/Masked gs 0 0 9 9 re W f",
+        "/ExtGState << /Masked << /SMask << /S /Luminosity /G 6 0 R >> >> >>",
+        vec![group("/CS /DeviceRGB", &"q ".repeat(5000))],
+    );
+    let (left, words) = colors_left_held(&endless);
+    assert_eq!(left, 0);
+    assert!(words.is_some_and(|words| words.contains("too many nested")));
 }
 
 fn shifted(pixels: &[[u8; 4]], by: usize) -> Vec<[u8; 4]> {
@@ -235,6 +290,31 @@ fn a_see_through_shading_keeps_its_white_background() {
 }
 
 #[test]
+fn a_gradient_between_two_inks_ends_where_it_should() {
+    let bytes = small_page(
+        "/Fade sh",
+        "/Shading << /Fade << /ShadingType 2 /ColorSpace 6 0 R /Coords [20 0 80 0] \
+/Function << /FunctionType 2 /Domain [0 1] /C0 [1 0] /C1 [0 1] /N 1 >> >> >>",
+        vec![
+            b"[/DeviceN [/Warm /Cool] /DeviceRGB 7 0 R]".to_vec(),
+            stream_object(
+                "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+                b"{ 0.5 mul exch 0.8 mul exch 0.25 }",
+            ),
+        ],
+    );
+    let shown = render_page(&bytes, 100, 100);
+    let row = &shown[50 * 100..][..100];
+    assert_eq!([row[10], row[90]], [[255; 4]; 2]);
+    for x in [25, 50, 75] {
+        let cool = (x as f32 + 0.5 - 20.) / 60.;
+        let mixed = [0.8 * (1. - cool), 0.5 * cool, 0.25].map(|part| (part * 255.) as u8);
+        let near = |at: usize| row[x][at].abs_diff(mixed[at]) < 4;
+        assert!((0..3).all(near), "{x}: {:?} {mixed:?}", row[x]);
+    }
+}
+
+#[test]
 fn a_mask_inside_a_mask_keeps_the_same_tone() {
     let masked = |outer: &str| {
         let bytes = small_page(
@@ -290,32 +370,6 @@ fn a_color_worked_out_from_true_or_false_is_found() {
         )],
     );
     assert_eq!(render_page(&bytes, 100, 100)[5050], [255, 0, 0, 255]);
-}
-
-/// Bytes the whole program holds. MuPDF and Rust both take theirs from the
-/// program's own heap.
-fn in_use() -> usize {
-    #[repr(C)]
-    #[derive(Default)]
-    struct Summary {
-        size: u32,
-        allocated: usize,
-        committed: usize,
-        reserved: usize,
-        most_reserved: usize,
-    }
-    unsafe extern "system" {
-        fn GetProcessHeap() -> *mut std::ffi::c_void;
-        fn HeapSummary(heap: *mut std::ffi::c_void, flags: u32, summary: *mut Summary) -> i32;
-    }
-    let mut summary = Summary {
-        size: size_of::<Summary>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: the program's heap always exists, and `summary` tells its size.
-    let told = unsafe { HeapSummary(GetProcessHeap(), 0, &raw mut summary) };
-    assert_ne!(told, 0, "{}", std::io::Error::last_os_error());
-    summary.allocated
 }
 
 /// Every picture a redaction left alone stayed in memory until Cove quit.

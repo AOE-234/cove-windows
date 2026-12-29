@@ -428,6 +428,10 @@ impl<M> iced_overlay::Overlay<M, Theme, iced::Renderer> for Surface<'_, '_, M> {
                 Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
                     if *key != Key::Named(Named::Escape) =>
                 {
+                    // For the arrows and Enter of a `choice_menu`.
+                    self.content.as_widget_mut().update(
+                        self.tree, event, layout, cursor, renderer, clipboard, shell, &bounds,
+                    );
                     shell.capture_event();
                     return;
                 }

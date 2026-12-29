@@ -1,6 +1,9 @@
 use super::*;
 use crate::pdf::viewer::{TextSelection, TextUse};
 
+pub(in crate::pdf) const PAGES_CHANGING: &str =
+    "Wait for the page change to finish, then try again.";
+
 impl PdfViewer {
     /// Whether an edit must wait, telling the reader so. Marks name their
     /// page by number, and a page change still on its way to the document may
@@ -8,9 +11,7 @@ impl PdfViewer {
     pub(super) fn marks_wait(&mut self) -> bool {
         let wait = self.page_change_pending();
         if wait {
-            self.requests.push(Request::Notice(
-                "Wait for the page change to finish, then try again.".into(),
-            ));
+            self.requests.push(Request::Notice(PAGES_CHANGING.into()));
         }
         wait
     }

@@ -490,6 +490,9 @@ fz_begin_tile_tid(fz_context *ctx, fz_device *dev, fz_rect area, fz_rect view, f
 	int result = 0;
 
 	push_clip_stack(ctx, dev, area, fz_device_container_stack_is_tile);
+	/* Cove: what is drawn next is one cell, wherever it lies. It was area,
+	 * which is not on the page but inside the pattern. */
+	dev->container[dev->container_len-1].scissor = fz_transform_rect(view, ctm);
 
 	if (xstep < 0)
 		xstep = -xstep;

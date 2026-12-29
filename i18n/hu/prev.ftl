@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Oldal beillesztése
    *[other] { $count } oldal beillesztése
 }
-pages-crop = Körülvágás a kijelölésre
 pages-select-all = Összes oldal kijelölése
 pages-delete = { $count ->
     [one] Oldal törlése

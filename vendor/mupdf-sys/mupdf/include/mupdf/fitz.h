@@ -35,7 +35,6 @@ extern "C" {
 #include "mupdf/fitz/log.h"
 
 #include "mupdf/fitz/crypt.h"
-#include "mupdf/fitz/getopt.h"
 #include "mupdf/fitz/geometry.h"
 #include "mupdf/fitz/hash.h"
 #include "mupdf/fitz/pool.h"
@@ -43,7 +42,6 @@ extern "C" {
 #include "mupdf/fitz/tree.h"
 #include "mupdf/fitz/bidi.h"
 #include "mupdf/fitz/xml.h"
-#include "mupdf/fitz/json.h"
 #include "mupdf/fitz/hyphen.h"
 
 /* I/O */
@@ -90,10 +88,7 @@ extern "C" {
 #include "mupdf/fitz/output-svg.h"
 
 #include "mupdf/fitz/story.h"
-#include "mupdf/fitz/story-writer.h"
 
-#include "mupdf/fitz/deskew.h"
-#include "mupdf/fitz/barcode.h"
 
 #ifdef __cplusplus
 }

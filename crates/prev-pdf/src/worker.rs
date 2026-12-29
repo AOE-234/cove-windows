@@ -539,14 +539,16 @@ struct DocumentThread {
     words: ReadWords,
     /// Taken from the queue while looking for more edits, and served next.
     next: Option<Request>,
-    /// An edit was made since the document was read or last written.
-    edited: bool,
+    /// Counts the changes made to the document, in the order it made them.
+    revision: u64,
     /// Set for good once the document must not write its file again.
     stopped: Option<WriteStop>,
     /// A failed page edit left the window and the document out of sync.
     page_order_lost: bool,
     /// A cancelled or undone draft still has to come off disk.
     typing_on_disk: bool,
+    /// The file as it was checked after a redaction, until it is written.
+    redacted: Option<Vec<u8>>,
 }
 
 /// Maps a failed or cancelled future result into the engine error type.

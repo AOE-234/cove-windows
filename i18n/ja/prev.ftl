@@ -194,7 +194,6 @@ pages-insert-blank = 空白ページを挿入
 pages-insert-file = ファイルから挿入…
 pages-copy = ページをコピー
 pages-paste = { $count }ページを貼り付け
-pages-crop = 選択範囲で切り取る
 pages-select-all = すべてのページを選択
 pages-delete = ページを削除
 pages-apply-redactions = 墨消しを適用…

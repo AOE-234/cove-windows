@@ -73,7 +73,7 @@ impl Prev {
                 self.finish_share();
                 Task::none()
             }
-            SaveState::Owed => self.start_saving(id),
+            SaveState::Owed => self.keep_saving(id),
             SaveState::Saving => Task::none(),
             SaveState::Failed => {
                 self.share_wait = None;
@@ -102,7 +102,27 @@ impl Prev {
         if let Some(known) = known {
             prev::share::share_pending(&wait.requested_path, &wait.path, &known);
         } else {
-            prev::share::drop_pending();
+            let stale = self.tab(wait.doc).is_some_and(|tab| match &tab.content {
+                Content::Document(doc) => doc.share_status().stale,
+                _ => false,
+            });
+            self.refuse_share(wait.doc, &wait.path, stale);
+        }
+    }
+
+    /// Shares nothing and says why, unless the window already tells the
+    /// reader something. `stale`: the file is no longer the one shown.
+    pub(in crate::app) fn refuse_share(&mut self, id: DocId, path: &Path, stale: bool) {
+        prev::share::drop_pending();
+        let why = if !path.is_file() {
+            prev::fl!("share-missing")
+        } else if stale {
+            prev::fl!("share-changed")
+        } else {
+            prev::fl!("app-share-still-saving")
+        };
+        if let Some(tab) = self.tab_mut(id) {
+            tab.notice.get_or_insert(why);
         }
     }
 }

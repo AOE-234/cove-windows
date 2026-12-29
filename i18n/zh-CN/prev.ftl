@@ -194,7 +194,6 @@ pages-insert-blank = 插入空白页
 pages-insert-file = 从文件插入…
 pages-copy = 复制页面
 pages-paste = 粘贴 { $count } 个页面
-pages-crop = 裁剪到所选范围
 pages-select-all = 选择全部页面
 pages-delete = 删除页面
 pages-apply-redactions = 应用涂黑…

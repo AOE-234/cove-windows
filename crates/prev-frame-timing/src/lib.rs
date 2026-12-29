@@ -6,7 +6,7 @@ mod writer;
 
 use iced_core::{image, window::Id};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -16,8 +16,8 @@ thread_local! {
     static DOCUMENT_FRAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// How many messages of the batch being handled said which
     /// windows they change, and those windows.
-    static REDRAW_SCOPE: RefCell<(usize, std::collections::BTreeSet<Id>)> =
-        const { RefCell::new((0, std::collections::BTreeSet::new())) };
+    static REDRAW_SCOPE: RefCell<(usize, BTreeSet<Id>)> =
+        const { RefCell::new((0, BTreeSet::new())) };
 }
 /// The message being handled changes what only `windows` show (a
 /// window drag's tick: the dragged window and the windows it showed
@@ -38,7 +38,7 @@ pub fn scope_document(id: Id) {
 /// The windows to rebuild and redraw after a batch of `handled` messages:
 /// `Some` only when every one of them was scoped, `None` for all windows.
 /// Clears the record for the next batch.
-pub fn take_redraw_scope(handled: usize) -> Option<std::collections::BTreeSet<Id>> {
+pub fn take_redraw_scope(handled: usize) -> Option<BTreeSet<Id>> {
     let (count, scope) = REDRAW_SCOPE.with_borrow_mut(std::mem::take);
     let scope = (handled > 0 && count == handled).then_some(scope);
     if !DOCUMENT_FRAME.replace(false)
@@ -56,7 +56,7 @@ const DRIVE_GRACE: std::time::Duration = std::time::Duration::from_millis(14);
 thread_local! {
     /// The windows the last scoped batch redrew, and until when
     /// the next one is expected to redraw them again.
-    static DRIVEN: RefCell<Option<(Instant, std::collections::BTreeSet<Id>)>> =
+    static DRIVEN: RefCell<Option<(Instant, BTreeSet<Id>)>> =
         const { RefCell::new(None) };
 }
 /// When window `id` is being redrawn by a drag's ticks, the time
@@ -378,17 +378,30 @@ mod tests {
         scope_redraw([a]);
         let before = Instant::now();
         let _ = take_redraw_scope(1);
-        let until = driven_until(a).expect("the tick redrew it");
+        let noted = || {
+            DRIVEN
+                .with_borrow(Clone::clone)
+                .expect("the tick redrew it")
+        };
+        let (until, windows) = noted();
+        assert_eq!(
+            windows,
+            BTreeSet::from([a]),
+            "the tick redrew only this one"
+        );
         assert!(until >= before + DRIVE_GRACE && until <= Instant::now() + DRIVE_GRACE);
-        assert_eq!(driven_until(b), None, "the tick did not redraw it");
         scope_redraw([]);
         let _ = take_redraw_scope(1);
         assert_eq!(
-            driven_until(a),
-            Some(until),
+            noted().0,
+            until,
             "a batch redrawing nothing changes nothing"
         );
-        std::thread::sleep(DRIVE_GRACE + std::time::Duration::from_millis(2));
+        let later = Instant::now() + std::time::Duration::from_secs(60);
+        DRIVEN.set(Some((later, windows.clone())));
+        assert_eq!(driven_until(a), Some(later));
+        assert_eq!(driven_until(b), None, "the tick did not redraw it");
+        DRIVEN.set(Some((Instant::now(), windows)));
         assert_eq!(
             driven_until(a),
             None,

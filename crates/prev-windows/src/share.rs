@@ -217,7 +217,7 @@ pub fn open_with(program: &Path, file: Option<&Path>) -> io::Result<()> {
 /// A shortcut is given as itself: one to a web app says more than the
 /// browser it leads to. Waits until the reader is done, so not on the
 /// thread of a window.
-pub fn pick_programs(title: &str, kind: &str, many: bool) -> Vec<PathBuf> {
+pub fn pick_programs(window: Option<usize>, title: &str, kind: &str, many: bool) -> Vec<PathBuf> {
     let _com = crate::com::ready();
     let (title, kind) = (HSTRING::from(title), HSTRING::from(kind));
     let pick = || -> windows::core::Result<Vec<PathBuf>> {
@@ -240,7 +240,7 @@ pub fn pick_programs(title: &str, kind: &str, many: bool) -> Vec<PathBuf> {
             {
                 dialog.SetDefaultFolder(&menu)?;
             }
-            dialog.Show(crate::window::in_use().map(|window| HWND(window as *mut _)))?;
+            dialog.Show(window.map(|window| HWND(window as *mut _)))?;
             let chosen = dialog.GetResults()?;
             (0..chosen.GetCount()?)
                 .map(|at| {

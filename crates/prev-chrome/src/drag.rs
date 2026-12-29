@@ -229,7 +229,7 @@ fn file_contents(data: Vec<u8>, extension: Option<&str>) -> Dropped {
     }
 }
 
-fn is_web(uri: &str) -> bool {
+pub(crate) fn is_web(uri: &str) -> bool {
     uri.starts_with("https://") || uri.starts_with("http://")
 }
 
@@ -249,7 +249,8 @@ fn web_image(uri: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
-/// Fetches `url` with Windows' own curl, within a time and size.
+/// Fetches `url` with Windows' own curl, within a size and a time shorter
+/// than a closing window waits for it.
 fn download(url: &str) -> Option<Vec<u8>> {
     use std::os::windows::process::CommandExt;
     const NO_CONSOLE: u32 = 0x0800_0000;
@@ -257,7 +258,7 @@ fn download(url: &str) -> Option<Vec<u8>> {
     let output = std::process::Command::new(curl)
         .creation_flags(NO_CONSOLE)
         .args(["--disable", "--proto", "=http,https"])
-        .args(["--silent", "--fail", "--location", "--max-time", "20"])
+        .args(["--silent", "--fail", "--location", "--max-time", "15"])
         .args(["--max-filesize", &MAX_DOWNLOAD.to_string(), "--", url])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -298,18 +299,13 @@ pub fn how_to_save() -> String {
 
 /// `bitmap` as a PNG, for dragging images out.
 pub fn png(bitmap: &Bitmap) -> Option<Vec<u8>> {
-    let image = image::RgbaImage::from_raw(bitmap.width, bitmap.height, bitmap.pixels.clone())?;
-    let mut png = Vec::new();
-    image
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .ok()?;
-    Some(png)
+    crate::paste::png_bytes(bitmap.width, bitmap.height, &bitmap.pixels).ok()
 }
 
 /// A preview of an RGBA image for under the pointer, scaled down to fit
 /// `ICON_SIDE`, held near its middle.
 pub fn icon(width: u32, height: u32, rgba: &[u8]) -> Option<Icon> {
-    let image = image::RgbaImage::from_raw(width, height, rgba.to_vec())?;
+    let image = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(width, height, rgba)?;
     let scale = (ICON_SIDE as f32 / width.max(height).max(1) as f32).min(1.0);
     let (width, height) = (
         ((width as f32 * scale).round() as u32).max(1),

@@ -148,13 +148,22 @@ pub(super) fn read_annotation(
     })
 }
 
-pub(super) fn on_state(widget_object: &PdfObject) -> Option<String> {
+/// The name of a button's state as text: of a name that is not UTF-8, a letter
+/// for each byte, so that two such names stay two.
+fn state_text(state: &PdfObject) -> Option<String> {
+    let name = state.as_name().ok()?;
+    let letters = |name: &[u8]| name.iter().copied().map(char::from).collect();
+    Some(String::from_utf8(name).unwrap_or_else(|error| letters(error.as_bytes())))
+}
+
+/// The name a button's own state has in the document, and as text.
+pub(super) fn on_state(widget_object: &PdfObject) -> Option<(PdfObject, String)> {
     let normal = widget_object.get_dict("AP").ok()??.get_dict("N").ok()??;
     let count = normal.dict_len().ok()?;
     (0..count as i32).find_map(|index| {
         let key = normal.get_dict_key(index).ok()??;
-        let name = String::from_utf8(key.as_name().ok()?).ok()?;
-        (name != "Off").then_some(name)
+        let text = state_text(&key)?;
+        (text != "Off").then_some((key, text))
     })
 }
 
@@ -163,6 +172,16 @@ fn choice_options(widget_object: &PdfObject) -> Vec<ChoiceOption> {
         return Vec::new();
     };
     let count = options.len().unwrap_or(0);
+    let chosen: Vec<i32> = widget_object
+        .get_dict_inheritable("I")
+        .ok()
+        .flatten()
+        .into_iter()
+        .flat_map(|list| {
+            (0..list.len().unwrap_or(0) as i32)
+                .filter_map(move |i| list.get_array(i).ok()??.as_int().ok())
+        })
+        .collect();
     (0..count as i32)
         .filter_map(|index| {
             let option = options.get_array(index).ok()??;
@@ -179,7 +198,11 @@ fn choice_options(widget_object: &PdfObject) -> Vec<ChoiceOption> {
                 let value = option.as_string().ok()?;
                 (value.clone(), value)
             };
-            Some(ChoiceOption { value, label })
+            Some(ChoiceOption {
+                value,
+                label,
+                chosen: chosen.contains(&index),
+            })
         })
         .collect()
 }
@@ -265,9 +288,13 @@ pub(super) fn read_field(
         WidgetType::Signature => FieldKind::Signature,
         WidgetType::Button | WidgetType::Unknown => FieldKind::Button,
     };
-    let on_value = matches!(kind, FieldKind::Checkbox | FieldKind::Radio)
-        .then(|| on_state(&object))
-        .flatten();
+    let ticks = matches!(kind, FieldKind::Checkbox | FieldKind::Radio);
+    let on_value = ticks.then(|| on_state(&object)).flatten();
+    let ticked = object
+        .get_dict_inheritable("V")
+        .ok()
+        .flatten()
+        .filter(|value| ticks && value.is_name().unwrap_or(false));
     let id = widget.xref()?;
     Ok(Field {
         id,
@@ -275,8 +302,11 @@ pub(super) fn read_field(
         name: widget.name().ok().flatten().unwrap_or_default(),
         kind,
         rect: space.rect(widget.annotation().rect()?),
-        value: widget.value().ok().flatten().unwrap_or_default(),
-        on_value,
+        value: match ticked {
+            Some(state) => state_text(&state).unwrap_or_default(),
+            None => widget.value().ok().flatten().unwrap_or_default(),
+        },
+        on_value: on_value.map(|(_, text)| text),
         read_only: flags.contains(mupdf::pdf::FieldFlags::READ_ONLY)
             || widget.annotation().flags().is_ok_and(|f| {
                 f.intersects(

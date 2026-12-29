@@ -75,7 +75,7 @@ mod tests {
         use super::super::{Document, MarkdownWindow, Size, Window};
         use std::path::PathBuf;
 
-        let mut app = Prev::with_settings(settings::Settings::default(), None, None);
+        let mut app = Prev::with_settings(prev_test_kit::settings(), None, None);
         let tab = |app: &mut Prev, name: &str| {
             let path = PathBuf::from(name);
             let (markdown, _) = MarkdownWindow::open(path.clone());

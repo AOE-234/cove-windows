@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Sayfayı Yapıştır
    *[other] { $count } Sayfayı Yapıştır
 }
-pages-crop = Seçime Göre Kırp
 pages-select-all = Tüm Sayfaları Seç
 pages-delete = { $count ->
     [one] Sayfayı Sil

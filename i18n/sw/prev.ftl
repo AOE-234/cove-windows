@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Bandika Ukurasa
    *[other] Bandika Kurasa { $count }
 }
-pages-crop = Punguza hadi Uteuzi
 pages-select-all = Chagua Kurasa Zote
 pages-delete = { $count ->
     [one] Futa Ukurasa

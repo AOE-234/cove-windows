@@ -183,11 +183,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        windows: [windows-2025, windows-2022]
+        windows: [windows-2025]
         part: [pdf, ui, rest]
     defaults:
       run: { shell: pwsh }
-    steps:
+    steps: &test
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -244,6 +244,21 @@ jobs:
         if: always()
         with: { name: "tests-${{ matrix.windows }}-${{ matrix.part }}", path: "D:\\out", retention-days: 30 }
 
+  # The older Windows only once the newer one has passed.
+  test-older:
+    name: Test (${{ matrix.windows }}, ${{ matrix.part }})
+    needs: [tests, test, use]
+    runs-on: ${{ matrix.windows }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        windows: [windows-2022]
+        part: [pdf, ui, rest]
+    defaults:
+      run: { shell: pwsh }
+    steps: *test
+
   use:
     name: Install and use it (${{ matrix.windows }})
     needs: [program, trial, tests]
@@ -252,10 +267,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        windows: [windows-2025, windows-2022]
+        windows: [windows-2025]
     defaults:
       run: { shell: pwsh }
-    steps:
+    steps: &use
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -272,10 +287,23 @@ jobs:
         if: always()
         with: { name: "use-${{ matrix.windows }}", path: "D:\\out", retention-days: 30 }
 
+  use-older:
+    name: Install and use it (${{ matrix.windows }})
+    needs: [program, trial, tests, test, use]
+    runs-on: ${{ matrix.windows }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        windows: [windows-2022]
+    defaults:
+      run: { shell: pwsh }
+    steps: *use
+
   release:
     name: Draft the release
     if: startsWith(github.ref, 'refs/tags/windows-v')
-    needs: [program, record, test, use]
+    needs: [program, record, test, use, test-older, use-older]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

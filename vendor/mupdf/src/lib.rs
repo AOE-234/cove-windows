@@ -22,7 +22,7 @@ mod rect;
 mod shade;
 mod stroke_state;
 mod system_font;
-mod text;
+pub mod text;
 pub mod text_page;
 
 pub use buffer::Buffer;

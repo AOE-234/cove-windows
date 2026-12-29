@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Pagina plakken
    *[other] { $count } pagina's plakken
 }
-pages-crop = Bijsnijden tot selectie
 pages-select-all = Alle pagina's selecteren
 pages-delete = { $count ->
     [one] Pagina verwijderen

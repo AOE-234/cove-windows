@@ -59,14 +59,10 @@ fn share(total: usize, open: usize) -> usize {
 pub fn total() -> usize {
     static TOTAL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *TOTAL.get_or_init(|| {
-        memory_installed()
+        prev_image::memory::installed()
             .map_or(MIN_TOTAL, |bytes| bytes / MEMORY_SHARE)
             .clamp(MIN_TOTAL, TOTAL_MAX)
     })
-}
-
-fn memory_installed() -> Option<usize> {
-    prev_windows::system::memory().map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX))
 }
 
 #[cfg(test)]
@@ -80,7 +76,7 @@ mod tests {
         assert_eq!(share(budget, 1), budget / 2);
         assert_eq!(share(budget, 2), budget / 4);
         assert!(share(budget, 100) * 100 <= budget / 2);
-        assert!(memory_installed().is_some_and(|bytes| bytes >= 1024 * MIB));
+        assert!(prev_image::memory::installed().is_some_and(|bytes| bytes >= 1024 * MIB));
         assert!((MIN_TOTAL..=TOTAL_MAX).contains(&total()));
     }
 }

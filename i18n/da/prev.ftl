@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Indsæt side
    *[other] Indsæt { $count } sider
 }
-pages-crop = Beskær til markering
 pages-select-all = Vælg alle sider
 pages-delete = { $count ->
     [one] Slet side

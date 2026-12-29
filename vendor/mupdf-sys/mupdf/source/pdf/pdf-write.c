@@ -165,11 +165,18 @@ static pdf_obj *markref(fz_context *ctx, pdf_document *doc, pdf_write_state *opt
 
 #define DEBUGGING_MARKING(A) do { } while (0)
 
-/* Recursively mark an object. If any references found are duff, then
- * replace them with nulls. */
-static int markobj(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, pdf_obj *obj)
+/* Cove: objects that were marked, and what they lead to not yet. */
+typedef struct
 {
-	int i;
+	int *num;
+	int len, cap;
+} marked_list;
+
+/* Mark what obj leads to. If any references found are duff, then
+ * replace them with nulls. */
+static int markobj(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, pdf_obj *obj, marked_list *list)
+{
+	int i, num = 0;
 
 	DEBUGGING_MARKING(depth++);
 
@@ -177,6 +184,7 @@ static int markobj(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, pd
 	{
 		int duff;
 		DEBUGGING_MARKING(indent(); printf("Marking object %d\n", pdf_to_num(ctx, obj)));
+		num = pdf_to_num(ctx, obj);
 		obj = markref(ctx, doc, opts, obj, &duff);
 		if (duff)
 		{
@@ -185,13 +193,30 @@ static int markobj(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, pd
 		}
 	}
 
+	/* Cove: a call for each object of a long chain would need too much stack. */
+	if (num > 0)
+	{
+		if (pdf_is_dict(ctx, obj) || pdf_is_array(ctx, obj))
+		{
+			if (list->len == list->cap)
+			{
+				int cap = fz_maxi(list->cap * 2, 256);
+				list->num = fz_realloc_array(ctx, list->num, cap, int);
+				list->cap = cap;
+			}
+			list->num[list->len++] = num;
+		}
+		DEBUGGING_MARKING(depth--);
+		return 0;
+	}
+
 	if (pdf_is_dict(ctx, obj))
 	{
 		int n = pdf_dict_len(ctx, obj);
 		for (i = 0; i < n; i++)
 		{
 			DEBUGGING_MARKING(indent(); printf("DICT[%d/%d] = %s\n", i, n, pdf_to_name(ctx, pdf_dict_get_key(ctx, obj, i))));
-			if (markobj(ctx, doc, opts, pdf_dict_get_val(ctx, obj, i)))
+			if (markobj(ctx, doc, opts, pdf_dict_get_val(ctx, obj, i), list))
 				pdf_dict_put_val_null(ctx, obj, i);
 		}
 	}
@@ -202,7 +227,7 @@ static int markobj(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, pd
 		for (i = 0; i < n; i++)
 		{
 			DEBUGGING_MARKING(indent(); printf("ARRAY[%d/%d]\n", i, n));
-			if (markobj(ctx, doc, opts, pdf_array_get(ctx, obj, i)))
+			if (markobj(ctx, doc, opts, pdf_array_get(ctx, obj, i), list))
 				pdf_array_put(ctx, obj, i, PDF_NULL);
 		}
 	}
@@ -210,6 +235,35 @@ static int markobj(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, pd
 	DEBUGGING_MARKING(depth--);
 
 	return 0;
+}
+
+/* Mark every object that the trailer leads to. */
+static void markall(fz_context *ctx, pdf_document *doc, pdf_write_state *opts)
+{
+	marked_list list = { NULL, 0, 0 };
+	pdf_obj *ref = NULL;
+
+	fz_var(list);
+	fz_var(ref);
+
+	fz_try(ctx)
+	{
+		(void)markobj(ctx, doc, opts, pdf_trailer(ctx, doc), &list);
+		while (list.len > 0)
+		{
+			ref = pdf_new_indirect(ctx, doc, list.num[--list.len], 0);
+			(void)markobj(ctx, doc, opts, pdf_resolve_indirect(ctx, ref), &list);
+			pdf_drop_obj(ctx, ref);
+			ref = NULL;
+		}
+	}
+	fz_always(ctx)
+	{
+		pdf_drop_obj(ctx, ref);
+		fz_free(ctx, list.num);
+	}
+	fz_catch(ctx)
+		fz_rethrow(ctx);
 }
 
 /*
@@ -331,6 +385,9 @@ static void renumberobj(fz_context *ctx, pdf_document *doc, pdf_write_state *opt
 	if (pdf_is_dict(ctx, obj))
 	{
 		int n = pdf_dict_len(ctx, obj);
+		/* Cove: the first put would sort it in the middle of this walk. */
+		if (n > 100)
+			pdf_sort_dict(ctx, obj);
 		for (i = 0; i < n; i++)
 		{
 			pdf_obj *key = pdf_dict_get_key(ctx, obj, i);
@@ -579,6 +636,9 @@ static int is_bitmap_stream(fz_context *ctx, pdf_obj *obj, size_t len, int *w, i
 		return 0;
 	*w = pdf_dict_get_int(ctx, obj, PDF_NAME(Width));
 	*h = pdf_dict_get_int(ctx, obj, PDF_NAME(Height));
+	/* Cove: rows of no width would each be written. */
+	if (*w <= 0 || *h <= 0)
+		return 0;
 	stride = (*w + 7) >> 3;
 	if ((size_t)stride * (*h) != len)
 		return 0;
@@ -2629,7 +2689,7 @@ do_pdf_save_document(fz_context *ctx, pdf_document *doc, pdf_write_state *opts, 
 				for (num = 0; num < xref_len; num++)
 					bake_stream_length(ctx, doc, num);
 
-				(void)markobj(ctx, doc, opts, pdf_trailer(ctx, doc));
+				markall(ctx, doc, opts);
 			}
 			else
 			{

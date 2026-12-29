@@ -20,6 +20,7 @@ impl PdfViewer {
         link: Option<LinkTarget>,
     ) -> Task<PdfMessage> {
         self.press = None;
+        self.edit.nothing_chosen = false;
         self.pressed_link = link;
         // Pressing inside an explicit Area crop box starts dragging it out as
         // an image; dragging over selected text always begins a normal text
@@ -59,21 +60,41 @@ impl PdfViewer {
         Task::none()
     }
 
-    /// Whether a press here can only begin selecting text. A page that is
-    /// not in use takes such a press at once, while one that a tool, mark,
-    /// form field or open box would claim only brings the page into use.
-    pub fn starts_text_drag(&self, x: f32, y: f32) -> bool {
-        use super::super::markup::{self, Tool};
+    /// Whether something else than the bare page would take a press.
+    fn claims_press(&self) -> bool {
         let edit = &self.edit;
-        let claimed = edit.tool != Tool::Select
+        edit.tool != super::super::markup::Tool::Select
             || edit.text.is_some()
             || edit.field.is_some()
             || edit.drag.is_some()
             || self.hand_active()
             || self.page_change_pending()
-            || self.peek.is_some();
+            || self.peek.is_some()
+    }
+
+    /// Whether a press here opens a field for words or a choice, as it does
+    /// at once on a page not in use. A tick box there only brings the page
+    /// into use: that press would change an answer.
+    pub fn opens_field(&self, x: f32, y: f32) -> bool {
+        use prev_pdf::annotation::FieldKind::{Checkbox, Radio};
+        let slop = super::super::markup::HIT_SLOP * self.points_per_pixel().max(1.0);
+        !self.read_only
+            && !self.claims_press()
+            && self.layout.hit(x, y).is_some_and(|(page, at)| {
+                (self.markup.get(&page)).is_some_and(|marks| marks.hit(at, slop).is_none())
+                    && self
+                        .field_at(page, at)
+                        .is_some_and(|field| !matches!(field.kind, Checkbox | Radio))
+            })
+    }
+
+    /// Whether a press here can only begin selecting text. A page that is
+    /// not in use takes such a press at once, while one that a tool, mark,
+    /// form field or open box would claim only brings the page into use.
+    pub fn starts_text_drag(&self, x: f32, y: f32) -> bool {
+        use super::super::markup;
         let page = self.layout.hit_nearest(x, y).map(|(page, _)| page);
-        let Some(page) = page.filter(|_| !claimed) else {
+        let Some(page) = page.filter(|_| !self.claims_press()) else {
             return false;
         };
         let Some(marks) = self.markup.get(&page) else {

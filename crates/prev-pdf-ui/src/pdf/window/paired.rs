@@ -20,6 +20,25 @@ impl PdfWindow {
             viewer.starts_text_drag(at.x + viewer.view.x, at.y + viewer.view.y)
         })
     }
+
+    /// Whether `event`, at `at` on the page drawn in `bounds`, opens a field.
+    pub fn opens_field(&self, event: &Event, at: iced::Point, bounds: iced::Rectangle) -> bool {
+        reading::split::left_press(event)
+            && self.viewer().is_some_and(|viewer| {
+                let at = at - bounds.position();
+                viewer.opens_field(at.x + viewer.view.x, at.y + viewer.view.y)
+            })
+    }
+
+    /// After a press brought this page into use, or went to the view beside
+    /// it, no key acts on what was chosen here before.
+    pub fn choose_nothing(&mut self) {
+        self.pages_focus = false;
+        if let Some(viewer) = self.viewer_mut() {
+            viewer.edit.selected = None;
+            viewer.edit.nothing_chosen = true;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -82,6 +101,7 @@ impl<'a> Comparison<'a> {
                         event,
                         Event::Mouse(mouse::Event::ButtonPressed(_))
                     )
+                    && !beside.opens_field(event, at, bounds)
                     && !pointed.text_drag_takes(event, || beside.starts_text_drag(at, bounds)))
                 .then(|| (focus.clone(), true))
             });

@@ -46,12 +46,7 @@ typedef struct fz_stream fz_stream;
 /**
 	Open the named file and wrap it in a stream.
 
-	filename: Path to a file. On non-Windows machines the filename
-	should be exactly as it would be passed to fopen(2). On Windows
-	machines, the path should be UTF-8 encoded so that non-ASCII
-	characters can be represented. Other platforms do the encoding
-	as standard anyway (and in most cases, particularly for MacOS
-	and Linux, the encoding they use is UTF-8 anyway).
+	filename: The path as passed to fopen(2).
 */
 fz_stream *fz_open_file(fz_context *ctx, const char *filename);
 

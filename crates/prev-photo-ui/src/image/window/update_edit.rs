@@ -118,6 +118,7 @@ impl ImageWindow {
             return Task::none();
         }
         self.restoring = None;
+        self.select_after_save = None;
         self.chrome.versions = None;
         self.metadata_running = self.metadata_running.saturating_sub(1);
         if let Err(error) = result {
@@ -748,6 +749,14 @@ impl ImageWindow {
             return Task::none();
         }
         let index = self.current;
+        // Nothing is known of a photo that is still loading. It asks again
+        // when it is there.
+        if matches!(
+            self.items[index].state,
+            ItemState::Waiting | ItemState::Loading
+        ) {
+            return Task::none();
+        }
         let path = self.items[index].path.clone();
         let revision = self.shown().and_then(|s| s.image.revision.clone());
         Task::perform(
@@ -763,7 +772,8 @@ impl ImageWindow {
                 )
             }),
             move |result| {
-                let (details, writable, versions) = result.unwrap_or_default();
+                let (details, writable, versions) =
+                    result.unwrap_or_else(|_| (metadata::read(&[]), false, Vec::new()));
                 Message::InspectorLoaded(index, details, writable, versions)
             },
         )

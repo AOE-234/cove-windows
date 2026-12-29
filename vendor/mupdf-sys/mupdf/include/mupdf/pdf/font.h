@@ -98,6 +98,9 @@ typedef struct
 
 	int is_embedded;
 	int t3loading;
+
+	/* Cove: the letters of a Type 3 font that no page has shown yet. */
+	pdf_obj **t3_unread;
 } pdf_font_desc;
 
 void pdf_set_font_wmode(fz_context *ctx, pdf_font_desc *font, int wmode);
@@ -119,6 +122,7 @@ const unsigned char *pdf_lookup_substitute_font(fz_context *ctx, int mono, int s
 
 pdf_font_desc *pdf_load_type3_font(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rdb, pdf_obj *obj);
 void pdf_load_type3_glyphs(fz_context *ctx, pdf_document *doc, pdf_font_desc *fontdesc);
+void pdf_read_type3_glyph(fz_context *ctx, pdf_font_desc *fontdesc, int gid);
 pdf_font_desc *pdf_load_font(fz_context *ctx, pdf_document *doc, pdf_resource_stack *rdb, pdf_obj *obj);
 pdf_font_desc *pdf_load_hail_mary_font(fz_context *ctx, pdf_document *doc);
 

@@ -135,14 +135,21 @@ fn payload_info(offer: &Offer<'_>, chosen: Option<&str>) -> DragPayloadInfo {
     }
 }
 
+/// An address from another program, as a list. Files come as files: an address
+/// can name one on any computer, and Windows would sign in there to read it.
+fn web_address(address: &str) -> Option<Vec<u8>> {
+    // Each line of a list is an address of its own.
+    let address = address.lines().next()?;
+    crate::drag::is_web(address).then(|| format!("{address}\r\n").into_bytes())
+}
+
 /// All of what was dragged, or nothing when any of it could not be read.
 fn read(offer: &Offer<'_>, mime: &str) -> Option<Vec<u8>> {
     match mime {
         URI_LIST_MIME => {
             let files = files(offer);
             if files.is_empty() {
-                let address = offer.read(format(WEB_ADDRESS))?;
-                return Some(format!("{}\r\n", clipboard::text_in(&address)).into_bytes());
+                return web_address(&clipboard::text_in(&offer.read(format(WEB_ADDRESS))?));
             }
             Some(
                 files
@@ -171,12 +178,24 @@ fn read(offer: &Offer<'_>, mime: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether Shift, the key that moves, is held now. Moving takes pages out of a
+/// PDF, so no earlier message about a key counts: Cove hears of none during a
+/// drag.
+fn move_held() -> bool {
+    prev_windows::pointer::shift_held()
+}
+
+/// Whether pages offered to be moved would be, if dropped now.
+#[cfg(feature = "test-support")]
+pub fn drop_moves_pages() -> bool {
+    move_held()
+}
+
 /// What the drop would do. Only pages prev itself drags can move. Anything
 /// from another program is a copy: that program may delete its own once it
 /// hears of a move, before prev has done anything with what it got.
 fn effect(allowed: Allowed) -> Effect {
-    let moving = OURS.load(Ordering::Relaxed)
-        && (prev_windows::pointer::shift_held() || PREFER_MOVE.load(Ordering::Relaxed));
+    let moving = OURS.load(Ordering::Relaxed) && move_held();
     [
         (moving, Effect::Move),
         (true, Effect::Copy),
@@ -404,6 +423,34 @@ mod tests {
     #[test]
     fn a_dragged_file_goes_out_as_a_file_and_comes_back_the_same() {
         let path = std::path::Path::new(r"C:\Graded work\Quiz 3 – résumé.pdf");
+        let forms = forms(&crate::drag::file_data(path));
+        let block = &forms.iter().find(|(kind, _)| *kind == FILES).unwrap().1;
+        assert_eq!(clipboard::files_in(block), [path]);
+    }
+
+    #[test]
+    fn a_dragged_photo_is_known_by_every_ending_cove_opens() {
+        for ext in crate::dialog::photos().into_iter().chain(["JPG", "TIF"]) {
+            assert!(is_raster_image_uri(&format!("file:///C:/a.{ext}")), "{ext}");
+        }
+        // only: files that are no photo; the photos are above.
+        for name in ["a.jxl", "a.pdf", "a.svg", "a.md", "a"] {
+            let uri = format!("file:///C:/{name}");
+            assert!(!is_raster_image_uri(&uri), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_dropped_address_never_stands_for_a_file() {
+        for after in ["", "\r\nfile://server/share/x.png"] {
+            let list = web_address(&format!("https://example.com/x.png{after}")).unwrap();
+            assert_eq!(list, b"https://example.com/x.png\r\n");
+        }
+        for address in ["file://server/share/x.png", "file:///C:/work/x.png", ""] {
+            assert_eq!(web_address(address), None, "{address}");
+        }
+        // A file itself opens from there, as it does in File Explorer.
+        let path = std::path::Path::new(r"\\server\share\x.png");
         let forms = forms(&crate::drag::file_data(path));
         let block = &forms.iter().find(|(kind, _)| *kind == FILES).unwrap().1;
         assert_eq!(clipboard::files_in(block), [path]);

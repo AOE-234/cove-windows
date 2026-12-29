@@ -12,7 +12,7 @@ use futures::executor::block_on;
 use prev_pdf::annotation::{Annotation, Field, Kind, Removed, StampContent, new_id};
 use prev_pdf::engine::{
     Bitmap, CropBox, Document, Engine, Error, ExportOptions, Lifted, Link, LinkTarget, Metadata,
-    OutlineItem, PageDisplay, RemovedPage, Result, WriteStop,
+    OutlineItem, PageDisplay, RedactionCheck, RemovedPage, Result, WriteStop,
 };
 use prev_pdf::geometry::{PixelRect, Rect, Size};
 use prev_pdf::mupdf_engine::MupdfEngine;
@@ -22,7 +22,9 @@ use prev_pdf::worker::{
     flatten,
 };
 
+mod checked_redactions;
 mod counted;
+mod draft_saves;
 mod half_changed;
 
 fn write_file(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> std::path::PathBuf {
@@ -602,6 +604,10 @@ impl Document for StubSave {
         Ok(self.1.clone())
     }
 
+    fn figure_access(&self) -> (bool, bool) {
+        (!self.2, !self.2)
+    }
+
     fn display(&self, index: usize) -> Result<Arc<dyn PageDisplay>> {
         self.3.fetch_add(1, Ordering::SeqCst);
         self.0.display(index)
@@ -647,6 +653,7 @@ impl Document for StubSave {
         fn restore_annotation(self: &mut Self, page: usize, removed: &Removed) -> Result<()>;
         fn fields(self: &Self, page: usize) -> Result<Vec<Field>>;
         fn set_field(self: &mut Self, page: usize, id: i32, value: &str) -> Result<Vec<usize>>;
+        fn redaction_check(self: &mut Self) -> Option<RedactionCheck>;
         fn has_changes(self: &Self) -> bool;
         fn was_repaired(self: &Self) -> bool;
         fn rotate_page(self: &mut Self, page: usize, quarter_turns: i32) -> Result<()>;

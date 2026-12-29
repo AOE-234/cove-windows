@@ -91,47 +91,57 @@ impl Batch {
         messages: &mut Vec<Message>,
     ) -> (State, Vec<event::Status>) {
         let last = self.anchor.unwrap_or(cursor);
-        if self.ends.is_empty() {
-            note_button_events(&self.events);
-            return interface.update(&self.events, last, renderer, clipboard, messages);
-        }
-
-        let mut statuses = Vec::with_capacity(self.events.len());
-        let mut start = 0;
+        let mut statuses = Vec::new();
         let mut previous = None;
         for (end, at) in self.ends.iter().copied().chain([(self.events.len(), last)]) {
-            let slice = &self.events[start..end];
-            note_button_events(slice);
-            let (mut state, results) = interface.update(slice, at, renderer, clipboard, messages);
-            statuses.extend(results);
-            start = end;
-
-            // Keep the last pointer icon, but do not lose an earlier request
-            // to repaint, relayout, enable text input or rebuild the tree.
-            match (previous, &mut state) {
-                (Some(State::Outdated), _) => state = State::Outdated,
-                (
-                    Some(State::Updated {
-                        redraw_request: earlier,
-                        has_layout_changed: changed,
-                        input_method: mut first,
-                        ..
-                    }),
-                    State::Updated {
-                        redraw_request,
-                        has_layout_changed,
-                        input_method,
-                        ..
-                    },
-                ) => {
-                    *redraw_request = earlier.min(*redraw_request);
-                    *has_layout_changed |= changed;
-                    first.merge(input_method);
-                    *input_method = first;
+            note_button_events(&self.events[statuses.len()..end]);
+            loop {
+                let slice = &self.events[statuses.len()..end];
+                let (mut state, results) =
+                    interface.update(slice, at, renderer, clipboard, messages);
+                let heard = !results.is_empty();
+                if statuses.is_empty() {
+                    statuses = results;
+                } else {
+                    statuses.extend(results);
                 }
-                _ => {}
+
+                // Keep the last pointer icon, but do not lose an earlier request
+                // to repaint, relayout, enable text input or rebuild the tree.
+                match (previous, &mut state) {
+                    (Some(State::Outdated), _) => state = State::Outdated,
+                    (
+                        Some(State::Updated {
+                            redraw_request: earlier,
+                            has_layout_changed: changed,
+                            input_method: mut first,
+                            ..
+                        }),
+                        State::Updated {
+                            redraw_request,
+                            has_layout_changed,
+                            input_method,
+                            ..
+                        },
+                    ) => {
+                        *redraw_request = earlier.min(*redraw_request);
+                        *has_layout_changed |= changed;
+                        first.merge(input_method);
+                        *input_method = first;
+                    }
+                    _ => {}
+                }
+                previous = Some(state);
+                // A menu that closes itself ends the update early. What came
+                // after goes to the page beneath in an update of its own.
+                if statuses.len() >= end {
+                    break;
+                }
+                if !heard {
+                    statuses.resize(end, event::Status::Ignored);
+                    break;
+                }
             }
-            previous = Some(state);
         }
         (
             previous.expect("the final slice is always present"),

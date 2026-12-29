@@ -24,7 +24,7 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
     let _ = v.schedule();
     assert!(!second.is_cancelled());
     let _ = v.update(PdfMessage::TextReady(0, page, None, Some(first)));
-    assert!(v.texts_requested[&0].is(&second) && v.pending_copy.is_some());
+    assert!(v.texts_requested[&0].is(&second) && !v.pending_uses.is_empty());
     drain_text(&mut v, copy);
     assert!(v.texts.contains_key(&0) && !v.texts_requested.contains_key(&0));
 
@@ -43,7 +43,7 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
             && v.ocr_attempted.is_empty()
             && v.ocr_in_flight.is_empty()
             && v.texts_requested.is_empty()
-            && v.pending_copy.is_some()
+            && !v.pending_uses.is_empty()
     );
     v.ocr_manual_waiting.clear();
     v.zooming.as_mut().unwrap().0 = Instant::now() - ZOOM_STILL;
@@ -76,7 +76,7 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
     };
     select(&mut v, 0);
     let asked = v.copy_selection();
-    assert!(v.pending_copy.is_some());
+    assert!(!v.pending_uses.is_empty());
     select(&mut v, 1);
     let mut copied = None;
     drain(&mut v, asked, &mut copied);
@@ -88,7 +88,7 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
         v.texts.insert(p, Arc::new(TextLayout::default()));
     }
     let waiting = v.copy_selection();
-    assert!(v.pending_copy.is_some() && v.texts_requested.contains_key(&2));
+    assert!(!v.pending_uses.is_empty() && v.texts_requested.contains_key(&2));
     let edited = prev_pdf::worker::Edited {
         other_pages: Vec::new(),
         page: 2,
@@ -97,12 +97,13 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
             markup: PageMarkup::default(),
         })),
         removed: None,
+        revision: 1,
     };
     let t = v.update(PdfMessage::Edited(editing::Sent::plain(&v), Ok(edited)));
     let mut copied = None;
     drain(&mut v, t, &mut copied);
     drain(&mut v, waiting, &mut copied);
-    assert!(v.pending_copy.is_none() && v.texts.contains_key(&2));
+    assert!(v.pending_uses.is_empty() && v.texts.contains_key(&2));
 
     struct Unreadable;
     impl PageDisplay for Unreadable {
@@ -146,16 +147,16 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
         .into_iter()
         .filter(|r| matches!(r, Request::Notice(_)))
         .collect();
-    assert!(replies == 1 && v.pending_copy.is_none() && notices.len() == 1);
+    assert!(replies == 1 && v.pending_uses.is_empty() && notices.len() == 1);
     assert!(matches!(&notices[0], Request::Notice(n) if n.contains('1')));
 
     let (_d6, mut v) = navigation_pdf();
     v.select_all();
     let _ = v.copy_selection();
-    assert!(v.pending_copy.is_some() && v.displays_requested.contains(&1));
+    assert!(!v.pending_uses.is_empty() && v.displays_requested.contains(&1));
     let _ = v.update(PdfMessage::DisplayReady(1, None));
     assert!(
-        v.pending_copy.is_none()
+        v.pending_uses.is_empty()
             && v.take_requests()
                 .iter()
                 .any(|r| matches!(r, Request::Notice(n) if n.contains('2')))
@@ -165,7 +166,7 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
     v.selection.get_mut().as_mut().unwrap().focus.0 = 0;
     let _ = v.copy_selection();
     let _ = v.update(PdfMessage::DisplayReady(1, None));
-    assert!(v.pending_copy.is_some());
+    assert!(!v.pending_uses.is_empty());
 
     for redact in [true, false] {
         let (_d, mut v) = navigation_pdf();
@@ -183,7 +184,7 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
         } else {
             v.highlight_selection(prev_pdf::annotation::TextMarkup::Highlight)
         };
-        assert!(v.pending_copy.is_some() && v.selection().is_some());
+        assert!(!v.pending_uses.is_empty() && v.selection().is_some());
         if redact {
             select(&mut v, 1);
         }
@@ -198,7 +199,7 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
     let _ = v.redact_selection();
     let _ = v.update(PdfMessage::DisplayReady(1, None));
     assert_eq!(v.edits_sent(), sent);
-    assert!(v.selection().is_some() && v.pending_copy.is_none());
+    assert!(v.selection().is_some() && v.pending_uses.is_empty());
     let said = v.take_requests();
     assert!(
         said.iter()
@@ -299,4 +300,123 @@ fn text_tickets_async_copy_and_edit_reply_ordering() {
         Some(new_h.clone()),
     ));
     assert_eq!(v.previews[&0].id(), new_h.id());
+}
+
+/// `count` pages, each with its own word.
+fn worded_pdf(count: usize) -> (tempfile::TempDir, PdfViewer) {
+    use crate::pdf::test_fixtures::{assemble_pdf, stream_object};
+    let kids: String = (0..count).map(|at| format!("{} 0 R ", 4 + at)).collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {count} >>").into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ];
+    for page in 0..count {
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] \
+                 /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+                4 + count + page
+            )
+            .into_bytes(),
+        );
+    }
+    for page in 0..count {
+        let words = format!("BT /F1 30 Tf 60 600 Td (word{page:03}) Tj ET");
+        objects.push(stream_object("", words.as_bytes()));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("words.pdf");
+    std::fs::write(&path, assemble_pdf(&objects)).unwrap();
+    let (handle, opened) = DocumentHandle::open(Arc::new(MupdfEngine), path);
+    let Opened::Ready(info) = flatten(block_on(opened)).unwrap() else {
+        panic!("expected unlocked PDF")
+    };
+    let mut viewer = PdfViewer::new(handle, info, RenderPool::new(1));
+    viewer.live_text_enabled = false;
+    (dir, viewer)
+}
+
+/// Runs `task` with reading slower than parsing: a page's words arrive only
+/// once nothing else is on its way. `between` sees the words on their way
+/// before the first arrive. Gives what was copied, or nothing after `most`
+/// answers with words, or after far more tasks than those take.
+fn copy_read_slowly(
+    viewer: &mut PdfViewer,
+    task: Task<PdfMessage>,
+    most: usize,
+    between: impl FnOnce(&mut PdfViewer) -> Task<PdfMessage>,
+) -> Option<String> {
+    let (mut tasks, mut words) = (vec![task], std::collections::VecDeque::new());
+    let (mut between, mut copied, mut read) = (Some(between), None, 0);
+    let mut left = 20 * most;
+    loop {
+        while let Some(task) = tasks.pop() {
+            left = left.checked_sub(1)?;
+            let Some(mut stream) = iced_runtime::task::into_stream(task) else {
+                continue;
+            };
+            while let Some(action) = block_on(stream.next()) {
+                match action {
+                    iced_runtime::Action::Output(message) => {
+                        if matches!(&message, PdfMessage::Fresh(_, inner)
+                            if matches!(**inner, PdfMessage::TextReady(..)))
+                        {
+                            words.push_back(message);
+                        } else {
+                            tasks.push(viewer.update(message));
+                        }
+                    }
+                    iced_runtime::Action::Clipboard(iced_runtime::clipboard::Action::Write {
+                        contents,
+                        ..
+                    }) => copied = Some(contents),
+                    _ => {}
+                }
+            }
+        }
+        if let Some(between) = between.take() {
+            tasks.push(between(viewer));
+            continue;
+        }
+        let Some(message) = words
+            .pop_front()
+            .filter(|_| copied.is_none() && read < most)
+        else {
+            return copied;
+        };
+        read += 1;
+        tasks.push(viewer.update(message));
+    }
+}
+
+#[test]
+fn a_copy_of_more_pages_than_are_held_ends_with_every_page() {
+    const PAGES: usize = 120;
+    let (_dir, mut v) = worded_pdf(PAGES);
+    v.select_all();
+    let copy = v.copy_selection();
+    let copied = copy_read_slowly(&mut v, copy, 3 * PAGES, |_| Task::none());
+    let copied = copied.expect("nothing was copied");
+    for page in 0..PAGES {
+        assert!(copied.contains(&format!("word{page:03}")), "page {page}");
+    }
+    assert!(v.pending_uses.is_empty() && v.texts_requested.is_empty());
+}
+
+#[test]
+fn a_page_edited_while_a_long_copy_reads_it_is_copied_as_edited() {
+    const PAGES: usize = 60;
+    let (_dir, mut v) = worded_pdf(PAGES);
+    v.select_all();
+    let copy = v.copy_selection();
+    let copied = copy_read_slowly(&mut v, copy, 3 * PAGES, |v| {
+        let mut note = grade_box(100.);
+        note.contents = "REGRADED".into();
+        let edit = prev_pdf::worker::Edit::Add(note, None);
+        let edited = flatten(block_on(v.handle.edit(50, edit))).unwrap();
+        v.update(PdfMessage::Edited(editing::Sent::plain(v), Ok(edited)))
+    });
+    let copied = copied.expect("nothing was copied");
+    assert!(copied.contains("REGRADED") && copied.contains("word059"));
 }

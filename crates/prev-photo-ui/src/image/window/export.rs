@@ -18,6 +18,7 @@ fn default_export_choice(
         background: editor::SvgBackground::Transparent,
         auto_black: false,
         open: false,
+        replaced: false,
     }
 }
 
@@ -66,9 +67,8 @@ pub(super) fn save_marked_png(original: &Path, frame: &Frame) -> Result<PathBuf,
 impl ImageWindow {
     pub(super) fn save_svg_copy(&mut self) -> Task<Message> {
         if !self.is_svg()
-            || !self
-                .markup()
-                .is_some_and(|m| m.exporting == 0 && m.unexported())
+            || !self.markup().is_some_and(Markup::at_risk)
+            || self.refuses_picture(self.current)
         {
             return Task::none();
         }
@@ -201,6 +201,7 @@ impl ImageWindow {
             } else {
                 (false, editor::SVG_SIZES[0].0, String::new(), String::new())
             };
+        let replaced = self.file_on_disk() == OnDisk::Changed;
         let choice = self.export_choice.get_or_insert_with(|| {
             default_export_choice(format, default_size, custom_w.clone(), custom_h.clone())
         });
@@ -208,6 +209,7 @@ impl ImageWindow {
             choice.custom_width = custom_w;
             choice.custom_height = custom_h;
         }
+        choice.replaced = replaced;
         choice.open = true;
         Task::none()
     }
@@ -236,6 +238,9 @@ impl ImageWindow {
     }
 
     pub(super) fn run_export(&mut self, pending: PendingExport) -> Task<Message> {
+        if self.refuses_picture(self.current) {
+            return Task::none();
+        }
         let index = self.current;
         if let Some(svg) = self.shown().and_then(|shown| shown.image.svg.clone()) {
             let original = self.items[index].path.clone();
@@ -372,14 +377,22 @@ impl ImageWindow {
     /// Prints the image shown as export would write it, with its edits
     /// and any markup; an animation prints the frame shown.
     pub(super) fn print(&mut self) -> Task<Message> {
+        if self.printing.any() || self.refuses_picture(self.current) {
+            return Task::none();
+        }
         let commit = self
             .with_markup(|window, _| window.commit_markup_typing().0)
             .unwrap_or_else(Task::none);
         let Some((page, title)) = self.printed_page() else {
             return commit;
         };
+        let printing = self.printing.begin();
         let print = Task::perform(
-            async move { crate::print::print_page(page.await?, title).await },
+            async move {
+                let printed = crate::print::print_page(page.await?, title).await;
+                drop(printing);
+                printed
+            },
             Message::PrintFinished,
         );
         Task::batch([commit, print])

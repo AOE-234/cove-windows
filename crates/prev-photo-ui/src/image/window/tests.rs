@@ -38,6 +38,34 @@ pub(super) fn open_loaded(entries: Vec<(PathBuf, Source)>) -> ImageWindow {
 }
 
 #[test]
+fn the_photo_chosen_does_not_wait_for_one_read_ahead() {
+    let dir = tempfile::tempdir().unwrap();
+    let entries = (0..6)
+        .map(|n| (write_png(&dir, &format!("{n}.png"), 8, 8, [9; 4]), PNG))
+        .collect();
+    let (mut win, _) = ImageWindow::open(entries);
+    load_item(&mut win, 0);
+    for item in &mut win.items[1..] {
+        item.state = ItemState::Waiting;
+    }
+    win.items[1].state = ItemState::Loading;
+    let loading = |win: &ImageWindow| -> Vec<usize> {
+        (0..win.items.len())
+            .filter(|&index| matches!(win.items[index].state, ItemState::Loading))
+            .collect()
+    };
+    let _ = win.load_next();
+    assert_eq!(loading(&win), [1]);
+    let _ = win.update(Message::Select(4));
+    assert_eq!(loading(&win), [1, 4]);
+    // Going on quickly never starts a third.
+    let _ = win.update(Message::Select(3));
+    assert_eq!(loading(&win), [1, 4]);
+    load_item(&mut win, 4);
+    assert_eq!(loading(&win), [1, 3]);
+}
+
+#[test]
 fn words_camera_values() {
     assert_eq!(meta_label(Label::ExposureTime), "Exposure time");
     assert_eq!(meta_value(&Value::Seconds("1/200".into())), "1/200 s");
@@ -674,6 +702,7 @@ fn a_photo_whose_words_could_not_be_read_says_so_and_find_asks_again() {
 }
 
 mod save_state_tests;
+mod sheet_tests;
 
 /// Runs `task` to its end and hands every answer to the window, with what
 /// those answers lead to.
@@ -690,6 +719,20 @@ fn run(win: &mut ImageWindow, task: Task<Message>) {
             }
         }
     }
+}
+
+pub(super) fn outputs(task: Task<Message>) -> Vec<Message> {
+    use iced::futures::{StreamExt, executor::block_on};
+    let Some(stream) = iced_runtime::task::into_stream(task) else {
+        return Vec::new();
+    };
+    block_on(stream.collect::<Vec<_>>())
+        .into_iter()
+        .filter_map(|action| match action {
+            iced_runtime::Action::Output(message) => Some(message),
+            _ => None,
+        })
+        .collect()
 }
 
 fn captioned(win: &mut ImageWindow, description: &str) {
@@ -877,4 +920,23 @@ fn going_back_to_an_older_version_starts_the_color_controls_over() {
     let _ = restored(&mut win);
     assert_eq!(win.color, ColorAdjust::default());
     assert!(win.last_shown.is_none() && win.items[0].fitted_failed.is_none());
+}
+
+#[test]
+fn quick_print_pressed_twice_opens_one_panel() {
+    let dir = tempfile::tempdir().unwrap();
+    let svg = dir.path().join("b.svg");
+    let art = r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>"#;
+    std::fs::write(&svg, art).unwrap();
+    let png = write_png(&dir, "a.png", 40, 30, [9, 9, 9, 255]);
+    let mut win = open_loaded(vec![(png, PNG), (svg, Source::Svg)]);
+    // only: PDFs and Markdown notes have a test of their own.
+    for photo in ["PNG", "SVG"] {
+        let first = win.update(Message::Print);
+        assert!(first.units() > 0, "{photo}");
+        assert_eq!(win.update(Message::Print).units(), 0, "{photo}");
+        drop(first);
+        assert!(win.update(Message::Print).units() > 0, "{photo}");
+        let _ = win.step_photo(1);
+    }
 }

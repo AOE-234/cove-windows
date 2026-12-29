@@ -553,6 +553,41 @@ fn markup_preferences_report_disk_errors_after_the_input_event() {
 }
 
 #[test]
+fn a_choice_refused_once_or_made_under_another_message_is_on_disk_after_quit() {
+    use prev::pdf::viewer::editing::ToolSetting;
+    for refused in [true, false] {
+        let (dir, path) = form_in_folder();
+        let folder = dir.path().join("Settings");
+        let prefs = folder.join("settings.toml");
+        let (mut d, id) = Driver::new().with_file(&path);
+        d.prev.settings_path = Some(prefs.clone());
+        let width = |d: &mut Driver, width| {
+            let set = EditMessage::ToolSetting(ToolSetting::PenWidth(width), false);
+            d.send_edit(d.prev.doc(id), set);
+        };
+        if refused {
+            std::fs::write(&folder, "in the way").unwrap();
+            width(&mut d, 7.);
+            wait_for(&mut d, "refused", |d| d.prev.settings_error.is_some());
+            std::fs::remove_file(&folder).unwrap();
+            std::fs::create_dir(&folder).unwrap();
+        } else {
+            std::fs::create_dir(&folder).unwrap();
+            let other = Some("Two commands use ⌘K.".to_owned());
+            d.prev.settings_error = other.clone();
+            width(&mut d, 5.);
+            wait_for(&mut d, "written", |_| prefs.exists());
+            width(&mut d, 7.);
+            assert_eq!(d.prev.settings_error, other);
+        }
+        d.quit(id);
+        wait_for(&mut d, "Quit", |d| d.exited);
+        let saved = Settings::load_from(&prefs).unwrap().markup_tools.unwrap();
+        assert_eq!(saved.pen_width, 7., "{refused}");
+    }
+}
+
+#[test]
 fn last_markup_colour_and_width_survive_immediate_close_and_quit() {
     use prev::pdf::viewer::editing::ToolSetting;
     use prev_pdf::annotation::Rgb;
@@ -1225,4 +1260,33 @@ fn svg_384_pen_copy_reopens_with_ink_and_preserves_original() {
             "ink missing on {route}"
         );
     }
+}
+
+#[test]
+fn a_marked_drawing_prints_with_its_ink() {
+    let (_dir, path) = prev_test_kit::file_in_folder(
+        "Grade.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="white"/><rect width="30" height="20" fill="blue"/></svg>"#,
+    );
+    let mut d = Driver::new();
+    let (id, _) = prev_test_kit::drop_window::own_window(&mut d, &path);
+    let doc = d.prev.doc(id);
+    d.send_image(doc, image_window::Message::ToggleMarkup);
+    wait_for(&mut d, "SVG markup", |d| {
+        d.images(id).unwrap().markup_ready_shown()
+    });
+    draw_picture_pen(&mut d, id);
+    let (page, _) = d.images(id).unwrap().printed_page().unwrap();
+    let picture = block_on(page).unwrap().picture;
+    let at = |x: u32, y: u32| {
+        let (x, y) = (x * picture.width / 800, y * picture.height / 600);
+        let from = 4 * (y * picture.width + x) as usize;
+        [0, 1, 2].map(|c| picture.pixels[from + c])
+    };
+    assert_eq!(at(8, 8), [0, 0, 255], "the drawing itself");
+    assert!(
+        (97..=103).any(|x| (122..=128).any(|y| at(x, y) != [255; 3])),
+        "the pen stroke"
+    );
+    assert_eq!(at(700, 500), [255; 3], "ink nobody drew");
 }

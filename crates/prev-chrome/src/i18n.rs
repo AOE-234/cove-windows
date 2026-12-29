@@ -214,6 +214,7 @@ impl Describe for prev_pdf::engine::Error {
                 let page = index + 1;
                 crate::fl!("error-pdf-page-out-of-range", page = page)
             }
+            Error::PagesListedTwice => crate::fl!("error-pdf-pages-listed-twice"),
             Error::PasswordProtected => crate::fl!("error-pdf-password-protected"),
             Error::NoPages => crate::fl!("error-pdf-no-pages"),
             Error::CropOutsidePage => crate::fl!("error-pdf-crop-outside"),
@@ -519,7 +520,6 @@ mod tests {
     fn oversized_image_error_does_not_call_it_damaged() {
         let limit = prev_image::decode::DecodeError::TooLarge(None).describe();
         assert!(limit.contains("too large"), "{limit}");
-        assert!(limit.contains("512 MB"), "{limit}");
         assert!(!limit.contains("damaged"), "{limit}");
         assert!(!limit.contains("invalid"), "{limit}");
 

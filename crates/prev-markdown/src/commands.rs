@@ -317,18 +317,23 @@ impl MarkdownWindow {
         Task::run(jobs, |message| message)
     }
 
-    /// Reads again only the pictures whose files changed, and looks for
-    /// those that were missing.
-    pub(super) fn refresh_linked_images(&self) -> Task<Message> {
+    /// Looks at the files of the pictures again: at those on the page, which
+    /// may have changed, and at those that could not be read before.
+    pub fn refresh_linked_images(&mut self) -> Task<Message> {
         use iced::futures::{StreamExt, stream};
         let generation = self.edit.load;
-        let paths: Vec<_> = self
-            .images_requested
+        let paths = self
+            .images
             .iter()
-            .map(|url| {
-                let picture = self.images.get(url);
-                (url.clone(), picture.and_then(|p| p.revision.clone()))
-            })
+            .filter_map(|(url, picture)| Some((url.clone(), Some(picture.revision.clone()?))))
+            .collect::<Vec<_>>();
+        let failed = std::mem::take(&mut self.images_failed);
+        let failed = failed
+            .into_iter()
+            .filter(|url| self.images_requested.contains(url) && !self.images.contains_key(url));
+        let paths: Vec<_> = paths
+            .into_iter()
+            .chain(failed.map(|url| (url, None)))
             .collect();
         if paths.is_empty() {
             return Task::none();
@@ -339,11 +344,9 @@ impl MarkdownWindow {
                 let document = Arc::clone(&document);
                 crate::bg::spawn(move || {
                     let path = picture_path(&document, &url);
-                    let current = match (&path, revision) {
-                        (Some(path), Some(revision)) => revision.require_at(path).is_ok(),
-                        (path, revision) => path.is_none() && revision.is_none(),
-                    };
-                    if current {
+                    if let (Some(path), Some(revision)) = (&path, &revision)
+                        && revision.require_at(path).is_ok()
+                    {
                         return None;
                     }
                     Some(Message::ImageLoaded(

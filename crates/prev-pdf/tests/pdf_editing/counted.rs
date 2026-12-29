@@ -18,7 +18,7 @@ impl Engine for Counting {
     }
 }
 
-fn book(pages: usize) -> Vec<u8> {
+pub(super) fn book(pages: usize) -> Vec<u8> {
     let kids: String = (0..pages)
         .map(|page| format!("{} 0 R ", 4 + 2 * page))
         .collect();

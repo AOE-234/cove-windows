@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Liitä sivu
    *[other] Liitä { $count } sivua
 }
-pages-crop = Rajaa valintaan
 pages-select-all = Valitse kaikki sivut
 pages-delete = { $count ->
     [one] Poista sivu

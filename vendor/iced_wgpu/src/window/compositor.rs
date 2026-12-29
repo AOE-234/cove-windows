@@ -325,6 +325,8 @@ impl graphics::Compositor for Compositor {
         width: u32,
         height: u32,
     ) {
+        // `configure` waits for the chip itself, without a time limit.
+        crate::wait::for_chip(&self.engine.device, None);
         surface.raw.configure(
             &self.engine.device,
             &wgpu::SurfaceConfiguration {

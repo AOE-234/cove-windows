@@ -4,11 +4,17 @@ pub mod decode;
 pub mod edit;
 pub mod encode;
 pub mod exif_edit;
+mod exif_read;
 pub mod format;
+pub mod guard;
+pub mod memory;
 pub mod metadata;
 mod mupdf_image;
+mod notes;
+mod riff;
 pub mod svg;
 pub mod system;
+mod tiff_kind;
 mod tiff_meta;
 pub mod xmp;
 

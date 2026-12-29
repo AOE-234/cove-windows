@@ -94,12 +94,15 @@ impl ImageWindow {
             Message::OpenReadingAssistant
             | Message::OpenSettings
             | Message::StartScreen
+            | Message::PasteFiles(_)
             | Message::Side(_)
             | Message::AskTrash
             | Message::OpenFileRequest(_)
+            | Message::OpenDropped(..)
             | Message::SharePrepared(..)
             | Message::BarPressed
             | Message::ExportTarget(Ok(None)) => Task::none(),
+            Message::PastePicture(photo, picture) => self.paste_picture(&photo, picture),
             Message::Loaded(index, load, result) => self.on_loaded(index, load, result),
             Message::EarlyAllocated(index, load, allocation) => {
                 if let Some(item) = self.items.get_mut(index)
@@ -375,38 +378,11 @@ impl ImageWindow {
             Message::MarkupSlow(index) => self.markup_is_slow(index),
             Message::MarkupShown(index) => self.show_markup(index),
             Message::Markup(index, message) => self.markup_message(index, message),
-            Message::MarkupExported(index, edits, generation, result) => {
-                self.markup_exported(index, edits, generation, result)
+            Message::MarkupExported(index, marks, generation, result) => {
+                self.markup_exported(index, marks, generation, result)
             }
             Message::Close(choice) => self.close_choice(choice),
-            Message::Unsaved(choice) => {
-                self.unsaved_prompt = false;
-                match choice {
-                    pdf_window::UnsavedChoice::Cancel => Task::none(),
-                    pdf_window::UnsavedChoice::Discard => {
-                        self.discarded = true;
-                        self.closing = true;
-                        Task::none()
-                    }
-                    pdf_window::UnsavedChoice::Export => {
-                        let first = self
-                            .unsaved()
-                            .next()
-                            .map(|(index, _, _)| index)
-                            .or_else(|| self.unwritable_edits());
-                        match first {
-                            Some(index) => {
-                                let select = self.select(index);
-                                if self.current != index {
-                                    return select;
-                                }
-                                Task::batch([select, self.export()])
-                            }
-                            None => Task::none(),
-                        }
-                    }
-                }
-            }
+            Message::Unsaved(choice) => self.unsaved_choice(choice),
             Message::SidebarPressed(index) => self.sidebar_pressed(index),
             Message::SidebarMoved(point) => {
                 self.sidebar_moved(point);
@@ -573,7 +549,7 @@ impl ImageWindow {
             | Message::CancelRevert => self.update_chrome(message),
             Message::ImageNamed(_)
             | Message::ImageRename
-            | Message::ImageRenamed(_, _, _)
+            | Message::ImageRenamed(..)
             | Message::RevealFile
             | Message::FilmstripReveal(_) => self.update_name(message),
             Message::Share => {
@@ -611,6 +587,7 @@ impl ImageWindow {
                     {
                         inspector.details.fields = details.fields;
                         inspector.details.location = details.location;
+                        inspector.details.unsure = details.unsure;
                         inspector.versions = versions;
                         inspector.writable_xmp = writable_xmp;
                         return Task::none();
@@ -629,7 +606,8 @@ impl ImageWindow {
                 Task::none()
             }
             msg @ (Message::KeywordsChanged(_) | Message::DescriptionChanged(_)) => {
-                if self.take_edit_access(self.current)
+                if self.details_take_typing()
+                    && self.take_edit_access(self.current)
                     && let Some(inspector) = &mut self.inspector
                 {
                     inspector.save_failed = false;
@@ -778,6 +756,9 @@ impl ImageWindow {
             Message::ExportTargetFor(index, load, result) => {
                 self.export_picker_open = self.export_picker_open.saturating_sub(1);
                 if index != self.current || self.items[index].load != load {
+                    if matches!(result, Ok(Some(_))) {
+                        self.notice = Some(crate::fl!("image-export-missed"));
+                    }
                     return Task::none();
                 }
                 self.update(Message::ExportTarget(result))

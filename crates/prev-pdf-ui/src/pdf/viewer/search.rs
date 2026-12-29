@@ -290,6 +290,7 @@ impl PdfViewer {
             .copied()
             .filter(|page| {
                 !self.ocr_pages.contains(page)
+                    && !self.ocr_wordless.contains(page)
                     && !self.ocr_forced_native.contains(page)
                     && !self.ocr_patches.contains_key(page)
             })
@@ -336,8 +337,8 @@ impl PdfViewer {
                             match &*last {
                                 Some((of, text)) if Arc::ptr_eq(of, &display) => text.clone(),
                                 _ => {
-                                    let text = crate::pdf::ocr::recognize_page(&*display)?;
-                                    let text = Arc::new(text);
+                                    let text =
+                                        Arc::new(crate::pdf::ocr::recognize_page(&*display)?);
                                     *last = Some((display.clone(), text.clone()));
                                     text
                                 }
@@ -426,7 +427,9 @@ impl PdfViewer {
         if self.ocr_forced_native.contains(&page) {
             return;
         }
-        if !text.is_empty() {
+        if text.is_empty() {
+            self.ocr_wordless.insert(page);
+        } else {
             if !self.native_texts.contains_key(&page)
                 && let Some(existing) = self.texts.get(&page).cloned()
             {

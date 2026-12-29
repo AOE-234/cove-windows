@@ -17,6 +17,8 @@ pub mod shell;
 pub mod versions;
 pub use paper::PaperMode;
 pub mod cascade;
+mod choice_menu;
+pub use choice_menu::choice_menu;
 pub mod controls;
 pub mod document;
 pub mod split;
@@ -47,11 +49,21 @@ use iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
 use iced::widget::{button, container, image::Handle, text, text_input, tooltip};
 use iced::{Color, Element, Length, Rectangle, Size, Theme, mouse};
 
-/// Whether the mouse's main button is down now, so that a release Cove never
-/// heard of cannot leave an eraser at work under a resting pointer. Tests
-/// press no button, so there it always is.
+/// Whether the mouse's main button is down now, which can be ahead of the
+/// events. To end a stroke, ask `winit::platform::buttons::any_held` instead.
+/// Tests press no button, so there it always is, or what [`BUTTON_DOWN`] says.
 pub fn left_mouse_button_down() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(down) = BUTTON_DOWN.get() {
+        return down;
+    }
     prev_store::paths::ISOLATED_FOR_TESTS || prev_windows::pointer::button_held()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// The left button's state for this test's window, when set.
+    pub static BUTTON_DOWN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Roboto Flex at weight 600, cut from the bundled variable font, so the

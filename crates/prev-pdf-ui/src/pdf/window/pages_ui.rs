@@ -10,7 +10,7 @@ mod inserting;
 pub(super) use drop_indicator::drop_indicator_overlay;
 pub(super) use inserting::{ActiveInsert, PendingInsert};
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::{column, row};
@@ -20,7 +20,7 @@ use iced::{Element, Fill, Point, Task};
 use prev_pdf::engine::{ExportOptions, Marks, PageDisplay, Reduce};
 use prev_pdf::worker::flatten;
 
-use super::drag_ui::{PageOrder, PagesDragFile, SidebarStamp};
+use super::drag_ui::{PAGES_NOT_MOVED, PageOrder, PagesDragFile, SidebarStamp};
 use super::{Message, PdfWindow, State, THUMBNAIL_SPACING, thumbnail_height};
 use crate::bg::spawn;
 use crate::dialog;
@@ -76,6 +76,7 @@ const REORDER_THRESHOLD: f32 = 18.0;
 #[derive(Debug, Clone)]
 pub struct ThumbnailDrag {
     pages: Vec<usize>,
+    order: PageOrder,
     /// Pointer position in the fixed sidebar viewport where the press began,
     /// once known. Keeping this outside the scrolling list prevents automatic
     /// scrolling under a stationary cursor from looking like a drag.
@@ -93,10 +94,12 @@ pub struct ThumbnailDrag {
 
 #[derive(Debug, Clone)]
 pub struct ExportDialog {
+    /// The pages chosen when it opened, whatever is in view since.
+    pages: Vec<usize>,
     format: Format,
     dpi: f32,
     quality: u8,
-    /// Only the pages selected in the sidebar.
+    /// Only `pages`, not the whole document.
     pub(super) selected_only: bool,
     reduce: bool,
     marks: Marks,

@@ -475,6 +475,10 @@
       FT_UInt   count;
 
 
+      /* Cove: `base' holds the parts of the whole letter so far, at any depth */
+      if ( gloader->base.num_subglyphs + num_subglyphs >= 1024 )
+        goto Invalid_Composite;
+
       /* check that we can load a new subglyph */
       error = FT_GlyphLoader_CheckSubGlyphs( gloader, num_subglyphs + 1 );
       if ( error )
@@ -1191,6 +1195,13 @@
 
 
 
+
+    /* Cove: real letters are built from a few levels of parts */
+    if ( recurse_count > 100 )
+    {
+      error = FT_THROW( Invalid_Composite );
+      goto Exit;
+    }
 
     /* some fonts have an incorrect value of `maxComponentDepth' */
     if ( recurse_count > face->max_profile.maxComponentDepth )

@@ -203,7 +203,6 @@ pages-paste = { $count ->
     [one] Επικόλληση σελίδας
    *[other] Επικόλληση { $count } σελίδων
 }
-pages-crop = Περικοπή στην επιλογή
 pages-select-all = Επιλογή όλων των σελίδων
 pages-delete = { $count ->
     [one] Διαγραφή σελίδας
