@@ -486,6 +486,13 @@ fn failed_and_delayed_page_move_saves_preserve_exact_disk_bookmark_order() {
 /// window. The other list is chosen in Settings while all are open.
 #[test]
 fn bookmarks_only_in_the_other_list_stay_when_one_is_added_after_the_switch() {
+    // The places are the same for every test of a process.
+    if !prev_test_kit::reading::in_own_process(
+        module_path!(),
+        "bookmarks_only_in_the_other_list_stay_when_one_is_added_after_the_switch",
+    ) {
+        return;
+    }
     let _file = crate::app::place_tests::bookmark_file_lock();
     let dir = crate::app::test_folder();
     let [path, neighbor] = ["graded.pdf", "neighbor.pdf"].map(|name| dir.path().join(name));
