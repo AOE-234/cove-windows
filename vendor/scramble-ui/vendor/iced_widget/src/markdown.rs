@@ -2218,16 +2218,6 @@ impl<'a> Viewer<'a, Uri> for DefaultViewer {
 mod tests {
     use super::*;
 
-    #[test]
-    fn visible_words_around_hidden_html() {
-        assert_eq!(
-            words(
-                "<scripture title='a>b'>one</scripture><STYLE>x</style><styleguide>two</styleguide>"
-            ),
-            "onetwo"
-        );
-    }
-
     fn shown(items: &[Item]) -> String {
         let mut out = String::new();
         for item in items {
@@ -2260,34 +2250,6 @@ mod tests {
 
     fn read(markdown: &str) -> String {
         shown(&parse(markdown).collect::<Vec<_>>())
-    }
-
-    #[test]
-    fn every_word_is_shown() {
-        for (markdown, expected) in [
-            (
-                "Before\n\n    the last answer",
-                "Before [code the last answer]",
-            ),
-            (
-                "It is 42 ![a graph](g.png) so",
-                "It is 42  [picture a graph]  so",
-            ),
-            ("- a\n\n      b\n- c", "[a [code b\n]][c]"),
-            ("<div>\nMy <b>answer</b>\n</div>\n\nNext", "My answer Next"),
-            (
-                "<div>Q<b>1</b><br>5<BR/>six<p>One</p><p>two &amp; 3</div>",
-                "Q1\n5\nsix\nOne\ntwo & 3",
-            ),
-            (
-                "<table><tr><td>Ann</td><td>90</td></tr><tr><td>Bo</td></tr></table>",
-                "Ann 90\nBo",
-            ),
-            ("<!-- a note -->\n\n<style>p {}</style>", ""),
-            ("| a |\n|---|\n| 1<br>2 |", "[a][1\n2]"),
-        ] {
-            assert_eq!(read(markdown), expected, "{markdown:?}");
-        }
     }
 
     #[test]

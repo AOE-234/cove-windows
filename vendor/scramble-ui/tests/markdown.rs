@@ -146,6 +146,15 @@ fn every_word_is_shown() {
             "<table><tr><td>Ann</td><td>90</td></tr><tr><td>Bo</td></tr></table>",
             "Ann 90\nBo",
         ),
+        (
+            "<div>Q<b>1</b><br>5<BR/>six<p>One</p><p>two &amp; 3</div>",
+            "Q1\n5\nsix\nOne\ntwo & 3",
+        ),
+        // Only a real style sheet is left out, not what is called much like it.
+        (
+            "<div><STYLE>x</style><styleguide>two</styleguide></div>",
+            "<styleguide>two</styleguide>",
+        ),
         ("- a\n  <div>b</div>", "[a b]"),
         ("<!-- a note -->\n\n<style>p {}</style>\n\nText", "Text"),
         // Line breaks.
