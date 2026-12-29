@@ -213,6 +213,8 @@ pub fn side_by_side<T: Send>(
             while let Some(result) = waiting.remove(sent) {
                 *sent += 1;
                 if !send(result) {
+                    // Nor is a page still being read handed over.
+                    *sent = usize::MAX;
                     next.store(count, Ordering::Relaxed);
                     return;
                 }

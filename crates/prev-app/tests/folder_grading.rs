@@ -1872,7 +1872,7 @@ fn the_next_photo_is_read_ahead_and_only_used_while_it_is_unchanged() {
     use prev_test_kit::ImageFixture;
     let _guard = options();
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = prev_test_kit::real_path(dir.path());
     let paths = ["1.pdf", "2.pdf", "3.png", "4.pdf", "5.png", "6.pdf"].map(|n| root.join(n));
     for p in [&paths[0], &paths[1], &paths[3], &paths[5]] {
         fs::write(p, form_pdf()).unwrap();

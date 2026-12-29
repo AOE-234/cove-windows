@@ -100,6 +100,35 @@ is_ordinary(j_decompress_ptr cinfo)
 		comp[2].h_samp_factor == 1 && comp[2].v_samp_factor == 1;
 }
 
+/* Apart from its caller, whose `photo` keeps its values when a fault jumps back here. */
+static void
+read_dots(struct photo *photo, unsigned int w, unsigned int h, unsigned char *dots)
+{
+	j_decompress_ptr cinfo = &photo->cinfo;
+
+	if (setjmp(photo->refused))
+		return;
+	jpeg_create_decompress(cinfo);
+	cinfo->src = &photo->src;
+	jpeg_read_header(cinfo, TRUE);
+	if (!is_ordinary(cinfo) || cinfo->image_width != w || cinfo->image_height != h)
+		return;
+	cinfo->out_color_space = JCS_EXT_RGBA;
+	jpeg_start_decompress(cinfo);
+	photo->rows = fz_new_dct_rows(cinfo);
+	while (cinfo->output_scanline < h)
+	{
+		JSAMPROW rows[16];
+		unsigned int i, n = h - cinfo->output_scanline;
+		if (n > 16)
+			n = 16;
+		for (i = 0; i < n; i++)
+			rows[i] = dots + (size_t)w * 4 * (cinfo->output_scanline + i);
+		jpeg_read_scanlines(cinfo, rows, n);
+	}
+	photo->whole = photo->err.num_warnings + fz_dct_rows_damage(photo->rows) == 0;
+}
+
 int
 fz_cove_read_photo(const unsigned char *data, size_t len, unsigned int w, unsigned int h, unsigned char *dots)
 {
@@ -121,29 +150,7 @@ fz_cove_read_photo(const unsigned char *data, size_t len, unsigned int w, unsign
 	photo.src.next_input_byte = data;
 	photo.src.bytes_in_buffer = len;
 
-	if (!setjmp(photo.refused))
-	{
-		jpeg_create_decompress(cinfo);
-		cinfo->src = &photo.src;
-		jpeg_read_header(cinfo, TRUE);
-		if (is_ordinary(cinfo) && cinfo->image_width == w && cinfo->image_height == h)
-		{
-			cinfo->out_color_space = JCS_EXT_RGBA;
-			jpeg_start_decompress(cinfo);
-			photo.rows = fz_new_dct_rows(cinfo);
-			while (cinfo->output_scanline < h)
-			{
-				JSAMPROW rows[16];
-				unsigned int i, n = h - cinfo->output_scanline;
-				if (n > 16)
-					n = 16;
-				for (i = 0; i < n; i++)
-					rows[i] = dots + (size_t)w * 4 * (cinfo->output_scanline + i);
-				jpeg_read_scanlines(cinfo, rows, n);
-			}
-			photo.whole = photo.err.num_warnings + fz_dct_rows_damage(photo.rows) == 0;
-		}
-	}
+	read_dots(&photo, w, h, dots);
 	fz_drop_dct_rows(cinfo, photo.rows);
 	jpeg_destroy_decompress(cinfo);
 	return photo.whole;

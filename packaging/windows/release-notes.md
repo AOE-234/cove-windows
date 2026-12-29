@@ -8,7 +8,7 @@ How fast it is on Windows is not proven: there are only single measurements, fro
 
 ### Used an earlier version?
 
-In rare photos, earlier versions—beta 6 (0.14.34) included—could leave a place behind. Open photos you cleared before in this version; if **Remove Location Info** is still offered, use it before sharing again and replace shared copies if the place matters.
+In rare photos, earlier versions—beta 6 (0.14.34) included—could leave a place behind. Open photos you cleared before in this version; if **Remove Location Info** is still offered, use it before sharing again and replace shared copies if the place matters. Cove may not recognize every place a file can hold, so the Inspector alone cannot prove an old copy has no location.
 
 If you used beta 5 (0.14.33) or older, install this version soon—beta 6 closed security faults when opening damaged or purposely harmful PDFs, drawings, and photos (no one has reported this happening)—and also check these files:
 

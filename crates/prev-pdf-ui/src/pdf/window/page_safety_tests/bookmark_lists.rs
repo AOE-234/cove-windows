@@ -27,6 +27,28 @@ fn named(pages: &[(usize, &str)]) -> Vec<(usize, String)> {
     pages.iter().map(|&(p, t)| (p, t.to_owned())).collect()
 }
 
+/// The places are the same for every test of a process, so one that changes
+/// them runs again in its own. True there; false in the first, which is done.
+fn in_own_process(test: &str) -> bool {
+    const ALONE: &str = "COVE_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    let module = module_path!().split_once("::").unwrap().1;
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("{module}::{test}")])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    false
+}
+
 fn listed(window: &PdfWindow) -> Vec<(usize, String)> {
     let rows = window.bookmarks();
     rows.iter().map(|b| (b.page, b.title.clone())).collect()
@@ -64,6 +86,9 @@ fn a_change_goes_into_the_file_as_it_stands_not_over_it() {
 /// list becomes another one with bookmarks of its own.
 #[test]
 fn a_page_change_waiting_for_its_save_renumbers_the_list_in_use_then() {
+    if !in_own_process("a_page_change_waiting_for_its_save_renumbers_the_list_in_use_then") {
+        return;
+    }
     let (dir, path, mut a) = open(&WIDTHS);
     let first = prev_store::paths::Locations::defaults().unwrap();
     let mut second = first.clone();
@@ -110,6 +135,9 @@ fn a_page_change_waiting_for_its_save_renumbers_the_list_in_use_then() {
 
 #[test]
 fn a_name_being_typed_at_the_switch_does_not_go_into_the_other_list() {
+    if !in_own_process("a_name_being_typed_at_the_switch_does_not_go_into_the_other_list") {
+        return;
+    }
     use prev_store::note_folders::{NoteFolder, NoteFolderStore};
     let (dir, path, mut a) = open(&WIDTHS);
     let first = prev_store::paths::Locations::defaults().unwrap();

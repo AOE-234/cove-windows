@@ -446,6 +446,13 @@ fn single_startup_recent_read() {
 /// once more now.
 #[test]
 fn note_folders_are_found_wherever_the_bookmarks_moved() {
+    // The places are the same for every test of a process.
+    if !prev_test_kit::reading::in_own_process(
+        module_path!(),
+        "note_folders_are_found_wherever_the_bookmarks_moved",
+    ) {
+        return;
+    }
     use prev_store::note_folders::{self, NoteFolder};
     let first = prev_store::paths::Locations::defaults().unwrap();
     let document = Path::new("/docs/graded.pdf");
@@ -487,6 +494,13 @@ fn note_folders_are_found_wherever_the_bookmarks_moved() {
 /// file is whole, and a file already at a place counts as it is.
 #[test]
 fn bookmarks_come_along_to_another_place() {
+    // The places are the same for every test of a process.
+    if !prev_test_kit::reading::in_own_process(
+        module_path!(),
+        "bookmarks_come_along_to_another_place",
+    ) {
+        return;
+    }
     use prev_store::bookmarks::{BookmarkStore, default_path};
     let first = prev_store::paths::Locations::defaults().unwrap().bookmarks;
     let document = Path::new("/docs/graded.pdf");

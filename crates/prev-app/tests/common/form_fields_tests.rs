@@ -263,7 +263,7 @@ fn quick_undo_and_redo_pressed_again_while_the_pages_change_still_count() {
     use Action::{Redo, Undo};
     isolate_stores();
     let dir = crate::app::test_folder();
-    let ada = std::fs::canonicalize(dir.path()).unwrap().join("Ada.pdf");
+    let ada = prev_test_kit::real_path(dir.path()).join("Ada.pdf");
     std::fs::write(&ada, graded("Ada", ["none", "Ada-two"])).unwrap();
     let (mut driver, id) = Driver::timed(15).with_file(&ada);
     let doc = driver.prev.doc(id);
@@ -325,7 +325,7 @@ fn quick_print_waits_for_an_undo_pressed_while_the_pages_change() {
     use Action::{Print, Undo};
     isolate_stores();
     let dir = crate::app::test_folder();
-    let ada = std::fs::canonicalize(dir.path()).unwrap().join("Ada.pdf");
+    let ada = prev_test_kit::real_path(dir.path()).join("Ada.pdf");
     std::fs::write(&ada, graded("Ada", ["none", "Ada-two"])).unwrap();
     let (mut driver, id) = Driver::timed(15).with_file(&ada);
     let doc = driver.prev.doc(id);
