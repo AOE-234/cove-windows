@@ -44,7 +44,7 @@ fn go_back_with_a_late_answer(before_confirming: bool) {
         hear_edit(&mut driver, id, edit);
     }
     assert!(driver.run_until(LIMIT, |d| {
-        std::fs::read(&path).unwrap() == original && d.pdf(id).unwrap().can_revert()
+        settled(|| std::fs::read(&path)) == original && d.pdf(id).unwrap().can_revert()
     }));
     assert_eq!(driver.pdf(id).unwrap().notice(), None);
 
@@ -99,7 +99,7 @@ fn going_back_waits_for_the_save_after_a_pause() {
             _ => {
                 driver.add(answer);
                 assert!(driver.run_until(LIMIT, |d| {
-                    std::fs::read(&path).unwrap() == original && d.pdf(id).unwrap().can_revert()
+                    settled(|| std::fs::read(&path)) == original && d.pdf(id).unwrap().can_revert()
                 }));
                 assert_eq!(driver.pdf(id).unwrap().notice(), None);
                 continue;
@@ -203,7 +203,7 @@ fn a_tool_is_told_when_its_note_is_refused_during_a_go_back() {
     choose(&mut driver, id, &list[0]);
     assert_eq!(refused(&mut driver), wait);
     assert!(driver.run_until(LIMIT, |d| {
-        std::fs::read(&path).unwrap() == original && d.pdf(id).unwrap().can_revert()
+        settled(|| std::fs::read(&path)) == original && d.pdf(id).unwrap().can_revert()
     }));
     note_from_a_tool(&mut driver, doc, "After").unwrap();
     driver.close_and_wait(id, LIMIT);
@@ -284,7 +284,8 @@ fn bookmarks_follow_a_page_change_that_is_answered_after_the_closing_save() {
                 driver.send(Message::CloseRequested(id));
             }
             assert!(driver.run_until(LIMIT, |d| {
-                std::fs::read(&path).unwrap() != original && !d.pdf(id).unwrap().has_saves_running()
+                settled(|| std::fs::read(&path)) != original
+                    && !d.pdf(id).unwrap().has_saves_running()
             }));
             driver.add(held);
             if heard_before_closing {

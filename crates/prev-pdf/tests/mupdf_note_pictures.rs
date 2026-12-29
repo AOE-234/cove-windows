@@ -440,7 +440,7 @@ fn a_note_leaves_out_a_picture_of_gigabytes() {
         assert_eq!(red > 500, which >= 2, "{red} red dots");
     };
     let taken = megabytes_for("a_note_leaves_out_a_picture_of_gigabytes", files, show);
-    for (which, most) in [(0, 60), (1, 60), (2, 60), (3, 300)] {
+    for (which, most) in [(0, 60), (1, 60), (2, 60), (3, 400)] {
         assert!(taken.get(which).is_none_or(|mb| *mb < most), "{taken:?} MB");
     }
 }

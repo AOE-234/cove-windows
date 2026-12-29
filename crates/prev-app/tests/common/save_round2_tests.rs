@@ -1111,7 +1111,7 @@ fn external_replacement_and_overwrite_stay_untouched_and_export_recovers() {
         driver.edit(id, note(newest));
         assert!(driver.run_until(AMPLE, |d| {
             d.pdf(id).unwrap().save_state() == SaveState::Failed
-                || std::fs::read(&path).unwrap() != bytes
+                || settled(|| std::fs::read(&path)) != bytes
         }));
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name}");
         assert_eq!(driver.pdf(id).unwrap().save_state(), SaveState::Failed);

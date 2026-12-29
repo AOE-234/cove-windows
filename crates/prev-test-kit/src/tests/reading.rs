@@ -370,7 +370,10 @@ pub fn strike(app: &mut App, key: Key, modifiers: Modifiers) {
         ..
     }) = &mut event
     {
-        if let Key::Character(typed) = &key {
+        // Ctrl makes no letter.
+        if let Key::Character(typed) = &key
+            && !modifiers.command()
+        {
             *text = Some(typed.clone());
         }
         *physical_key =

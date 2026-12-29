@@ -2563,7 +2563,8 @@ grading_font(fz_context *ctx, int boxes)
 			gids[j] = gid;
 		}
 		small = fz_subset_ttf_for_gids(ctx, source->buffer, gids, n, 0, 0);
-		font = fz_new_font_from_buffer(ctx, NULL, small, 0, 0);
+		/* Measured letter by letter: a form answer is made as large as its letters allow. */
+		font = fz_new_font_from_buffer(ctx, NULL, small, 0, 1);
 		fz_set_font_embedding(ctx, font, 1);
 		fz_lock(ctx, FZ_LOCK_ALLOC);
 		if (!*cached)

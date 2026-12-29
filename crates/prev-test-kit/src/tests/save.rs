@@ -403,7 +403,10 @@ pub fn let_read(path: &Path, may: bool) {
     if may {
         assert!(access(path, &["/remove:d", "*S-1-1-0"]));
     } else {
-        assert!(access(path, &["/deny", "*S-1-1-0:(RD)"]));
+        assert!(
+            access(path, &["/deny", "*S-1-1-0:(RD)"]),
+            "needs permissions, which this drive may lack"
+        );
     }
 }
 

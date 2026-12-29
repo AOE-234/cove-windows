@@ -805,8 +805,8 @@ fn photo_stroke_reopens_pixel_exact_after_export_or_close_with_another_file_open
         assert_eq!(pixels.dimensions(), (1200, 900));
         // SHA-256 of all reopened RGBA pixels with smoothed ink.
         let expected = [
-            67, 2, 166, 216, 250, 58, 175, 2, 1, 103, 168, 72, 183, 108, 79, 20, 153, 158, 72, 89,
-            235, 151, 158, 148, 197, 68, 132, 160, 189, 60, 80, 196,
+            30, 184, 68, 170, 123, 98, 138, 209, 108, 147, 48, 62, 42, 209, 68, 165, 135, 253, 79,
+            108, 135, 170, 20, 131, 148, 150, 58, 4, 28, 129, 113, 145,
         ];
         assert_eq!(Sha256::digest(pixels.as_raw()).as_slice(), expected);
         if route != "replace" {

@@ -1340,7 +1340,9 @@ says: a spot light took its height from the left edge of the filter's region
 because it goes one call deeper for each joined letter. With kerning turned off
 and a font that has a `kern` or `kerx` table, `rustybuzz` leaves Hebrew and
 Arabic in the wrong order; that text keeps its kerning now. Text after a
-paragraph mark (U+2029) was missing. (`door_tests` in `prev-image`.)
+paragraph mark (U+2029) was missing. A font that is asked for one missing
+letter gives only what is missing: on Windows the one for an emoji has every
+other letter too, and took the whole line. (`door_tests` in `prev-image`.)
 
 `morphology.rs` looks along rows, then along columns, with the same result.
 

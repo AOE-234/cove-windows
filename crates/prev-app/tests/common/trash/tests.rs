@@ -6,6 +6,7 @@ use crate::app::save_tests::{Driver, field_on_disk, fill, form_in_folder, note, 
 use keyboard::key::Named;
 use prev::pdf::viewer::editing::EditMessage;
 use prev::saving::pdf_file_identity;
+use prev_test_kit::save::settled;
 use std::time::Duration;
 
 mod late_arrival;
@@ -780,7 +781,7 @@ fn a_photo_replaced_by_another_app_is_never_trashed_and_one_cove_saved_still_is(
         let before = std::fs::read(&path).unwrap();
         d.send_image(doc, I::Edit(prev::image::window::Edit::RotateRight));
         assert!(d.run_until(LIMIT, |d| {
-            d.prev.save_state(doc) == SaveState::Saved && std::fs::read(&path).unwrap() != before
+            d.prev.save_state(doc) == SaveState::Saved && settled(|| std::fs::read(&path)) != before
         }));
         if replaced {
             let other = path.with_file_name("replacement");

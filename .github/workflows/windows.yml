@@ -217,7 +217,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part != 'ui' }}
         working-directory: D:\
         env: { COVE_IGNORED: "1" }
-        run: python $env:TOOLS\run_tests.py D:\in\tests D:\out\long "" ${{ matrix.part }} "keys_are_kept|store_race|extended_concurrent"
+        run: python $env:TOOLS\run_tests.py D:\in\tests D:\out\long "" ${{ matrix.part }} "keys_are_kept|store_race"
       - name: Draw every window and panel, for a person to look through
         if: ${{ !cancelled() && matrix.part == 'ui' }}
         working-directory: D:\

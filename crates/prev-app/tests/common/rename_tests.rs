@@ -11,7 +11,7 @@ use prev_pdf::mupdf_engine::MupdfEngine;
 use prev_store::bookmarks::{self, BookmarkStore};
 use prev_store::versions::VersionStore;
 use prev_test_kit::file_number;
-use prev_test_kit::save::{pdftotext, qpdf_check};
+use prev_test_kit::save::{pdftotext, qpdf_check, settled};
 use std::process::Command;
 use std::time::Duration;
 
@@ -1134,7 +1134,7 @@ fn a_photo_or_markdown_file_replaced_by_another_app_is_never_renamed() {
                 }
                 assert!(
                     d.run_until(AMPLE, |d| d.prev.save_state(doc) == SaveState::Saved
-                        && std::fs::read(&old).unwrap() != before),
+                        && settled(|| std::fs::read(&old)) != before),
                     "{case}"
                 );
             }

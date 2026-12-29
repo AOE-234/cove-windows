@@ -54,6 +54,18 @@ fn matches(handle: &DocumentHandle, needle: &str) -> usize {
     found.count()
 }
 
+/// The pages opened so far. A page answers just before its words are kept, so
+/// the next search can open one more time what this one just read.
+fn opened_until_kept(handle: &DocumentHandle, opens: &AtomicUsize) -> usize {
+    let opened = opens.swap(0, Ordering::SeqCst);
+    let kept = (0..100).any(|_| {
+        matches(handle, "the");
+        opens.swap(0, Ordering::SeqCst) == 0
+    });
+    assert!(kept, "every search opens a page again");
+    opened
+}
+
 #[test]
 fn find_opens_a_page_again_only_when_a_mark_changed_it() {
     const PAGES: usize = 70;
@@ -64,7 +76,7 @@ fn find_opens_a_page_again_only_when_a_mark_changed_it() {
     flatten(block_on(opened)).unwrap();
     let opened = |needle: &str, found: usize| {
         assert_eq!(matches(&handle, needle), found, "{needle}");
-        opens.swap(0, Ordering::SeqCst)
+        opened_until_kept(&handle, &opens)
     };
     assert_eq!(opened("the", PAGES), PAGES);
     let mut opened_again = vec![opened("thes", PAGES), opened("thesis 6", 11)];
@@ -88,13 +100,14 @@ fn find_reads_only_the_changed_page_and_never_keeps_old_text() {
         .find(|f| f.name == "name")
         .unwrap();
     assert_eq!(matches(&handle, "thesis"), 70);
-    assert_eq!(opens.swap(0, Ordering::SeqCst), 71);
+    assert_eq!(opened_until_kept(&handle, &opens), 71);
     let check = |edit, present: &str, absent: &str| {
         edit_doc(&handle, 0, edit);
         assert_eq!(matches(&handle, present), 1, "{present}");
+        assert_eq!(opened_until_kept(&handle, &opens), 1, "{present}");
         assert_eq!(matches(&handle, absent), 0, "{absent}");
         assert_eq!(matches(&handle, "thesis"), 70);
-        assert_eq!(opens.swap(0, Ordering::SeqCst), 1, "{present}");
+        assert_eq!(opens.swap(0, Ordering::SeqCst), 0, "{present}");
     };
     let mut mark = Annotation::new(new_id(), Kind::FreeText, Rect::new(72., 400., 300., 440.));
     mark.contents = "Zebra".into();

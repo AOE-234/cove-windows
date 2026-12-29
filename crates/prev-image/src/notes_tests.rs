@@ -92,16 +92,22 @@ fn seen_by_others(file: &[u8]) -> String {
     use image::ImageDecoder;
     let picture = image::ImageReader::new(Cursor::new(file)).with_guessed_format();
     let mut picture = picture.unwrap().into_decoder().unwrap();
+    let mut profile = picture.icc_profile().unwrap();
     let mut seen = String::new();
-    if picture.icc_profile().unwrap() == Some(p3()) {
-        seen.push_str("Display P3 ");
-    }
     if let Ok(notes) = exif::Reader::new().read_from_container(&mut Cursor::new(file)) {
         for tag in [Tag::Make, Tag::DateTimeOriginal] {
             if let Some(field) = notes.get_field(tag, In::PRIMARY) {
                 seen.push_str(&field.display_value().to_string());
             }
         }
+        // The first reader passes over the kind of tag a TIFF has for it.
+        let field = notes.get_field(Tag(Context::Tiff, 34675), In::PRIMARY);
+        if let Some(Value::Undefined(bytes, _)) = field.map(|field| &field.value) {
+            profile = Some(bytes.clone());
+        }
+    }
+    if profile == Some(p3()) {
+        seen.push_str("Display P3 ");
     }
     seen
 }

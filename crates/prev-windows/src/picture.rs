@@ -95,15 +95,26 @@ impl Page<'_> {
     /// Whether the notes give a latitude or a longitude, the camera's own or
     /// those programs add.
     pub fn names_a_place(&self) -> bool {
+        // Windows' one name for all of these, System.GPS.Latitude, finds
+        // nothing in a JPEG.
+        let names = [
+            w!("/app1/ifd/gps/{ushort=2}"),
+            w!("/app1/ifd/gps/{ushort=4}"),
+            w!("/xmp/exif:GPSLatitude"),
+            w!("/xmp/exif:GPSLongitude"),
+            // In a TIFF.
+            w!("/ifd/gps/{ushort=2}"),
+            w!("/ifd/gps/{ushort=4}"),
+            w!("/ifd/xmp/exif:GPSLatitude"),
+            w!("/ifd/xmp/exif:GPSLongitude"),
+        ];
         // SAFETY: the names are constants; a value found is owned here.
         unsafe {
             self.frame.GetMetadataQueryReader().is_ok_and(|notes| {
-                [w!("System.GPS.Latitude"), w!("System.GPS.Longitude")]
-                    .into_iter()
-                    .any(|name| {
-                        let mut value = Default::default();
-                        notes.GetMetadataByName(name, &raw mut value).is_ok()
-                    })
+                names.into_iter().any(|name| {
+                    let mut value = Default::default();
+                    notes.GetMetadataByName(name, &raw mut value).is_ok()
+                })
             })
         }
     }

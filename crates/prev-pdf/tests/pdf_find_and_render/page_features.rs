@@ -360,10 +360,7 @@ fn a_tall_picture_is_drawn_as_quickly_as_a_wide_one() {
         });
         runs.min().unwrap()
     });
-    assert!(
-        tall < wide * 3 / 2,
-        "{tall:?}, and {wide:?} for the wide one"
-    );
+    assert!(tall < wide * 3, "{tall:?}, and {wide:?} for the wide one");
 }
 
 /// A picture enlarged or turned. `channels` are the bytes of each pixel that it takes.

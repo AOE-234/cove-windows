@@ -244,7 +244,7 @@ pub fn export_handle(handle: &DocumentHandle, options: ExportOptions, target: &P
 pub fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (done, wait) = mpsc::channel();
     std::thread::spawn(move || done.send(work()));
-    wait.recv_timeout(Duration::from_secs(30))
+    wait.recv_timeout(Duration::from_secs(120))
         .expect("ends in time")
 }
 

@@ -138,7 +138,7 @@ fn a_failed_markdown_copy_keeps_the_note_open() {
     d.send_markdown(doc, M::SaveAsCopyChosen(Ok(Some(target.clone()))));
     failed_export(&mut d, w, "quit");
     let notice = d.prev.markdown_mut(doc).unwrap().notice();
-    assert!(notice.is_some_and(|notice| notice.starts_with("No such file")));
+    assert!(notice.is_some_and(|notice| notice.contains("(os error 3)")));
     assert!(!target.exists());
     d.quit_and_wait(w, LIMIT);
     assert_eq!(fs::read_to_string(note).unwrap(), "Grade 91");
